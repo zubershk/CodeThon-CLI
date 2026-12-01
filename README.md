@@ -1,3 +1,5 @@
+Built by [Zuber Shaikh](https://www.zubershaikh.dev). Read the [full case study](https://www.zubershaikh.dev/projects/codethon-cli/) for the decisions and trade-offs.
+
 # CodeThon CLI
 
 Provider-agnostic AI coding agent for the terminal. CodeThon helps you configure a model, understand a repo, plan the work, execute concrete tasks, recover from failures, and ship from one CLI.
@@ -33,12 +35,12 @@ and CI logs.
 
 | Icon | Meaning |
 |---|---|
-| `◆` | Completed successfully |
-| `▲` | Warning or user attention needed |
-| `■` | Failed or blocked |
-| `●` | Active work |
-| `▣` | Queued, checkpoint, or captured state |
-| `▶` | Running or starting an action |
+| `Γùå` | Completed successfully |
+| `Γû▓` | Warning or user attention needed |
+| `Γûá` | Failed or blocked |
+| `ΓùÅ` | Active work |
+| `Γûú` | Queued, checkpoint, or captured state |
+| `Γû╢` | Running or starting an action |
 
 ## Install
 
