@@ -33,12 +33,12 @@ and CI logs.
 
 | Icon | Meaning |
 |---|---|
-| `╬ô├╣├Ñ` | Completed successfully |
-| `╬ô├╗Γûô` | Warning or user attention needed |
-| `╬ô├╗├í` | Failed or blocked |
-| `╬ô├╣├à` | Active work |
-| `╬ô├╗├║` | Queued, checkpoint, or captured state |
-| `╬ô├╗Γòó` | Running or starting an action |
+| `◆` | Completed successfully |
+| `▲` | Warning or user attention needed |
+| `■` | Failed or blocked |
+| `●` | Active work |
+| `▣` | Queued, checkpoint, or captured state |
+| `▶` | Running or starting an action |
 
 ## Install
 
