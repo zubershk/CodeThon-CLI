@@ -14,6 +14,7 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    setupFiles: [resolve(__dirname, '__tests__/setup.ts')],
     include: ['__tests__/**/*.test.ts'],
     sequence: {
       sequencer: class {
