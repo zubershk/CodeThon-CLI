@@ -7,6 +7,7 @@ import { SYSTEM_PROMPT } from '../prompts';
 import { ContextBuilder } from '../cil/context-builder';
 import { TOOL_DEFINITIONS, ToolExecutor, formatToolCallForPrompt } from '../cil/tools';
 import type { ToolCall, ToolResult } from '../cil/tools';
+import { parseTextToolCalls } from '../cil/text-tool-protocol';
 
 export class BaseAgentError extends Error {
   constructor(msg: string, public readonly cause?: unknown) {
@@ -166,7 +167,7 @@ After your tool call, you will receive the result and can continue. You can make
         }
       }
 
-      const toolCalls = this.parseToolCalls(response);
+      const toolCalls = parseTextToolCalls(response);
       if (toolCalls.length === 0) {
         fullResponse = response;
         break;
@@ -192,23 +193,6 @@ After your tool call, you will receive the result and can continue. You can make
     }
 
     return fullResponse;
-  }
-
-  private parseToolCalls(content: string): ToolCall[] {
-    const calls: ToolCall[] = [];
-    const regex = /TOOL_CALL:\s*(\{[\s\S]*?\})(?=\n|$)/g;
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(content)) !== null) {
-      try {
-        const parsed = JSON.parse(match[1]);
-        if (parsed.tool && parsed.id) {
-          calls.push({ id: parsed.id, tool: parsed.tool, args: parsed.args || {} });
-        }
-      } catch {
-        // skip malformed calls
-      }
-    }
-    return calls;
   }
 
   protected extractSummary(content: string): string {
