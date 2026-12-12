@@ -75,9 +75,37 @@ describe('JobLoop completion evidence', () => {
 
     const result = await loop.execute('build the project and add a readme file');
 
-    expect(result.success).toBe(true);
-    expect(result.iterations).toBe(2);
-    expect(result.receipt?.reason).toBe('model_done');
+    // DONE is only a proposal: with a build goal and no successful
+    // verification command, it must not produce a success receipt.
+    expect(result.success).toBe(false);
+    expect(result.receipt).toBeUndefined();
     expect(fs.readFileSync(path.join(testDir, 'README.md'), 'utf-8')).toBe('# Demo');
+  });
+
+  it('accepts completion once a verification command has succeeded', async () => {
+    mockState.responses = [
+      'TOOL_CALL: {"id":"1","tool":"write_file","args":{"path":"README.md","content":"# Demo"}}',
+      'TOOL_CALL: {"id":"2","tool":"run_command","args":{"command":"npm --version"}}',
+      'DONE: built and verified',
+    ];
+    const loop = new JobLoop(testDir, 5);
+
+    const result = await loop.execute('build the project and add a readme file');
+
+    expect(result.success).toBe(true);
+    expect(result.receipt?.reason).toBe('verified_workflow');
+  });
+
+  it('stops early when identical tool calls repeat without progress', async () => {
+    fs.writeFileSync(path.join(testDir, 'file.txt'), 'hello');
+    const readCall = 'TOOL_CALL: {"id":"1","tool":"read_file","args":{"path":"file.txt"}}';
+    mockState.responses = [readCall, readCall, readCall, readCall, readCall];
+    const loop = new JobLoop(testDir, 5);
+
+    const result = await loop.execute('read file.txt repeatedly');
+
+    expect(result.success).toBe(false);
+    expect(result.iterations).toBe(3);
+    expect(result.summary).toContain('Stalled');
   });
 });
