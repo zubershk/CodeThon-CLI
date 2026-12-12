@@ -1,7 +1,7 @@
 import { spawnSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
+import { getCodeThonHome } from './home';
 
 const SERVICE_NAME = 'codethon-cli';
 const KNOWN_SECRET_KEYS = [
@@ -14,11 +14,11 @@ const KNOWN_SECRET_KEYS = [
 ] as const;
 
 function getCredPath(): string {
-  return path.join(os.homedir(), '.codethon', 'credentials.json');
+  return path.join(getCodeThonHome(), 'credentials.json');
 }
 
 function getWindowsSecretPath(key: string): string {
-  return path.join(os.homedir(), '.codethon', 'secrets', `${key}.txt`);
+  return path.join(getCodeThonHome(), 'secrets', `${key}.txt`);
 }
 
 function runPowerShell(script: string): { ok: boolean; stdout: string } {
