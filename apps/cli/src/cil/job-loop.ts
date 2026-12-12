@@ -1,5 +1,5 @@
 import { createProvider, LLMRouter, CostTracker } from '../llm/index';
-import type { LLMProvider, LLMMessage } from '../llm/index';
+import type { LLMProvider, LLMMessage, LLMUsage } from '../llm/index';
 import { getLLMConfig, validateProviderConfig } from '../utils/config';
 import { ToolExecutor, toProviderToolDefinitions, isParallelSafeTool } from './tools';
 import type { ToolCall, ToolResult } from './tools';
@@ -72,6 +72,12 @@ GUIDELINES:
 
 const MAX_PARALLEL_TOOLS = 6;
 
+export interface JobBudgets {
+  maxElapsedMs?: number;
+  maxTokens?: number;
+  maxCostUsd?: number;
+}
+
 export class JobLoop {
   private provider: LLMProvider | null = null;
   private router: LLMRouter | null = null;
@@ -88,11 +94,15 @@ export class JobLoop {
   private providerInitError: string | null = null;
   private cancelReason: string | null = null;
   private abortController: AbortController | null = null;
+  private readonly budgets: JobBudgets;
+  private tokensUsed = 0;
+  private costUsedUsd = 0;
   private ledger: ExecutionLedger | null = null;
   private injectedExecutionContext = '';
 
-  constructor(projectRoot: string, maxIterations = 20, askMode = false, dryRun = false, useFallback = false) {
+  constructor(projectRoot: string, maxIterations = 20, askMode = false, dryRun = false, useFallback = false, budgets: JobBudgets = {}) {
     this.useFallback = useFallback;
+    this.budgets = budgets;
     this.executor = new ToolExecutor(projectRoot, askMode, dryRun);
     this.maxIterations = maxIterations;
 
@@ -303,8 +313,37 @@ export class JobLoop {
     try { fs.unlinkSync(this.checkpointPath); } catch { /* ignore */ }
   }
 
+  /** Verification commands the project itself defines (build/test/typecheck/lint scripts), as `npm run <name>`. */
+  private requiredVerificationCommands(): string[] {
+    try {
+      const pkgPath = path.join(this.executor.getProjectRoot(), 'package.json');
+      if (!fs.existsSync(pkgPath)) return [];
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+      const scripts = pkg.scripts || {};
+      return ['build', 'test', 'typecheck', 'lint']
+        .filter(name => typeof scripts[name] === 'string')
+        .map(name => `npm run ${name}`);
+    } catch {
+      return [];
+    }
+  }
+
+  private budgetExceededMessage(): string | null {
+    const elapsedMs = Date.now() - this.startTime;
+    if (this.budgets.maxElapsedMs !== undefined && elapsedMs > this.budgets.maxElapsedMs) {
+      return `Budget exhausted: elapsed ${elapsedMs}ms exceeds maxElapsedMs ${this.budgets.maxElapsedMs}`;
+    }
+    if (this.budgets.maxTokens !== undefined && this.tokensUsed > this.budgets.maxTokens) {
+      return `Budget exhausted: tokens ${this.tokensUsed} exceeds maxTokens ${this.budgets.maxTokens}`;
+    }
+    if (this.budgets.maxCostUsd !== undefined && this.costUsedUsd > this.budgets.maxCostUsd) {
+      return `Budget exhausted: estimated cost $${this.costUsedUsd.toFixed(4)} exceeds maxCostUsd $${this.budgets.maxCostUsd}`;
+    }
+    return null;
+  }
+
   private executionLedger(): ExecutionLedger {
-    if (!this.ledger) this.ledger = new ExecutionLedger(this.goal);
+    if (!this.ledger) this.ledger = new ExecutionLedger(this.goal, this.requiredVerificationCommands());
     return this.ledger;
   }
 
@@ -320,7 +359,9 @@ export class JobLoop {
     this.cancelReason = null;
     this.abortController = new AbortController();
     this.executor.abortSignal = this.abortController.signal;
-    this.ledger = new ExecutionLedger(goal);
+    this.tokensUsed = 0;
+    this.costUsedUsd = 0;
+    this.ledger = new ExecutionLedger(goal, this.requiredVerificationCommands());
 
     // Fail early if provider can't be initialized
     try {
@@ -387,6 +428,21 @@ export class JobLoop {
         return this.buildCancelledResult(iteration, errors);
       }
 
+      const budgetExceeded = this.budgetExceededMessage();
+      if (budgetExceeded) {
+        errors.push(budgetExceeded);
+        this.deleteCheckpoint();
+        onStatus?.({
+          iteration,
+          phase: 'done',
+          description: budgetExceeded,
+          done: true,
+          error: budgetExceeded,
+          totalElapsed: Math.floor((Date.now() - this.startTime) / 1000),
+        });
+        return { success: false, iterations: iteration, summary: budgetExceeded, errors, elapsed: Math.floor((Date.now() - this.startTime) / 1000) };
+      }
+
       const iterStart = Date.now();
       onStatus?.({
         iteration,
@@ -403,24 +459,34 @@ export class JobLoop {
         const provider = this.ensureProvider();
         // Buffer tokens per attempt: a retry must never replay tokens the
         // user already saw from the failed attempt.
-        const runGeneration = async (): Promise<{ content: string; toolCalls: ToolCall[] | null }> => {
+        const runGeneration = async (): Promise<{ content: string; toolCalls: ToolCall[] | null; usage?: LLMUsage }> => {
           const buffered: string[] = [];
           const collect = (token: string) => { buffered.push(token); };
           let resultContent: string;
           let calls: ToolCall[] | null = null;
+          let usage: LLMUsage | undefined;
           if (!this.useFallback && provider.supportsTools && provider.streamEvents) {
             const native = await this.generateNative(collect);
             resultContent = native.content;
             calls = native.toolCalls;
+            usage = native.usage;
           } else {
-            resultContent = await this.generateWithStream(collect);
+            const generatedText = await this.generateWithStream(collect);
+            resultContent = generatedText.content;
+            usage = generatedText.usage;
           }
           for (const token of buffered) onToken?.(token);
-          return { content: resultContent, toolCalls: calls };
+          return { content: resultContent, toolCalls: calls, usage };
         };
         const generated = await this.withRetry(runGeneration, 'LLM generate');
         content = generated.content;
         nativeToolCalls = generated.toolCalls;
+        if (generated.usage) {
+          this.tokensUsed += generated.usage.totalTokens;
+          if (typeof provider.getCost === 'function') {
+            this.costUsedUsd += provider.getCost(generated.usage.promptTokens, generated.usage.completionTokens);
+          }
+        }
       } catch (e: any) {
         if (this.cancelReason) {
           const summary = this.cancelReason;
@@ -552,7 +618,7 @@ export class JobLoop {
             result = await this.executor.execute(call);
           }
           result.elapsed = Math.floor((Date.now() - toolStart) / 1000);
-          this.executionLedger().recordResult(result);
+          this.executionLedger().recordResult(result, call.tool === 'run_command' ? String(call.args.command || '') : undefined);
 
           onStatus?.({
             iteration,
@@ -714,9 +780,10 @@ export class JobLoop {
     return { success: false, iterations: this.maxIterations, summary, errors, elapsed };
   }
 
-  private async generateNative(onToken?: (token: string) => void): Promise<{ content: string; toolCalls: ToolCall[] }> {
+  private async generateNative(onToken?: (token: string) => void): Promise<{ content: string; toolCalls: ToolCall[]; usage?: LLMUsage }> {
     const provider = this.ensureProvider();
     let content = '';
+    let usage: LLMUsage | undefined;
     const toolCalls: ToolCall[] = [];
     const stream = provider.streamEvents!({
       messages: this.conversation,
@@ -733,15 +800,17 @@ export class JobLoop {
         onToken?.(event.text);
       } else if (event.type === 'tool-call') {
         toolCalls.push({ id: event.toolCallId, tool: event.toolName, args: (event.input ?? {}) as Record<string, unknown> });
+      } else if (event.type === 'finish') {
+        usage = event.usage;
       } else if (event.type === 'error') {
         throw event.error;
       }
     }
     if (this.cancelReason) throw new Error(this.cancelReason);
-    return { content, toolCalls };
+    return { content, toolCalls, usage };
   }
 
-  private async generateWithStream(onToken?: (token: string) => void): Promise<string> {
+  private async generateWithStream(onToken?: (token: string) => void): Promise<{ content: string; usage?: LLMUsage }> {
     const provider = this.ensureProvider();
 
     if (this.useFallback && this.router) {
@@ -766,7 +835,7 @@ export class JobLoop {
           onToken(char);
         }
       }
-      return result.response;
+      return { content: result.response, usage: result.usage };
     }
 
     if (onToken && provider.stream) {
@@ -787,7 +856,7 @@ export class JobLoop {
       if (this.cancelReason) {
         throw new Error(this.cancelReason);
       }
-      return content;
+      return { content };
     }
 
     const response = await provider.generate({
@@ -796,7 +865,7 @@ export class JobLoop {
       maxTokens: 4000,
       abortSignal: this.abortController?.signal,
     });
-    return response.content;
+    return { content: response.content, usage: response.usage };
   }
 
   private async executeWebSearch(call: ToolCall & { elapsed?: number }): Promise<ToolResult & { elapsed?: number }> {
