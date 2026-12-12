@@ -66,6 +66,8 @@ export type LLMStreamEvent =
 
 export interface LLMProvider {
   name: string;
+  supportsTools?: boolean;
+  supportsStructuredOutputs?: boolean;
   generate(request: LLMRequest): Promise<LLMResponse>;
   stream?(request: LLMRequest): AsyncIterable<string>;
   streamEvents?(request: LLMRequest): AsyncIterable<LLMStreamEvent>;

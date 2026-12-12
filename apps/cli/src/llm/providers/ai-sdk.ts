@@ -4,43 +4,9 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LLMProvider, LLMRequest, LLMResponse, LLMStreamEvent, ProviderConfig, ProviderType, StructuredRequest, StructuredResponse, ToolCallInfo } from './index';
 import { ProviderError, isAbortError } from './errors';
+import { getDefaultModelId, getModelInfo } from '../model-registry';
 
 type Costs = { input: number; output: number };
-
-const OPENAI_COSTS: Record<string, Costs> = {
-  'gpt-4o': { input: 2.50, output: 10.00 },
-  'gpt-4o-mini': { input: 0.15, output: 0.60 },
-  'gpt-4-turbo': { input: 10.00, output: 30.00 },
-  'gpt-4': { input: 30.00, output: 60.00 },
-  'gpt-3.5-turbo': { input: 0.50, output: 1.50 },
-  'o1-preview': { input: 15.00, output: 60.00 },
-  'o1-mini': { input: 3.00, output: 12.00 },
-};
-
-const ANTHROPIC_COSTS: Record<string, Costs> = {
-  'claude-3-5-sonnet-20241022': { input: 3.00, output: 15.00 },
-  'claude-3-5-haiku-20241022': { input: 0.80, output: 4.00 },
-  'claude-3-opus-20240229': { input: 15.00, output: 75.00 },
-  'claude-3-sonnet-20240229': { input: 3.00, output: 15.00 },
-  'claude-3-haiku-20240307': { input: 0.25, output: 1.25 },
-};
-
-const DEEPSEEK_COSTS: Record<string, Costs> = {
-  'deepseek-chat': { input: 0.14, output: 0.28 },
-  'deepseek-reasoner': { input: 0.55, output: 2.19 },
-  'deepseek-coder': { input: 0.14, output: 0.28 },
-};
-
-const DEFAULT_MODELS: Record<ProviderType, string> = {
-  openai: 'gpt-4o-mini',
-  anthropic: 'claude-3-5-sonnet-20241022',
-  groq: 'mixtral-8x7b-32768',
-  deepseek: 'deepseek-chat',
-  together: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
-  nvidia: 'nvidia/llama-3.3-nemotron-super-49b-v1',
-  ollama: 'neural-chat',
-  'local-server': '',
-};
 
 const FALLBACK_COSTS: Record<ProviderType, Costs> = {
   openai: { input: 3, output: 6 },
@@ -86,8 +52,7 @@ function ollamaBaseUrl(config: ProviderConfig): string {
 }
 
 function resolveCosts(provider: ProviderType, modelId: string, config: ProviderConfig): Costs {
-  const table = provider === 'openai' ? OPENAI_COSTS : provider === 'anthropic' ? ANTHROPIC_COSTS : provider === 'deepseek' ? DEEPSEEK_COSTS : undefined;
-  return table?.[modelId] || config.costPer1MTokens || FALLBACK_COSTS[provider];
+  return getModelInfo(provider, modelId)?.pricing || config.costPer1MTokens || FALLBACK_COSTS[provider];
 }
 
 function toProviderError(error: unknown, displayName: string): Error {
@@ -117,6 +82,8 @@ function mapUsage(usage: { inputTokens?: number; outputTokens?: number; totalTok
  */
 export class AiSdkProvider implements LLMProvider {
   readonly name: string;
+  readonly supportsTools: boolean;
+  readonly supportsStructuredOutputs: boolean;
   private readonly model: LanguageModel;
   private readonly modelId: string;
   private readonly displayName: string;
@@ -126,7 +93,10 @@ export class AiSdkProvider implements LLMProvider {
 
   constructor(config: ProviderConfig) {
     this.name = config.provider;
-    this.modelId = config.modelId || DEFAULT_MODELS[config.provider];
+    this.modelId = config.modelId || getDefaultModelId(config.provider);
+    const info = getModelInfo(config.provider, this.modelId);
+    this.supportsTools = info?.supportsTools ?? false;
+    this.supportsStructuredOutputs = info?.supportsStructuredOutputs ?? false;
     this.displayName = config.displayName || DISPLAY_NAMES[config.provider];
     this.defaultTemperature = config.temperature ?? 0.3;
     this.defaultMaxTokens = config.maxTokens ?? 4096;

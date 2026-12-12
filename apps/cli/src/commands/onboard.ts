@@ -22,53 +22,7 @@ const PROVIDER_CHOICES: ProviderChoice[] = PROVIDER_ORDER.map(provider => {
   };
 });
 
-interface ModelChoice {
-  id: string;
-  name: string;
-  provider: string;
-  contextWindow: number;
-  pricing: string;
-  recommended?: boolean;
-}
 
-const PROVIDER_MODELS: Record<string, ModelChoice[]> = {
-  openai: [
-    { id: 'gpt-4o', name: 'GPT-4o', provider: 'openai', contextWindow: 128000, pricing: '$2.50/$10.00', recommended: true },
-    { id: 'gpt-4o-mini', name: 'GPT-4o Mini', provider: 'openai', contextWindow: 128000, pricing: '$0.15/$0.60' },
-    { id: 'o4-mini', name: 'o4 Mini', provider: 'openai', contextWindow: 200000, pricing: 'Reasoning' },
-    { id: 'gpt-4.1', name: 'GPT-4.1', provider: 'openai', contextWindow: 128000, pricing: 'Check pricing' },
-  ],
-  anthropic: [
-    { id: 'claude-sonnet-4-20250514', name: 'Claude Sonnet 4', provider: 'anthropic', contextWindow: 200000, pricing: '$3/$15', recommended: true },
-    { id: 'claude-haiku-3-5-20241022', name: 'Claude Haiku 3.5', provider: 'anthropic', contextWindow: 200000, pricing: '$0.80/$4.00' },
-  ],
-  groq: [
-    { id: 'llama-3.3-70b-versatile', name: 'Llama 3.3 70B', provider: 'groq', contextWindow: 131072, pricing: 'Free', recommended: true },
-    { id: 'llama-3.1-8b-instant', name: 'Llama 3.1 8B', provider: 'groq', contextWindow: 131072, pricing: 'Free' },
-    { id: 'mixtral-8x7b-32768', name: 'Mixtral 8x7B', provider: 'groq', contextWindow: 32768, pricing: 'Free' },
-  ],
-  nvidia: [
-    { id: 'deepseek-ai/deepseek-v4-flash', name: 'DeepSeek V4 Flash', provider: 'nvidia', contextWindow: 131072, pricing: 'Free', recommended: true },
-    { id: 'nvidia/llama-3.3-nemotron-super-49b-v1', name: 'Nemotron Super 49B', provider: 'nvidia', contextWindow: 128000, pricing: 'Free' },
-    { id: 'meta/llama-3.1-70b-instruct', name: 'Llama 3.1 70B', provider: 'nvidia', contextWindow: 128000, pricing: 'Free' },
-  ],
-  deepseek: [
-    { id: 'deepseek-chat', name: 'DeepSeek V3', provider: 'deepseek', contextWindow: 65536, pricing: '$0.27/$1.10', recommended: true },
-    { id: 'deepseek-reasoner', name: 'DeepSeek R1', provider: 'deepseek', contextWindow: 65536, pricing: '$0.55/$2.19' },
-  ],
-  together: [
-    { id: 'meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo', name: 'Llama 3.1 70B', provider: 'together', contextWindow: 131072, pricing: '$0.59/$0.59', recommended: true },
-    { id: 'mistralai/Mixtral-8x22B-Instruct-v0.1', name: 'Mixtral 8x22B', provider: 'together', contextWindow: 65536, pricing: '$1.20/$1.20' },
-  ],
-  ollama: [
-    { id: 'llama3.2', name: 'Llama 3.2 (default)', provider: 'ollama', contextWindow: 8192, pricing: 'Free', recommended: true },
-    { id: 'mistral', name: 'Mistral', provider: 'ollama', contextWindow: 8192, pricing: 'Free' },
-    { id: 'codellama', name: 'CodeLlama', provider: 'ollama', contextWindow: 16384, pricing: 'Free' },
-  ],
-  'local-server': [
-    { id: 'local-model', name: 'Local Model (default)', provider: 'local-server', contextWindow: 8192, pricing: 'Free', recommended: true },
-  ],
-};
 
 async function validateApiKey(provider: string, apiKey: string): Promise<string | null> {
   const setup = PROVIDER_SETUP[provider];

@@ -24,13 +24,13 @@ beforeEach(() => {
 
 describe('createProvider defaults', () => {
   const defaults: Array<[ProviderType, string]> = [
-    ['openai', 'gpt-4o-mini'],
-    ['anthropic', 'claude-3-5-sonnet-20241022'],
-    ['groq', 'mixtral-8x7b-32768'],
+    ['openai', 'gpt-4o'],
+    ['anthropic', 'claude-sonnet-4-20250514'],
+    ['groq', 'llama-3.3-70b-versatile'],
     ['deepseek', 'deepseek-chat'],
     ['together', 'meta-llama/Llama-3.3-70B-Instruct-Turbo'],
-    ['nvidia', 'nvidia/llama-3.3-nemotron-super-49b-v1'],
-    ['ollama', 'neural-chat'],
+    ['nvidia', 'deepseek-ai/deepseek-v4-flash'],
+    ['ollama', 'llama3.2'],
   ];
 
   for (const [provider, modelId] of defaults) {
