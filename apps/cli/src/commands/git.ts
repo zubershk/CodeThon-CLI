@@ -2,8 +2,11 @@ import chalk from 'chalk';
 import type { CommandResult } from '@codethon/shared-types';
 import { GitIntegration } from '../features/git-integration';
 import { logger } from '../utils';
+import { requireApproval } from '../utils/approval';
 
-export async function gitCommand(...args: string[]): Promise<CommandResult> {
+interface GuardOptions { askMode?: boolean; dryRun?: boolean }
+
+async function runGit(args: string[], options: GuardOptions): Promise<CommandResult> {
   const git = new GitIntegration(process.cwd());
   let sub = args[0]?.toLowerCase();
 
@@ -82,6 +85,20 @@ export async function gitCommand(...args: string[]): Promise<CommandResult> {
   }
 
   if (sub === 'pr') {
+    if (options.dryRun) {
+      logger.info('[DRY RUN] Would create branch feature/auto-<timestamp>, add + commit changed files, push, and open a PR with gh');
+      return { success: true, message: '[DRY RUN] Would create PR' };
+    }
+    if (options.askMode) {
+      const changed = git.getChangedFiles();
+      const approved = await requireApproval({
+        type: 'command',
+        description: 'Create PR (checkout branch, add, commit, push, gh pr create)',
+        details: `Changed files (${changed.length}):\n${changed.slice(0, 20).join('\n')}`,
+        risk: 'high',
+      });
+      if (!approved) { logger.info('PR creation cancelled (rejected)'); return { success: false, message: 'PR creation cancelled by user' }; }
+    }
     logger.highlight('Creating PR...');
     const pr = await git.createPR(args.slice(1).join(' ') || undefined);
     logger.success(`PR created: ${pr.url}`);
@@ -96,4 +113,12 @@ export async function gitCommand(...args: string[]): Promise<CommandResult> {
 
   logger.warn(`Unknown subcommand. Try /git for available commands`);
   return { success: false, message: 'Unknown subcommand' };
+}
+
+export async function gitCommand(...args: string[]): Promise<CommandResult> {
+  return runGit(args, {});
+}
+
+export async function gitCommandWithFlags(args: string[], options: GuardOptions): Promise<CommandResult> {
+  return runGit(args, options);
 }

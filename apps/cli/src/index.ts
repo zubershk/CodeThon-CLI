@@ -34,6 +34,9 @@ import {
   summarizeCommand,
   recoverCommand,
   gitCommand,
+  gitCommandWithFlags,
+  testGenCommandWithFlags,
+  checkpointCommandWithFlags,
   testGenCommand,
   profileCommand,
   checkpointCommand,
@@ -226,7 +229,11 @@ program
   .description('Scaffold a starter project')
   .argument('[directory]', 'target directory')
   .option('-t, --template <name>', 'template name (non-interactive)')
-  .action((dir?: string, opts?: { template?: string }) => runHandler(() => scaffoldCommand(dir, opts?.template)));
+  .action((dir?: string, opts?: { template?: string }) => runHandler(() => {
+    const askMode = program.getOptionValue('ask') as boolean;
+    const dryRun = program.getOptionValue('dryRun') as boolean;
+    return scaffoldCommand(dir, opts?.template, { askMode, dryRun });
+  }));
 
 program
   .command('debug')
@@ -245,12 +252,20 @@ program
 program
   .command('deploy')
   .description('Get deployment guidance')
-  .action(() => runHandler(() => deployCommand(), { requiresAI: true, commandName: 'ct deploy' }));
+  .action(() => runHandler(() => {
+    const askMode = program.getOptionValue('ask') as boolean;
+    const dryRun = program.getOptionValue('dryRun') as boolean;
+    return deployCommand(askMode, dryRun);
+  }, { requiresAI: true, commandName: 'ct deploy' }));
 
 program
   .command('readme')
   .description('Generate README for your project')
-  .action(() => runHandler(() => readmeCommand(), { requiresAI: true, commandName: 'ct readme' }));
+  .action(() => runHandler(() => {
+    const askMode = program.getOptionValue('ask') as boolean;
+    const dryRun = program.getOptionValue('dryRun') as boolean;
+    return readmeCommand(askMode, dryRun);
+  }, { requiresAI: true, commandName: 'ct readme' }));
 
 program
   .command('launch')
@@ -370,14 +385,22 @@ program
   .description('Git integration — status, diff, commit suggestions, review, PR')
   .argument('[subcommand]', 'status|diff|suggest|review|pr|branch')
   .argument('[args...]', 'additional arguments')
-  .action((subcommand?: string, extras?: string[]) => runHandler(() => gitCommand(subcommand || '', ...(extras || []))));
+  .action((subcommand?: string, extras?: string[]) => runHandler(() => {
+    const askMode = program.getOptionValue('ask') as boolean;
+    const dryRun = program.getOptionValue('dryRun') as boolean;
+    return gitCommandWithFlags([subcommand || '', ...(extras || [])], { askMode, dryRun });
+  }));
 
 program
   .command('test')
   .description('Test agent — generate tests, analyze coverage, mutation testing')
   .argument('[subcommand]', 'status|generate|generate-all|coverage|mutate')
   .argument('[args...]', 'file path or directory')
-  .action((subcommand?: string, extras?: string[]) => runHandler(() => testGenCommand(subcommand || '', ...(extras || []))));
+  .action((subcommand?: string, extras?: string[]) => runHandler(() => {
+    const askMode = program.getOptionValue('ask') as boolean;
+    const dryRun = program.getOptionValue('dryRun') as boolean;
+    return testGenCommandWithFlags([subcommand || '', ...(extras || [])], { askMode, dryRun });
+  }));
 
 program
   .command('profile')
@@ -406,7 +429,11 @@ program
   .description('Recovery points — save and restore project state snapshots')
   .argument('[subcommand]', 'list|save|restore')
   .argument('[args...]', 'description or restore ID')
-  .action((subcommand?: string, extras?: string[]) => runHandler(() => checkpointCommand(subcommand || '', ...(extras || []))));
+  .action((subcommand?: string, extras?: string[]) => runHandler(() => {
+    const askMode = program.getOptionValue('ask') as boolean;
+    const dryRun = program.getOptionValue('dryRun') as boolean;
+    return checkpointCommandWithFlags([subcommand || '', ...(extras || [])], { askMode, dryRun });
+  }));
 
 program
   .command('inspect')

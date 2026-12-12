@@ -2,8 +2,11 @@ import chalk from 'chalk';
 import type { CommandResult } from '@codethon/shared-types';
 import { RecoverySystem } from '../features/recovery';
 import { logger } from '../utils';
+import { requireApproval } from '../utils/approval';
 
-export async function checkpointCommand(...args: string[]): Promise<CommandResult> {
+interface GuardOptions { askMode?: boolean; dryRun?: boolean }
+
+async function runCheckpoint(args: string[], options: GuardOptions): Promise<CommandResult> {
   const recovery = new RecoverySystem(process.cwd());
   let sub = args[0]?.toLowerCase();
 
@@ -42,6 +45,14 @@ export async function checkpointCommand(...args: string[]): Promise<CommandResul
 
   if (sub === 'save' || sub === 'capture') {
     const desc = args.slice(1).join(' ') || `Checkpoint ${Date.now()}`;
+    if (options.dryRun) {
+      logger.info(`[DRY RUN] Would capture recovery point: ${desc}`);
+      return { success: true, message: '[DRY RUN] Would capture recovery point' };
+    }
+    if (options.askMode) {
+      const approved = await requireApproval({ type: 'write_file', description: `Capture recovery point: ${desc}`, details: `Directory: ${process.cwd()}`, risk: 'low' });
+      if (!approved) { logger.info('Capture cancelled (rejected)'); return { success: false, message: 'Capture cancelled by user' }; }
+    }
     logger.highlight('Capturing recovery point...');
     const id = await recovery.capturePoint(desc);
     logger.success(`Saved: ${chalk.hex('#74d7ff')(id)} — ${desc}`);
@@ -51,13 +62,37 @@ export async function checkpointCommand(...args: string[]): Promise<CommandResul
   if (sub === 'restore') {
     const id = args[1];
     if (!id) { logger.warn('Usage: /checkpoint restore <id>'); return { success: false, message: 'Missing ID' }; }
-    logger.warn(`Restoring ${id}...`);
-    const point = recovery.restore(id);
+    const point = recovery.peek(id);
     if (!point) { logger.error('Recovery point not found'); return { success: false, message: 'Not found' }; }
-    logger.success(`Restored ${point.files.length} file(s) from ${id}`);
+    if (options.dryRun) {
+      logger.info(`[DRY RUN] Would restore ${point.files.length} file(s) from ${id}:`);
+      for (const file of point.files) logger.info(`  ${file.path}`);
+      return { success: true, message: `[DRY RUN] Would restore ${id}`, data: { dryRun: true, files: point.files.map(f => f.path) } };
+    }
+    if (options.askMode) {
+      const approved = await requireApproval({
+        type: 'modify_file',
+        description: `Restore recovery point ${id}`,
+        details: point.files.map(f => f.path).join('\n'),
+        risk: 'high',
+      });
+      if (!approved) { logger.info('Restore cancelled (rejected)'); return { success: false, message: 'Restore cancelled by user' }; }
+    }
+    logger.warn(`Restoring ${id}...`);
+    const restored = recovery.restore(id);
+    if (!restored) { logger.error('Recovery point not found'); return { success: false, message: 'Not found' }; }
+    logger.success(`Restored ${restored.files.length} file(s) from ${id}`);
     return { success: true, message: `Restored ${id}` };
   }
 
   logger.warn('Unknown subcommand. Try /checkpoint for available commands');
   return { success: false, message: 'Unknown subcommand' };
+}
+
+export async function checkpointCommand(...args: string[]): Promise<CommandResult> {
+  return runCheckpoint(args, {});
+}
+
+export async function checkpointCommandWithFlags(args: string[], options: GuardOptions): Promise<CommandResult> {
+  return runCheckpoint(args, options);
 }
