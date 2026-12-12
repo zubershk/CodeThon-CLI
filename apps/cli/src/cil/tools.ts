@@ -139,6 +139,31 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
 ];
 
 import { isAllowedBinary, BLOCKED_PATTERNS } from '../security/policy';
+import type { ToolDefinition as ProviderToolDefinition } from '../llm/providers/index';
+
+const REQUIRED_PARAMS: Record<string, string[]> = {
+  read_file: ['path'],
+  write_file: ['path', 'content'],
+  search_files: ['pattern'],
+  grep_search: ['pattern'],
+  list_directory: ['path'],
+  web_search: ['query'],
+  crawl_url: ['url'],
+  run_command: ['command'],
+};
+
+/** TOOL_DEFINITIONS shapes converted to proper JSON-Schema tool definitions for provider-native tool calling. */
+export function toProviderToolDefinitions(): ProviderToolDefinition[] {
+  return TOOL_DEFINITIONS.map(def => ({
+    name: def.name,
+    description: def.description,
+    parameters: {
+      type: 'object',
+      properties: def.parameters,
+      required: REQUIRED_PARAMS[def.name] ?? [],
+    },
+  }));
+}
 
 export class ToolExecutor {
   private projectRoot: string;
