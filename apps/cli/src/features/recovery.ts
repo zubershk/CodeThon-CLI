@@ -69,6 +69,17 @@ export class RecoverySystem {
       .sort((a, b) => b.timestamp - a.timestamp);
   }
 
+  /** Read a recovery point without writing anything (dry-run previews). */
+  peek(id: string): RecoveryPoint | null {
+    const filePath = path.join(this.recoveryDir, `${id}.json`);
+    if (!fs.existsSync(filePath)) return null;
+    try {
+      return JSON.parse(fs.readFileSync(filePath, 'utf-8')) as RecoveryPoint;
+    } catch {
+      return null;
+    }
+  }
+
   restore(id: string): RecoveryPoint | null {
     const filePath = path.join(this.recoveryDir, `${id}.json`);
     if (!fs.existsSync(filePath)) return null;
