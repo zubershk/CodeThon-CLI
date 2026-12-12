@@ -7,6 +7,7 @@ import { logger } from '../utils';
 import { getLLMConfig } from '../utils/config';
 import { PROVIDER_SETUP } from '../utils/api-error';
 import { printActionHints, printHero } from '../utils/experience';
+import { sanitizeEnv } from '../utils/env';
 
 interface DoctorCheck {
   name: string;
@@ -85,7 +86,7 @@ function checkNode(): DoctorCheck {
 
 function checkGit(): DoctorCheck {
   try {
-    const v = execSync('git --version', { encoding: 'utf-8', timeout: 5000 }).trim();
+    const v = execSync('git --version', { encoding: 'utf-8', timeout: 5000, env: sanitizeEnv() }).trim();
     return { name: 'Git installed', status: 'pass', message: v };
   } catch {
     return { name: 'Git installed', status: 'fail', message: 'Not found', fix: 'Install Git from https://git-scm.com' };
@@ -176,7 +177,7 @@ function checkNetwork(): DoctorCheck {
     const command = process.platform === 'win32'
       ? 'ping -n 1 -w 3000 1.1.1.1'
       : 'ping -c 1 -W 3 1.1.1.1';
-    execSync(command, { encoding: 'utf-8', timeout: 5000, stdio: 'ignore' });
+    execSync(command, { encoding: 'utf-8', timeout: 5000, stdio: 'ignore', env: sanitizeEnv() });
     return { name: 'Internet available', status: 'pass', message: 'Connected' };
   } catch {
     return { name: 'Internet available', status: 'warn', message: 'Not reachable', fix: 'Check network connection' };

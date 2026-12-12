@@ -219,6 +219,7 @@ export interface SprintInfo {
 export type CommandResult = {
   success: boolean;
   message: string;
+  error?: string;
   data?: Record<string, unknown>;
 };
 

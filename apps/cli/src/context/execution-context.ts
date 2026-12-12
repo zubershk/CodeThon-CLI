@@ -4,6 +4,7 @@ import type { FileNode } from '../agents/project-analyzer';
 import { ProjectAnalyzer } from '../agents/project-analyzer';
 import { StateManager } from '../cil/state-manager';
 import { stripAnsi, truncateText } from '../ui/terminal-text';
+import { sanitizeEnv } from '../utils/env';
 
 export interface ExecutionContextSnapshot {
   generatedAt: string;
@@ -122,6 +123,7 @@ function readGitStatus(root: string): string[] {
       shell: process.platform === 'win32',
       timeout: 3000,
       windowsHide: true,
+      env: sanitizeEnv(),
     });
     if (result.status !== 0 || !result.stdout) return [];
     return result.stdout

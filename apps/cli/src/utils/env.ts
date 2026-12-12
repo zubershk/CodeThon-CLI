@@ -1,65 +1,51 @@
 import { spawnSync } from 'child_process';
 
-const SENSITIVE_PATTERNS: RegExp[] = [
-  /^API[_-]?KEY/i,
-  /^SECRET/i,
-  /^TOKEN/i,
-  /^PASSWORD/i,
-  /^PASSWD/i,
-  /^PRIVATE[_-]?KEY/i,
-  /^ACCESS[_-]?KEY/i,
-  /^AWS[_-]?(SECRET|ACCESS)/i,
-  /^OPENAI[_-]?API[_-]?KEY/i,
-  /^ANTHROPIC[_-]?API[_-]?KEY/i,
-  /^NVIDIA[_-]?API[_-]?KEY/i,
-  /^CODETHON[_-]?API[_-]?KEY/i,
-  /^HUGGING[_-]?FACE/i,
-  /^REPLICATE[_-]?API/i,
-  /^GOOGLE[_-]?API[_-]?KEY/i,
-  /^AZURE[_-]?(OPENAI|API)/i,
-  /^DB[_-]?(URL|CONNECT)/i,
-  /^MONGO[_-]?(URI|URL)/i,
-  /^REDIS[_-]?URL/i,
-  /^JWT[_-]?SECRET/i,
-  /^SESSION[_-]?SECRET/i,
-  /^COOKIE[_-]?SECRET/i,
-  /^CF[_-]?(API|ACCESS)/i,
-  /^DIGITALOCEAN/i,
-  /^LINODE/i,
-  /^VULTR/i,
-];
-
-const KEEP_VARS = new Set([
+// Child processes get a fresh ALLOWLIST environment, never the parent env
+// minus a denylist: suffix/prefixed secrets (GITHUB_TOKEN,
+// CODETHON_OPENAI_KEY, ...) and loader-injection vars (NODE_OPTIONS,
+// LD_PRELOAD, PYTHONPATH) cannot leak by construction. Names are matched
+// case-insensitively (Windows env keys vary in casing).
+const ALLOWED_VARS = new Set([
   'PATH', 'HOME', 'USER', 'USERNAME', 'HOSTNAME', 'COMPUTERNAME',
   'TEMP', 'TMP', 'TMPDIR',
-  'SystemRoot', 'COMSPEC', 'PATHEXT', 'PROCESSOR_ARCHITECTURE',
-  'NODE_ENV', 'NODE_PATH', 'npm_config_user_agent',
-  'SHELL', 'TERM', 'TERMINAL', 'COLORTERM',
-  'LANG', 'LC_ALL', 'LC_CTYPE',
-  'PWD', 'OLDPWD',
-  'EDITOR', 'VISUAL',
+  'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT',
+  'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'PROCESSOR_LEVEL', 'PROCESSOR_REVISION',
+  'NUMBER_OF_PROCESSORS', 'OS',
+  'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'COMMONPROGRAMFILES', 'COMMONPROGRAMFILES(X86)',
+  'NODE_ENV', 'CI',
+  'SHELL', 'TERM', 'COLORTERM',
+  'LANG', 'TZ', 'PWD', 'OLDPWD',
 ]);
+
+const ALLOWED_PREFIXES = ['LC_', 'NPM_PACKAGE_', 'NPM_LIFECYCLE_'];
+
+// Defence in depth if the allowlist ever grows: credential-shaped names and
+// loader/execution-injection hooks are denied even when otherwise allowed.
+const DENIED_NAME_RE = /(^|_)(TOKEN|SECRET|PASSWORD|PASSWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|CREDENTIALS?|DATABASE_URL|DB_URL|CONNECTION_STRING)(_|$)/i;
+const DENIED_EXACT_OR_PREFIX = [
+  'NODE_OPTIONS', 'NODE_PATH',
+  'LD_', 'DYLD_',
+  'PYTHON', 'PERL5OPT', 'RUBYOPT',
+  'GIT_SSH_COMMAND', 'GIT_EXTERNAL_DIFF', 'GIT_PAGER',
+  'SSH_ASKPASS', 'SUDO_ASKPASS',
+];
+
+function isDeniedEnvKey(upperKey: string): boolean {
+  if (DENIED_NAME_RE.test(upperKey)) return true;
+  return DENIED_EXACT_OR_PREFIX.some(prefix =>
+    prefix.endsWith('_') ? upperKey.startsWith(prefix) : upperKey === prefix || upperKey.startsWith(`${prefix}_`),
+  );
+}
 
 export function sanitizeEnv(): NodeJS.ProcessEnv {
   const safe: NodeJS.ProcessEnv = {};
-
-  for (const key of KEEP_VARS) {
-    if (process.env[key] !== undefined) {
-      safe[key] = process.env[key];
-    }
-  }
-
   for (const key of Object.keys(process.env)) {
-    if (KEEP_VARS.has(key)) continue;
-    let sensitive = false;
-    for (const pat of SENSITIVE_PATTERNS) {
-      if (pat.test(key)) { sensitive = true; break; }
-    }
-    if (!sensitive) {
+    const upper = key.toUpperCase();
+    if (isDeniedEnvKey(upper)) continue;
+    if (ALLOWED_VARS.has(upper) || ALLOWED_PREFIXES.some(prefix => upper.startsWith(prefix))) {
       safe[key] = process.env[key];
     }
   }
-
   return safe;
 }
 
@@ -85,7 +71,6 @@ export function spawnCommand(
     timeout?: number;
     encoding?: BufferEncoding;
     maxBuffer?: number;
-    sanitize?: boolean;
   } = {},
 ): { stdout: string; stderr: string; status: number | null; error?: Error } {
   const parts = command.split(/\s+/);
@@ -100,7 +85,7 @@ export function spawnCommand(
       encoding: options.encoding ?? 'utf-8',
       maxBuffer: options.maxBuffer ?? 1024 * 1024,
       shell: needsShell,
-      env: options.sanitize !== false ? sanitizeEnv() : undefined,
+      env: sanitizeEnv(),
     });
 
     return {
