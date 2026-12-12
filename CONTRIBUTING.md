@@ -23,6 +23,29 @@ npm run build
 npm run smoke
 ```
 
+## Issue-First Workflow
+
+Every change starts as a GitHub issue and lands as one small, linked PR (see
+`.github/pull_request_template.md`). The phased program is tracked in
+[`docs/ROADMAP.md`](docs/ROADMAP.md) with findings in
+[`docs/audit/2026-12-12-findings.md`](docs/audit/2026-12-12-findings.md).
+
+1. Open an issue first (bug or feature-improvement template) stating the
+   problem with evidence (`file:line`), the proposed solution, and acceptance
+   criteria. No issue → no code change.
+2. Branch from `main`: `<type>/<issue>-<slug>` (e.g. `fix/9-hermetic-config-home`).
+3. One issue per PR. Keep PRs small and single-purpose; multiple PRs per
+   phase are expected and preferred over one large PR.
+4. The PR description must state Problem → Solution → Scope → Verification →
+   Risks, and link the issue (`Fixes #<n>`).
+5. Run the Required Checks below in the PR (docs-only PRs state the docs
+   checks performed instead). Add or update tests when behaviour changes.
+6. No direct pushes to `main`. Maintainers merge after review; update docs in
+   the same PR as the behaviour they describe.
+
+Agent-private guidance (`AGENTS.md`) is local-only and gitignored; never
+commit it, `.env`, or built output.
+
 ## Package Check
 
 The npm package should contain only the built CLI, README, and license.
