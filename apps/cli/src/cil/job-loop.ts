@@ -312,6 +312,9 @@ export class JobLoop {
       this.saveCheckpoint(0);
     }
 
+    let lastStallSignature = '';
+    let stallRepeatCount = 0;
+
     for (let iteration = 0; iteration < this.maxIterations; iteration++) {
       if (this.cancelReason) {
         const summary = this.cancelReason;
@@ -373,25 +376,65 @@ export class JobLoop {
 
       const genElapsed = Math.floor((Date.now() - iterStart) / 1000);
 
-      if (/DONE:/i.test(content)) {
+      const toolCalls = this.parseToolCalls(content);
+
+      // DONE is a model proposal, not proof. It is only honoured on a
+      // tool-free response whose ledger evidence satisfies the same
+      // completion rules used after tool execution.
+      if (toolCalls.length === 0 && /DONE:/i.test(content)) {
         const summary = content.replace(/.*DONE:\s*/is, '').trim();
         const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
-        const receipt = this.executionLedger().completeFromModel(summary, elapsed);
+        const receipt = this.executionLedger().evaluateCompletion(elapsed);
+        if (receipt) {
+          onStatus?.({
+            iteration,
+            phase: 'done',
+            description: receipt.summary,
+            done: true,
+            receipt,
+            evidence: receipt,
+            elapsed: genElapsed,
+            totalElapsed: elapsed,
+          });
+          this.deleteCheckpoint();
+          return { success: true, iterations: iteration + 1, summary: receipt.summary, errors, elapsed, receipt };
+        }
+        const missing = this.executionLedger().missingEvidence();
+        this.conversation.push({ role: 'assistant', content });
+        this.conversation.push({
+          role: 'user',
+          content: `DONE was not accepted yet because the completion evidence is incomplete:\n${missing.map(m => `- ${m}`).join('\n')}\n\n${this.executionLedger().evidencePrompt()}\nDo the missing work (including a successful verification command where required), then output DONE: only when the evidence supports it.`,
+        });
+        this.compactContext();
+        this.saveCheckpoint(iteration + 1);
+        continue;
+      }
+
+      // Stall detection: identical consecutive tool calls (or identical
+      // prose responses) are not progress, however many iterations remain.
+      const stallSignature = toolCalls.length > 0
+        ? toolCalls.map(call => `${call.tool}:${JSON.stringify(call.args || {})}`).join('|')
+        : `PROSE:${content.trim()}`;
+      if (stallSignature === lastStallSignature) {
+        stallRepeatCount++;
+      } else {
+        lastStallSignature = stallSignature;
+        stallRepeatCount = 0;
+      }
+      if (stallRepeatCount >= 2) {
+        const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
+        const summary = 'Stalled: identical tool calls (or responses) repeated without progress. Stopping instead of burning the remaining iterations.';
+        errors.push(summary);
         onStatus?.({
           iteration,
           phase: 'done',
-          description: receipt.summary,
+          description: summary,
           done: true,
-          receipt,
-          evidence: receipt,
-          elapsed: genElapsed,
+          error: summary,
           totalElapsed: elapsed,
         });
-        this.deleteCheckpoint();
-        return { success: true, iterations: iteration + 1, summary: receipt.summary, errors, elapsed, receipt };
+        return { success: false, iterations: iteration + 1, summary, errors, elapsed };
       }
-
-      const toolCalls = this.parseToolCalls(content);
 
       if (toolCalls.length > 0) {
         const results: ToolResult[] = [];
