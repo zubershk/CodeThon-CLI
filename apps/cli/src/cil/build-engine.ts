@@ -8,7 +8,7 @@ import { getLLMConfig } from '../utils/config';
 import { ProjectAnalyzer } from '../agents/project-analyzer';
 import type { ProjectAnalysis, ProjectAnalysisCallbacks } from '../agents/project-analyzer';
 import { sanitizeEnv, resolveBin } from '../utils/env';
-import { requireApproval } from '../utils/approval';
+import { requireApproval, showDiffAndApprove } from '../utils/approval';
 import { isAllowedBinary, BLOCKED_PATTERNS } from '../security/policy';
 
 const BUILD_COMMAND_TIMEOUT_MS = 120_000;
@@ -137,6 +137,25 @@ export class BuildEngine {
     const errors: string[] = [];
     let filesFixed = 0;
 
+    // --dry-run / --ask are honoured here too: dry-run executes nothing and
+    // writes nothing; ask mode gates both the build checks and each write.
+    if (this.dryRun) {
+      onToken?.(`  ${chalk.hex('#ffcf5c')('\u26A0')} [DRY RUN] Auto-fix skipped: no build commands run, no files changed\n`);
+      return { filesFixed: 0, errors: [] };
+    }
+    if (this.askMode) {
+      const approved = await requireApproval({
+        type: 'command',
+        description: 'Run build checks (npm run build, npx tsc --noEmit, npx next build --no-lint) to collect errors',
+        details: `Directory: ${this.projectPath}`,
+        risk: 'medium',
+      });
+      if (!approved) {
+        onToken?.(`  ${chalk.hex('#ffcf5c')('\u26A0')} Auto-fix cancelled (rejected)\n`);
+        return { filesFixed: 0, errors: ['Auto-fix cancelled by user'] };
+      }
+    }
+
     const buildCommands = ['npm run build', 'npx tsc --noEmit', 'npx next build --no-lint'];
     let buildOutput = '';
 
@@ -189,26 +208,35 @@ export class BuildEngine {
       try {
         if (action.type === 'file' && action.filePath) {
           const fullPath = this.resolveProjectPath(action.filePath);
-          const dir = path.dirname(fullPath);
-          if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+          const exists = fs.existsSync(fullPath);
+          const current = exists ? fs.readFileSync(fullPath, 'utf-8') : '';
 
-          if (action.oldString !== undefined && action.newString !== undefined && fs.existsSync(fullPath)) {
-            const current = fs.readFileSync(fullPath, 'utf-8');
-            if (current.includes(action.oldString)) {
-              fs.writeFileSync(fullPath, current.replace(action.oldString, action.newString), 'utf-8');
-              filesFixed++;
-              onToken?.(`    ${chalk.hex('#82f7a6')('\u2713')} Fixed ${action.filePath}\n`);
-            } else if (action.content) {
-              fs.writeFileSync(fullPath, action.content, 'utf-8');
-              filesFixed++;
-              onToken?.(`    ${chalk.hex('#82f7a6')('\u2713')} Replaced ${action.filePath}\n`);
-            } else {
+          let proposed: string | null = null;
+          let usedReplace = false;
+          if (action.oldString !== undefined && action.newString !== undefined && exists && current.includes(action.oldString)) {
+            proposed = current.replace(action.oldString, action.newString);
+            usedReplace = true;
+          } else if (action.content) {
+            proposed = action.content;
+          }
+
+          if (proposed === null) {
+            if (action.oldString !== undefined && exists) {
               onToken?.(`    ${chalk.hex('#ff5c7a')('\u2717')} Could not find match in ${action.filePath}\n`);
             }
-          } else if (action.content) {
-            fs.writeFileSync(fullPath, action.content, 'utf-8');
+          } else {
+            if (this.askMode) {
+              const approved = await showDiffAndApprove(fullPath, proposed);
+              if (!approved) {
+                onToken?.(`    ${chalk.hex('#ffcf5c')('\u26A0')} Skipped ${action.filePath} (rejected)\n`);
+                continue;
+              }
+            }
+            const dir = path.dirname(fullPath);
+            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(fullPath, proposed, 'utf-8');
             filesFixed++;
-            onToken?.(`    ${chalk.hex('#82f7a6')('\u2713')} Replaced ${action.filePath}\n`);
+            onToken?.(`    ${chalk.hex('#82f7a6')('\u2713')} ${usedReplace ? 'Fixed' : 'Replaced'} ${action.filePath}\n`);
           }
         }
       } catch (e: any) {
