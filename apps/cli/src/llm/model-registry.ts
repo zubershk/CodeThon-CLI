@@ -1,0 +1,84 @@
+import type { ProviderType } from './providers/index';
+
+export interface ModelInfo {
+  provider: ProviderType;
+  modelId: string;
+  displayName: string;
+  contextWindow: number;
+  maxOutputTokens: number;
+  /** USD per 1M tokens. Undefined when unknown; 0 means free/local. */
+  pricing?: { input: number; output: number };
+  supportsTools: boolean;
+  supportsStructuredOutputs?: boolean;
+  recommended?: boolean;
+}
+
+export const PROVIDER_ENV_KEYS: Partial<Record<ProviderType, string>> = {
+  openai: 'OPENAI_API_KEY',
+  anthropic: 'ANTHROPIC_API_KEY',
+  groq: 'GROQ_API_KEY',
+  deepseek: 'DEEPSEEK_API_KEY',
+  together: 'TOGETHER_API_KEY',
+  nvidia: 'NVIDIA_API_KEY',
+};
+
+/**
+ * Single source of truth for model capabilities/pricing/defaults.
+ * Replaces the formerly divergent catalogs in auto-detect.ts,
+ * vendor/shared-types (AVAILABLE_MODELS), commands/onboard.ts
+ * (PROVIDER_MODELS, was dead code), and the per-provider cost tables
+ * in the old hand-rolled provider implementations.
+ */
+export const MODEL_REGISTRY: ModelInfo[] = [
+  // OpenAI
+  { provider: 'openai', modelId: 'gpt-4o', displayName: 'GPT-4o', contextWindow: 128000, maxOutputTokens: 16384, pricing: { input: 2.5, output: 10 }, supportsTools: true, supportsStructuredOutputs: true, recommended: true },
+  { provider: 'openai', modelId: 'gpt-4o-mini', displayName: 'GPT-4o Mini', contextWindow: 128000, maxOutputTokens: 16384, pricing: { input: 0.15, output: 0.6 }, supportsTools: true, supportsStructuredOutputs: true },
+  { provider: 'openai', modelId: 'gpt-4.1', displayName: 'GPT-4.1', contextWindow: 128000, maxOutputTokens: 16384, pricing: { input: 2.5, output: 10 }, supportsTools: true, supportsStructuredOutputs: true },
+  { provider: 'openai', modelId: 'o3', displayName: 'o3', contextWindow: 200000, maxOutputTokens: 100000, pricing: { input: 15, output: 60 }, supportsTools: true, supportsStructuredOutputs: true },
+  { provider: 'openai', modelId: 'o4-mini', displayName: 'o4 Mini', contextWindow: 200000, maxOutputTokens: 100000, pricing: { input: 3, output: 12 }, supportsTools: true, supportsStructuredOutputs: true },
+  // Anthropic
+  { provider: 'anthropic', modelId: 'claude-sonnet-4-20250514', displayName: 'Claude Sonnet 4', contextWindow: 200000, maxOutputTokens: 8192, pricing: { input: 3, output: 15 }, supportsTools: true, supportsStructuredOutputs: true, recommended: true },
+  { provider: 'anthropic', modelId: 'claude-3-5-sonnet-20241022', displayName: 'Claude 3.5 Sonnet', contextWindow: 200000, maxOutputTokens: 8192, pricing: { input: 3, output: 15 }, supportsTools: true, supportsStructuredOutputs: true },
+  { provider: 'anthropic', modelId: 'claude-3-5-haiku-20241022', displayName: 'Claude Haiku 3.5', contextWindow: 200000, maxOutputTokens: 8192, pricing: { input: 0.8, output: 4 }, supportsTools: true, supportsStructuredOutputs: true },
+  { provider: 'anthropic', modelId: 'claude-3-opus-20240229', displayName: 'Claude 3 Opus', contextWindow: 200000, maxOutputTokens: 4096, pricing: { input: 15, output: 75 }, supportsTools: true, supportsStructuredOutputs: true },
+  // Groq
+  { provider: 'groq', modelId: 'llama-3.3-70b-versatile', displayName: 'Llama 3.3 70B', contextWindow: 131072, maxOutputTokens: 8192, pricing: { input: 0, output: 0 }, supportsTools: true, supportsStructuredOutputs: true, recommended: true },
+  { provider: 'groq', modelId: 'llama-3.1-8b-instant', displayName: 'Llama 3.1 8B', contextWindow: 131072, maxOutputTokens: 8192, pricing: { input: 0, output: 0 }, supportsTools: true, supportsStructuredOutputs: true },
+  { provider: 'groq', modelId: 'mixtral-8x7b-32768', displayName: 'Mixtral 8x7B', contextWindow: 32768, maxOutputTokens: 4096, pricing: { input: 0, output: 0 }, supportsTools: true },
+  { provider: 'groq', modelId: 'gemma2-9b-it', displayName: 'Gemma 2 9B', contextWindow: 8192, maxOutputTokens: 4096, pricing: { input: 0, output: 0 }, supportsTools: false },
+  // DeepSeek
+  { provider: 'deepseek', modelId: 'deepseek-chat', displayName: 'DeepSeek Chat', contextWindow: 131072, maxOutputTokens: 8192, pricing: { input: 0.14, output: 0.28 }, supportsTools: true, supportsStructuredOutputs: true, recommended: true },
+  { provider: 'deepseek', modelId: 'deepseek-reasoner', displayName: 'DeepSeek Reasoner', contextWindow: 131072, maxOutputTokens: 8192, pricing: { input: 0.55, output: 2.19 }, supportsTools: true },
+  // Together
+  { provider: 'together', modelId: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', displayName: 'Llama 3.3 70B Turbo', contextWindow: 131072, maxOutputTokens: 8192, pricing: { input: 0.1, output: 0.1 }, supportsTools: true, recommended: true },
+  { provider: 'together', modelId: 'mistralai/Mixtral-8x22B-Instruct-v0.1', displayName: 'Mixtral 8x22B', contextWindow: 65536, maxOutputTokens: 4096, pricing: { input: 0.1, output: 0.1 }, supportsTools: true },
+  // NVIDIA
+  { provider: 'nvidia', modelId: 'deepseek-ai/deepseek-v4-flash', displayName: 'DeepSeek V4 Flash', contextWindow: 131072, maxOutputTokens: 8192, pricing: { input: 0, output: 0 }, supportsTools: true, supportsStructuredOutputs: true, recommended: true },
+  { provider: 'nvidia', modelId: 'nvidia/llama-3.3-nemotron-super-49b-v1', displayName: 'Nemotron Super 49B', contextWindow: 128000, maxOutputTokens: 8192, pricing: { input: 0, output: 0 }, supportsTools: true },
+  { provider: 'nvidia', modelId: 'meta/llama-3.1-70b-instruct', displayName: 'Llama 3.1 70B', contextWindow: 128000, maxOutputTokens: 4096, pricing: { input: 0, output: 0 }, supportsTools: true },
+  // Ollama (examples; detected local models are dynamic)
+  { provider: 'ollama', modelId: 'llama3.2', displayName: 'Llama 3.2', contextWindow: 8192, maxOutputTokens: 4096, pricing: { input: 0, output: 0 }, supportsTools: true, recommended: true },
+  { provider: 'ollama', modelId: 'codellama', displayName: 'CodeLlama', contextWindow: 16384, maxOutputTokens: 4096, pricing: { input: 0, output: 0 }, supportsTools: false },
+  { provider: 'ollama', modelId: 'mistral', displayName: 'Mistral', contextWindow: 8192, maxOutputTokens: 4096, pricing: { input: 0, output: 0 }, supportsTools: false },
+  // Local OpenAI-compatible server (placeholder for the model picker)
+  { provider: 'local-server', modelId: 'local-model', displayName: 'Local Model', contextWindow: 8192, maxOutputTokens: 4096, pricing: { input: 0, output: 0 }, supportsTools: false, recommended: true },
+];
+
+export function getModelInfo(provider: ProviderType, modelId: string): ModelInfo | undefined {
+  return MODEL_REGISTRY.find(m => m.provider === provider && m.modelId === modelId);
+}
+
+export function listModels(provider?: ProviderType): ModelInfo[] {
+  const models = provider ? MODEL_REGISTRY.filter(m => m.provider === provider) : [...MODEL_REGISTRY];
+  return models.sort((a, b) => Number(b.recommended ?? false) - Number(a.recommended ?? false) || a.displayName.localeCompare(b.displayName));
+}
+
+/** Recommended model for a provider, else its first registry entry ('' for unknown providers). */
+export function getDefaultModelId(provider: ProviderType): string {
+  const models = listModels(provider);
+  return models[0]?.modelId ?? '';
+}
+
+export function supportsNativeTools(provider: ProviderType, modelId: string): boolean {
+  return getModelInfo(provider, modelId)?.supportsTools ?? false;
+}
