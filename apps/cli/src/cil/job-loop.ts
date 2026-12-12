@@ -10,6 +10,9 @@ import { ExecutionLedger } from './execution-ledger';
 import type { ExecutionReceipt, ExecutionSnapshot } from './execution-ledger';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
+import { getCodeThonHome } from '../utils/home';
+import { redactSecrets, redactValue } from '../security/redact';
 
 export interface JobStatus {
   iteration: number;
@@ -119,6 +122,7 @@ export class JobLoop {
   }
 
   private buildCancelledResult(iterations: number, errors: string[]): JobResult {
+    this.deleteCheckpoint();
     const summary = this.cancelReason || 'Execution interrupted by user.';
     if (!errors.includes(summary)) errors.push(summary);
     return {
@@ -240,11 +244,13 @@ export class JobLoop {
       if (!this.checkpointPath) return;
       const dir = path.dirname(this.checkpointPath);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      // Persist a redacted copy only: the in-memory conversation keeps full
+      // fidelity for the live run, the on-disk checkpoint never carries secrets.
       fs.writeFileSync(this.checkpointPath, JSON.stringify({
         iteration,
-        goal: this.goal,
-        conversation: this.conversation,
-        projectContext: this.projectContext,
+        goal: redactSecrets(this.goal),
+        conversation: redactValue(this.conversation),
+        projectContext: redactSecrets(this.projectContext),
         startTime: this.startTime,
         timestamp: Date.now(),
       }, null, 2), 'utf-8');
@@ -296,8 +302,10 @@ export class JobLoop {
       this.injectedExecutionContext,
     ].filter(Boolean).join('\n\n');
 
-    const checkpointDir = path.join(this.executor.getProjectRoot(), '.codethon');
-    this.checkpointPath = path.join(checkpointDir, 'execute-checkpoint.json');
+    // Checkpoints live under the config home (per-project hashed filename),
+    // never inside the project tree.
+    const projectKey = crypto.createHash('sha256').update(path.resolve(this.executor.getProjectRoot())).digest('hex').slice(0, 16);
+    this.checkpointPath = path.join(getCodeThonHome(), 'checkpoints', `execute-${projectKey}.json`);
 
     if (resumeFrom) {
       this.conversation = resumeFrom.conversation;
@@ -355,6 +363,7 @@ export class JobLoop {
         const friendly = formatApiError(e);
         errors.push(friendly);
         onStatus?.({ iteration, phase: 'done', description: `LLM error: ${e.message}`, done: true, error: e.message });
+        this.deleteCheckpoint();
         return { success: false, iterations: iteration + 1, summary: friendly, errors, elapsed: Math.floor((Date.now() - this.startTime) / 1000) };
       }
 
@@ -556,6 +565,7 @@ export class JobLoop {
 
     const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
     const summary = `Reached maximum of ${this.maxIterations} iterations without completing the goal.`;
+    this.deleteCheckpoint();
     errors.push(summary);
     onStatus?.({
       iteration: this.maxIterations,
