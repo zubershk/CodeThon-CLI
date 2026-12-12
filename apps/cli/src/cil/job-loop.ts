@@ -1,7 +1,7 @@
 import { createProvider, LLMRouter, CostTracker } from '../llm/index';
 import type { LLMProvider, LLMMessage } from '../llm/index';
 import { getLLMConfig, validateProviderConfig } from '../utils/config';
-import { ToolExecutor } from './tools';
+import { ToolExecutor, toProviderToolDefinitions } from './tools';
 import type { ToolCall, ToolResult } from './tools';
 import { searchWeb, crawlUrl } from '../utils/web-search';
 import { ProjectAnalyzer } from '../agents/project-analyzer';
@@ -360,8 +360,16 @@ export class JobLoop {
       });
 
       let content: string;
+      let nativeToolCalls: ToolCall[] | null = null;
       try {
-        content = await this.withRetry(() => this.generateWithStream(onToken), 'LLM generate');
+        const provider = this.ensureProvider();
+        if (!this.useFallback && provider.supportsTools && provider.streamEvents) {
+          const native = await this.withRetry(() => this.generateNative(onToken), 'LLM generate');
+          content = native.content;
+          nativeToolCalls = native.toolCalls;
+        } else {
+          content = await this.withRetry(() => this.generateWithStream(onToken), 'LLM generate');
+        }
       } catch (e: any) {
         if (this.cancelReason) {
           const summary = this.cancelReason;
@@ -397,7 +405,7 @@ export class JobLoop {
 
       const genElapsed = Math.floor((Date.now() - iterStart) / 1000);
 
-      const toolCalls = this.parseToolCalls(content);
+      const toolCalls = nativeToolCalls ?? this.parseToolCalls(content);
 
       // DONE is a model proposal, not proof. It is only honoured on a
       // tool-free response whose ledger evidence satisfies the same
@@ -564,17 +572,38 @@ export class JobLoop {
           }
         }
 
-        this.conversation.push({ role: 'assistant', content });
-        for (const result of results) {
-          const tag = result.error ? 'TOOL_ERROR' : 'TOOL_RESULT';
-          const maxOutput = 2000;
-          const output = result.output.length > maxOutput
-            ? result.output.slice(0, maxOutput) + `\n... (truncated, ${result.output.length} total chars)`
-            : result.output;
+        if (nativeToolCalls) {
           this.conversation.push({
-            role: 'user',
-            content: `<TOOL_RESULT>\n${tag}: ${JSON.stringify({ id: result.id, tool: result.tool, output: result.tool === 'run_command' ? output.slice(0, 800) : output, elapsed: result.elapsed, error: result.error })}\n</TOOL_RESULT>`,
+            role: 'assistant',
+            content,
+            toolCalls: nativeToolCalls.map(tc => ({ toolCallId: tc.id, toolName: tc.tool, input: tc.args })),
           });
+          for (const result of results) {
+            const maxOutput = 2000;
+            const output = result.output.length > maxOutput
+              ? result.output.slice(0, maxOutput) + `\n... (truncated, ${result.output.length} total chars)`
+              : result.output;
+            const capped = result.tool === 'run_command' ? output.slice(0, 800) : output;
+            this.conversation.push({
+              role: 'tool',
+              content: result.error ? `Error: ${result.error}\n${capped}` : capped,
+              toolCallId: result.id,
+              toolName: result.tool,
+            });
+          }
+        } else {
+          this.conversation.push({ role: 'assistant', content });
+          for (const result of results) {
+            const tag = result.error ? 'TOOL_ERROR' : 'TOOL_RESULT';
+            const maxOutput = 2000;
+            const output = result.output.length > maxOutput
+              ? result.output.slice(0, maxOutput) + `\n... (truncated, ${result.output.length} total chars)`
+              : result.output;
+            this.conversation.push({
+              role: 'user',
+              content: `<TOOL_RESULT>\n${tag}: ${JSON.stringify({ id: result.id, tool: result.tool, output: result.tool === 'run_command' ? output.slice(0, 800) : output, elapsed: result.elapsed, error: result.error })}\n</TOOL_RESULT>`,
+            });
+          }
         }
 
         const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
@@ -632,6 +661,32 @@ export class JobLoop {
     });
 
     return { success: false, iterations: this.maxIterations, summary, errors, elapsed };
+  }
+
+  private async generateNative(onToken?: (token: string) => void): Promise<{ content: string; toolCalls: ToolCall[] }> {
+    const provider = this.ensureProvider();
+    let content = '';
+    const toolCalls: ToolCall[] = [];
+    const stream = provider.streamEvents!({
+      messages: this.conversation,
+      temperature: 0.3,
+      maxTokens: 4000,
+      tools: toProviderToolDefinitions(),
+      toolChoice: 'auto',
+    });
+    for await (const event of stream) {
+      if (this.cancelReason) throw new Error(this.cancelReason);
+      if (event.type === 'text') {
+        content += event.text;
+        onToken?.(event.text);
+      } else if (event.type === 'tool-call') {
+        toolCalls.push({ id: event.toolCallId, tool: event.toolName, args: (event.input ?? {}) as Record<string, unknown> });
+      } else if (event.type === 'error') {
+        throw event.error;
+      }
+    }
+    if (this.cancelReason) throw new Error(this.cancelReason);
+    return { content, toolCalls };
   }
 
   private async generateWithStream(onToken?: (token: string) => void): Promise<string> {

@@ -106,7 +106,19 @@ export class ExecutionLedger {
       hasDocumentIntent: DOCUMENT_RE.test(lower),
       requestedArtifactsReady: this.requestedFiles.length > 0 && this.allRequestedFilesWritten(realArtifacts),
       successfulVerifier: this.checks.some(check => check.success && check.tool === 'run_command'),
-      blockingErrors: this.errors.filter(error => /write file|command|run command/i.test(error)),
+      // A failure only blocks while it is still the latest outcome for its
+      // tool: a later success of the same tool (self-repair) clears it.
+      blockingErrors: (() => {
+        const lastSuccessByTool = new Map<string, number>();
+        this.checks.forEach((check, index) => {
+          if (check.success) lastSuccessByTool.set(check.tool, index);
+        });
+        return this.checks
+          .filter((check, index) => !check.success
+            && index > (lastSuccessByTool.get(check.tool) ?? -1)
+            && /write file|command|run command/i.test(`${check.label}: ${check.detail}`))
+          .map(check => `${check.label}: ${check.detail}`);
+      })(),
     };
   }
 
