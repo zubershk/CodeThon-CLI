@@ -5,6 +5,7 @@ import { spawnSync } from 'child_process';
 import type { ProviderType } from '../llm/providers/index';
 import { getOnboardingState } from '../features/onboarding';
 import { getCodeThonHome } from './home';
+import { writeFileAtomic } from './file-utils';
 export { getCodeThonHome } from './home';
 
 /** Compat snapshot evaluated at import time. Prefer getCodeThonHome()/getConfigPath() for the live value. */
@@ -76,19 +77,23 @@ interface SessionMap {
 
 function loadSessions(): SessionMap {
   const sessionFile = getSessionFile();
+  if (!fs.existsSync(sessionFile)) return {};
   try {
-    if (fs.existsSync(sessionFile)) {
-      return JSON.parse(fs.readFileSync(sessionFile, 'utf-8'));
+    return JSON.parse(fs.readFileSync(sessionFile, 'utf-8'));
+  } catch {
+    // Back up the corrupt file once so the next save cannot silently
+    // discard every repo->project mapping without a trace.
+    const backupPath = `${sessionFile}.corrupt`;
+    if (!fs.existsSync(backupPath)) {
+      try { fs.copyFileSync(sessionFile, backupPath); } catch { /* ignore */ }
     }
-  } catch { /* ignore */ }
-  return {};
+    console.error(`[codethon] warning: corrupt sessions file at ${sessionFile}; backing up to ${backupPath} and starting empty`);
+    return {};
+  }
 }
 
 function saveSessions(sessions: SessionMap): void {
-  const sessionFile = getSessionFile();
-  const dir = path.dirname(sessionFile);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(sessionFile, JSON.stringify(sessions, null, 2), 'utf-8');
+  writeFileAtomic(getSessionFile(), JSON.stringify(sessions, null, 2));
 }
 
 export function getRepoRoot(startDir?: string): string | null {
