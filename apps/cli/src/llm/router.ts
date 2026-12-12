@@ -1,5 +1,6 @@
 import { createProvider } from './providers/index';
-import type { LLMProvider, ProviderConfig } from './providers/index';
+import type { LLMMessage, LLMProvider, ProviderConfig, ProviderType } from './providers/index';
+import { ProviderError, isAbortError } from './providers/errors';
 import { detectAvailableModels, rankModelsByUseCase } from './auto-detect';
 import type { DetectedModel } from './auto-detect';
 
@@ -34,6 +35,46 @@ const USE_CASE_STRATEGIES: Record<UseCase, StrategyConfig> = {
   },
 };
 
+const PROVIDER_TYPES: ProviderType[] = ['openai', 'anthropic', 'groq', 'deepseek', 'together', 'ollama', 'local-server', 'nvidia'];
+
+/**
+ * Order candidates for a use case: strategy `preferredModels` first
+ * (entries are either plain model ids or `provider:modelId`), then the
+ * use-case ranking for everything else. Pure function for testability.
+ */
+export function orderCandidates(models: DetectedModel[], useCase: UseCase): DetectedModel[] {
+  const ranked = rankModelsByUseCase(models, useCase);
+  const byKey = new Map<string, DetectedModel>();
+  for (const m of ranked) byKey.set(`${m.provider}:${m.modelId}`, m);
+  const ordered: DetectedModel[] = [];
+  const seen = new Set<string>();
+  const push = (m: DetectedModel | undefined) => {
+    if (!m) return;
+    const key = `${m.provider}:${m.modelId}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    ordered.push(m);
+  };
+  for (const pref of USE_CASE_STRATEGIES[useCase].preferredModels) {
+    const idx = pref.indexOf(':');
+    const maybeProvider = idx > 0 ? pref.slice(0, idx) : '';
+    if ((PROVIDER_TYPES as string[]).includes(maybeProvider)) {
+      push(byKey.get(pref));
+    } else {
+      push(ranked.find(m => m.modelId === pref));
+    }
+  }
+  for (const m of ranked) push(m);
+  return ordered;
+}
+
+export interface FallbackResult {
+  response: string;
+  model: string;
+  providerName: string;
+  usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
+}
+
 export class LLMRouter {
   private providers: Map<string, LLMProvider> = new Map();
   private modelConfigs: Map<string, DetectedModel> = new Map();
@@ -55,7 +96,7 @@ export class LLMRouter {
   async selectBestModel(useCase: UseCase): Promise<{ provider: LLMProvider; config: DetectedModel }> {
     if (!this.initialized) await this.init();
 
-    const ranked = rankModelsByUseCase(this.getAvailableModels(), useCase);
+    const ranked = orderCandidates(this.getAvailableModels(), useCase);
     if (ranked.length === 0) {
       throw new Error(`No models available for use case "${useCase}". Set an API key or start a local LLM.`);
     }
@@ -65,42 +106,58 @@ export class LLMRouter {
   }
 
   async callWithFallback(
-    prompt: string,
+    input: string | LLMMessage[],
     useCase: UseCase,
     systemPrompt?: string,
-  ): Promise<{ response: string; model: string; providerName: string }> {
+    options?: { abortSignal?: AbortSignal },
+  ): Promise<FallbackResult> {
     if (!this.initialized) await this.init();
 
     const strategy = USE_CASE_STRATEGIES[useCase];
-    const models = this.getAvailableModels();
-    const ranked = rankModelsByUseCase(models, useCase);
+    const messages: LLMMessage[] = typeof input === 'string'
+      ? [
+          ...(systemPrompt ? [{ role: 'system' as const, content: systemPrompt }] : []),
+          { role: 'user' as const, content: input },
+        ]
+      : input;
 
-    const triedModels = new Set<string>();
-
-    for (const model of ranked) {
-      if (triedModels.has(model.modelId)) continue;
-      triedModels.add(model.modelId);
-
+    let lastError: unknown;
+    for (const model of orderCandidates(this.getAvailableModels(), useCase)) {
+      if (options?.abortSignal?.aborted) {
+        throw options.abortSignal.reason ?? new DOMException('aborted', 'AbortError');
+      }
+      const controller = new AbortController();
+      const onParentAbort = () => controller.abort();
+      options?.abortSignal?.addEventListener('abort', onParentAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), strategy.timeout);
       try {
         const provider = this.getProvider(model);
-        const messages = [
-          ...(systemPrompt ? [{ role: 'system' as const, content: systemPrompt }] : []),
-          { role: 'user' as const, content: prompt },
-        ];
-
-        const response = await Promise.race([
-          provider.generate({ messages, maxTokens: strategy.maxTokens }),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('Timeout')), strategy.timeout)
-          ),
-        ]);
-
-        return { response: response.content, model: model.modelId, providerName: model.provider };
+        const response = await provider.generate({
+          messages,
+          maxTokens: strategy.maxTokens,
+          abortSignal: controller.signal,
+        });
+        return { response: response.content, model: model.modelId, providerName: model.provider, usage: response.usage };
       } catch (err) {
+        if (options?.abortSignal?.aborted || (isAbortError(err) && options?.abortSignal?.aborted)) {
+          throw err;
+        }
+        if (controller.signal.aborted && !options?.abortSignal?.aborted) {
+          lastError = new ProviderError(`Model ${model.modelId} timed out after ${strategy.timeout}ms`, { retryable: true, provider: model.provider });
+          continue;
+        }
+        if (err instanceof ProviderError && (err.statusCode === 401 || err.statusCode === 403)) {
+          throw err;
+        }
+        lastError = err;
         continue;
+      } finally {
+        clearTimeout(timer);
+        options?.abortSignal?.removeEventListener('abort', onParentAbort);
       }
     }
 
+    if (lastError instanceof Error) throw lastError;
     throw new Error(`All models exhausted for use case "${useCase}"`);
   }
 
@@ -108,7 +165,7 @@ export class LLMRouter {
     const existing = this.providers.get(config.modelId);
     if (existing) return existing;
 
-    const provider = createProvider(config);
+    const provider = createProvider(config as ProviderConfig);
     this.providers.set(config.modelId, provider);
     return provider;
   }

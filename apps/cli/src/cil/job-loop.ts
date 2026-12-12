@@ -14,6 +14,7 @@ import crypto from 'crypto';
 import { getCodeThonHome } from '../utils/home';
 import { redactSecrets, redactValue } from '../security/redact';
 import { buildTextToolPromptSection, parseTextToolCalls } from './text-tool-protocol';
+import { ProviderError, isAbortError } from '../llm/providers/errors';
 
 export interface JobStatus {
   iteration: number;
@@ -87,6 +88,7 @@ export class JobLoop {
   private useFallback: boolean;
   private providerInitError: string | null = null;
   private cancelReason: string | null = null;
+  private abortController: AbortController | null = null;
   private ledger: ExecutionLedger | null = null;
   private injectedExecutionContext = '';
 
@@ -120,6 +122,7 @@ export class JobLoop {
 
   cancel(reason = 'Execution interrupted by user.'): void {
     this.cancelReason = reason;
+    this.abortController?.abort();
   }
 
   private buildCancelledResult(iterations: number, errors: string[]): JobResult {
@@ -154,19 +157,40 @@ export class JobLoop {
   }
 
   private async withRetry<T>(fn: () => Promise<T>, _label: string, retries = 2): Promise<T> {
+    let lastError: unknown;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
         return await fn();
       } catch (e: any) {
-        const isRetryable = e.message?.includes('504') || e.message?.includes('502') || e.message?.includes('503') || e.message?.includes('timeout') || e.message?.includes('Timeout') || e.message?.includes('ETIMEDOUT');
-        if (attempt < retries && isRetryable) {
-          await new Promise(r => setTimeout(r, (attempt + 1) * 2000));
-          continue;
-        }
-        throw e;
+        lastError = e;
+        if (this.cancelReason || isAbortError(e)) throw e;
+        const message = e instanceof Error ? e.message : String(e);
+        const retryable = e instanceof ProviderError
+          ? e.retryable
+          : /504|502|503|408|429|timeout|ETIMEDOUT|fetch failed|network/i.test(message);
+        if (!retryable || attempt >= retries) throw e;
+        const delay = e instanceof ProviderError && e.retryAfterMs !== undefined
+          ? e.retryAfterMs
+          : Math.min(8000, 1000 * 2 ** attempt + Math.floor(Math.random() * 250));
+        await this.sleepAbortable(delay);
       }
     }
-    throw new Error('unreachable');
+    throw lastError;
+  }
+
+  private sleepAbortable(ms: number): Promise<void> {
+    const signal = this.abortController?.signal;
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(signal.reason ?? new DOMException('aborted', 'AbortError'));
+        return;
+      }
+      const timer = setTimeout(resolve, ms);
+      signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(signal.reason ?? new DOMException('aborted', 'AbortError'));
+      }, { once: true });
+    });
   }
 
   private async buildProjectContext(): Promise<string> {
@@ -295,6 +319,7 @@ export class JobLoop {
     this.startTime = Date.now();
     this.goal = goal;
     this.cancelReason = null;
+    this.abortController = new AbortController();
     this.ledger = new ExecutionLedger(goal);
 
     // Fail early if provider can't be initialized
@@ -376,13 +401,26 @@ export class JobLoop {
       let nativeToolCalls: ToolCall[] | null = null;
       try {
         const provider = this.ensureProvider();
-        if (!this.useFallback && provider.supportsTools && provider.streamEvents) {
-          const native = await this.withRetry(() => this.generateNative(onToken), 'LLM generate');
-          content = native.content;
-          nativeToolCalls = native.toolCalls;
-        } else {
-          content = await this.withRetry(() => this.generateWithStream(onToken), 'LLM generate');
-        }
+        // Buffer tokens per attempt: a retry must never replay tokens the
+        // user already saw from the failed attempt.
+        const runGeneration = async (): Promise<{ content: string; toolCalls: ToolCall[] | null }> => {
+          const buffered: string[] = [];
+          const collect = (token: string) => { buffered.push(token); };
+          let resultContent: string;
+          let calls: ToolCall[] | null = null;
+          if (!this.useFallback && provider.supportsTools && provider.streamEvents) {
+            const native = await this.generateNative(collect);
+            resultContent = native.content;
+            calls = native.toolCalls;
+          } else {
+            resultContent = await this.generateWithStream(collect);
+          }
+          for (const token of buffered) onToken?.(token);
+          return { content: resultContent, toolCalls: calls };
+        };
+        const generated = await this.withRetry(runGeneration, 'LLM generate');
+        content = generated.content;
+        nativeToolCalls = generated.toolCalls;
       } catch (e: any) {
         if (this.cancelReason) {
           const summary = this.cancelReason;
@@ -686,6 +724,7 @@ export class JobLoop {
       maxTokens: 4000,
       tools: toProviderToolDefinitions(),
       toolChoice: 'auto',
+      abortSignal: this.abortController?.signal,
     });
     for await (const event of stream) {
       if (this.cancelReason) throw new Error(this.cancelReason);
@@ -707,14 +746,16 @@ export class JobLoop {
 
     if (this.useFallback && this.router) {
       const result = await this.router.callWithFallback(
-        this.conversation.map(m => `${m.role}: ${m.content}`).join('\n'),
+        this.conversation,
         this.conversation.length > 10 ? 'code-generation' : 'analysis',
-        this.conversation.find(m => m.role === 'system')?.content,
+        undefined,
+        { abortSignal: this.abortController?.signal },
       );
 
       if (this.costTracker) {
-        const tokens = Math.ceil(result.response.length / 4);
-        this.costTracker.recordUsage(result.model, result.providerName, tokens, tokens, 0);
+        const tokensIn = result.usage?.promptTokens ?? Math.ceil(result.response.length / 4);
+        const tokensOut = result.usage?.completionTokens ?? tokensIn;
+        this.costTracker.recordUsage(result.model, result.providerName, tokensIn, tokensOut, 0);
       }
 
       if (onToken) {
@@ -734,6 +775,7 @@ export class JobLoop {
         messages: this.conversation,
         temperature: 0.3,
         maxTokens: 4000,
+        abortSignal: this.abortController?.signal,
       });
       for await (const token of stream) {
         if (this.cancelReason) {
@@ -752,6 +794,7 @@ export class JobLoop {
       messages: this.conversation,
       temperature: 0.3,
       maxTokens: 4000,
+      abortSignal: this.abortController?.signal,
     });
     return response.content;
   }
