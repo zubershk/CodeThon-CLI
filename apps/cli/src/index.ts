@@ -231,7 +231,11 @@ program
 program
   .command('debug')
   .description('Analyze errors and get fixes')
-  .action(() => runHandler(() => debugCommand(), { requiresAI: true, commandName: 'ct debug' }));
+  .action(() => runHandler(() => {
+    const ask = program.getOptionValue('ask') as boolean;
+    const dryRun = program.getOptionValue('dryRun') as boolean;
+    return debugCommand(undefined, ask, dryRun);
+  }, { requiresAI: true, commandName: 'ct debug' }));
 
 program
   .command('emergency')
@@ -336,7 +340,8 @@ program
   .argument('[cmd...]', 'command to execute')
   .action((cmd: string[]) => runHandler(() => {
     const askMode = program.getOptionValue('ask') as boolean;
-    return runCommand(cmd, askMode);
+    const dryRun = program.getOptionValue('dryRun') as boolean;
+    return runCommand(cmd, askMode, dryRun);
   }));
 
 program

@@ -2,7 +2,14 @@ import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
 import { sanitizeEnv } from '../utils/env';
-import { requireApproval } from '../utils/approval';
+import { requireApproval, showDiffAndApprove } from '../utils/approval';
+
+/** LLM-supplied command timeouts are untrusted input: default 30s, clamp to [1s, 300s]. */
+export function clampCommandTimeout(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number.NaN;
+  if (!Number.isFinite(n)) return 30_000;
+  return Math.min(Math.max(n, 1_000), 300_000);
+}
 
 export interface ToolDef {
   name: string;
@@ -223,13 +230,7 @@ export class ToolExecutor {
     }
 
     if (this.askMode) {
-      const existing = fs.existsSync(filePath);
-      const approved = await requireApproval({
-        type: existing ? 'modify_file' : 'write_file',
-        description: existing ? `Modify: ${requestedPath}` : `Create: ${requestedPath}`,
-        details: `Path: ${filePath}\nSize: ~${(call.args.content?.length ?? 0)} bytes`,
-        risk: existing ? (call.args.content?.length > 10000 ? 'high' : 'medium') : 'low',
-      });
+      const approved = await showDiffAndApprove(filePath, call.args.content);
       if (!approved) {
         return { id: call.id, tool: call.tool, output: '', error: 'Write rejected by user (--ask mode)' };
       }
@@ -414,7 +415,7 @@ export class ToolExecutor {
         return { id: call.id, tool: call.tool, output: '', error: 'Command matches blocked pattern' };
       }
     }
-    const timeout = call.args.timeout || 30000;
+    const timeout = clampCommandTimeout(call.args.timeout);
 
     if (this.dryRun) {
       return { id: call.id, tool: call.tool, output: `[DRY RUN] Would run: ${cmd} (timeout: ${timeout}ms)` };
