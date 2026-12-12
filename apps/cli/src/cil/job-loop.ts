@@ -13,6 +13,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { getCodeThonHome } from '../utils/home';
 import { redactSecrets, redactValue } from '../security/redact';
+import { buildTextToolPromptSection, parseTextToolCalls } from './text-tool-protocol';
 
 export interface JobStatus {
   iteration: number;
@@ -316,6 +317,8 @@ export class JobLoop {
     const projectKey = crypto.createHash('sha256').update(path.resolve(this.executor.getProjectRoot())).digest('hex').slice(0, 16);
     this.checkpointPath = path.join(getCodeThonHome(), 'checkpoints', `execute-${projectKey}.json`);
 
+    const textToolMode = this.useFallback || !this.provider?.supportsTools;
+
     if (resumeFrom) {
       this.conversation = resumeFrom.conversation;
       this.conversation.push({ role: 'user', content: '<USER_GOAL>\nResuming after restart. Continue where you left off. If goal is met, output DONE:.\n</USER_GOAL>' });
@@ -323,13 +326,23 @@ export class JobLoop {
       this.saveCheckpoint(0);
     } else {
       this.conversation = [
-        { role: 'system', content: EXECUTOR_PROMPT },
+        { role: 'system', content: EXECUTOR_PROMPT + (textToolMode ? buildTextToolPromptSection() : '') },
         // Project context (filenames, package.json script names/commands,
         // injected snapshots) is repo-controlled data: it belongs in a
         // delimited user-role block, never in the system prompt.
         { role: 'user', content: `<PROJECT_CONTEXT>\n${this.projectContext}\n</PROJECT_CONTEXT>\n\n<USER_GOAL>\nGoal: ${goal}\n\nExamine what exists, then build and verify.\n</USER_GOAL>` },
       ];
       this.saveCheckpoint(0);
+    }
+
+    if (textToolMode) {
+      onStatus?.({
+        iteration: 0,
+        phase: 'plan',
+        description: 'Text tool protocol fallback (provider model has no native tool calling)',
+        done: false,
+        evidence: this.executionLedger().snapshot(),
+      });
     }
 
     let lastStallSignature = '';
@@ -405,7 +418,7 @@ export class JobLoop {
 
       const genElapsed = Math.floor((Date.now() - iterStart) / 1000);
 
-      const toolCalls = nativeToolCalls ?? this.parseToolCalls(content);
+      const toolCalls = nativeToolCalls ?? parseTextToolCalls(content);
 
       // DONE is a model proposal, not proof. It is only honoured on a
       // tool-free response whose ledger evidence satisfies the same
@@ -785,18 +798,4 @@ export class JobLoop {
     }
   }
 
-  private parseToolCalls(content: string): ToolCall[] {
-    const calls: ToolCall[] = [];
-    const regex = /TOOL_CALL:\s*(\{[\s\S]*?\})(?=\n|$)/g;
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(content)) !== null) {
-      try {
-        const parsed = JSON.parse(match[1]);
-        if (parsed.tool && parsed.id) {
-          calls.push({ id: parsed.id, tool: parsed.tool, args: parsed.args || {} });
-        }
-      } catch { /* skip malformed */ }
-    }
-    return calls;
-  }
 }
