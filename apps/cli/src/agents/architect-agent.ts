@@ -1,6 +1,5 @@
 import { BaseAgent } from './base-agent';
 import { ARCHITECT_AGENT_PROMPT } from '../prompts';
-import type { AgentOutput } from '@codethon/shared-types';
 import { StateManager } from '../cil/state-manager';
 
 export class ArchitectAgent extends BaseAgent {
@@ -11,16 +10,13 @@ export class ArchitectAgent extends BaseAgent {
     this.state = new StateManager();
   }
 
-  async run(userInput?: string): Promise<AgentOutput> {
-    const output = await super.run('architect', userInput);
+  protected override async onComplete(response: string): Promise<void> {
     const project = this.state.getProjectOrThrow();
-    // Parse architecture data from output
     project.architecture = {
       stack: [],
-      backendStructure: output.details,
+      backendStructure: response,
       generatedAt: new Date().toISOString(),
     };
     this.state.saveArchitecture(project.architecture);
-    return output;
   }
 }
