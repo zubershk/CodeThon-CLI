@@ -30,7 +30,8 @@ function runPowerShell(script: string, input?: string): { ok: boolean; stdout: s
       windowsHide: true,
       input,
     });
-    return { ok: result.status === 0, stdout: (result.stdout || '').trim() };
+    // PowerShell -Command exits 0 even when the script errors; stderr output means failure.
+    return { ok: result.status === 0 && !(result.stderr || '').trim(), stdout: (result.stdout || '').trim() };
   } catch {
     return { ok: false, stdout: '' };
   }
@@ -43,13 +44,23 @@ async function winStore(key: string, value: string): Promise<boolean> {
     fs.mkdirSync(path.dirname(secretPath), { recursive: true });
     const safePath = secretPath.replace(/'/g, "''");
     // Secret arrives via stdin, never interpolated into the script/argv.
+    // Explicit module import: autoload of Microsoft.PowerShell.Security
+    // fails on some hosts (e.g. GitHub windows runners) while still
+    // exiting 0, which previously masked a failed store as success.
     const script = `
+$ErrorActionPreference = 'Stop'
+Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
 $secret = [Console]::In.ReadToEnd().Trim()
 $secure = ConvertTo-SecureString $secret -AsPlainText -Force
 $encrypted = ConvertFrom-SecureString $secure
 Set-Content -LiteralPath '${safePath}' -Value $encrypted
 `;
-    return runPowerShell(script, value).ok;
+    if (!runPowerShell(script, value).ok) return false;
+    try {
+      return fs.existsSync(secretPath) && fs.statSync(secretPath).size > 0;
+    } catch {
+      return false;
+    }
   } catch {
     return false;
   }
@@ -61,8 +72,11 @@ async function winLoad(key: string): Promise<string | null> {
     if (!fs.existsSync(secretPath)) return null;
     const safePath = secretPath.replace(/'/g, "''");
     const script = `
+$ErrorActionPreference = 'Stop'
+Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
 if (-not (Test-Path -LiteralPath '${safePath}')) { exit 2 }
 $encrypted = (Get-Content -LiteralPath '${safePath}' -Raw).Trim()
+if ([string]::IsNullOrWhiteSpace($encrypted)) { exit 3 }
 $secure = ConvertTo-SecureString $encrypted
 $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
 [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
