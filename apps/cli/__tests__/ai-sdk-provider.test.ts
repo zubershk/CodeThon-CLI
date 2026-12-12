@@ -3,11 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   generateText: vi.fn(),
   streamText: vi.fn(),
+  generateObject: vi.fn(),
 }));
 
 vi.mock('ai', () => ({
   generateText: mocks.generateText,
   streamText: mocks.streamText,
+  generateObject: mocks.generateObject,
+  tool: (cfg: unknown) => cfg,
+  jsonSchema: (schema: unknown) => schema,
 }));
 
 import { createProvider } from '../src/llm/providers/index';
@@ -77,6 +81,11 @@ describe('AiSdkProvider generate/stream', () => {
       textStream: (async function* () {
         yield 'he';
         yield 'llo';
+      })(),
+      fullStream: (async function* () {
+        yield { type: 'text-delta', text: 'he' };
+        yield { type: 'text-delta', text: 'llo' };
+        yield { type: 'finish', finishReason: 'stop', totalUsage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 } };
       })(),
     });
     const p = createProvider({ provider: 'anthropic', modelId: 'claude-3-5-sonnet-20241022', apiKey: 'test-key' });
