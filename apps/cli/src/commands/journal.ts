@@ -36,6 +36,10 @@ export async function inspectCommand(runIdArg?: string): Promise<CommandResult> 
 }
 
 export async function replayCommand(runIdArg?: string): Promise<CommandResult> {
+  if (runIdArg && !ExecutionJournal.list(process.cwd()).some(run => run.runId === runIdArg)) {
+    logger.warn(`Run not found: ${runIdArg}`);
+    return { success: false, message: `Run not found: ${runIdArg}` };
+  }
   const runId = runIdArg || latestRunId();
   if (!runId) {
     logger.info('No execution journals found yet. Run /execute first.');

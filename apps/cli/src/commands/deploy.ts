@@ -9,6 +9,7 @@ import { StateManager } from '../cil/state-manager';
 import { sanitizeEnv, resolveBin } from '../utils/env';
 import { formatApiError, isAuthError } from '../utils/api-error';
 import { promptConfirm, promptSelect } from '../utils/prompt';
+import { requireApproval } from '../utils/approval';
 
 interface DeployResult {
   platform: string;
@@ -138,7 +139,7 @@ async function vercelDeploy(): Promise<DeployResult> {
   return { platform: 'Vercel', url, success: true };
 }
 
-export async function deployCommand(): Promise<CommandResult> {
+export async function deployCommand(askMode = false, dryRun = false): Promise<CommandResult> {
   logger.section('CodeThon CLI — Deploy');
 
   const state = new StateManager();
@@ -202,6 +203,23 @@ export async function deployCommand(): Promise<CommandResult> {
       defaultValue: true,
     });
     if (!proceed) return { success: false, message: 'Cancelled' };
+  }
+
+  if (dryRun) {
+    logger.info(`[DRY RUN] Would deploy to Vercel from ${findProjectRoot()} (optional build, then vercel --prod)`);
+    return { success: true, message: '[DRY RUN] Would deploy to Vercel', data: { dryRun: true } };
+  }
+  if (askMode) {
+    const approved = await requireApproval({
+      type: 'command',
+      description: 'Deploy to Vercel (vercel --prod)',
+      details: `Project: ${findProjectRoot()}`,
+      risk: 'high',
+    });
+    if (!approved) {
+      logger.info('Deployment cancelled (rejected)');
+      return { success: false, message: 'Deployment cancelled by user' };
+    }
   }
 
   const result = await vercelDeploy();

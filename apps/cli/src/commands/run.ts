@@ -4,7 +4,7 @@ import { TerminalPreview, renderTerminalBox, renderTerminalLine, renderTerminalC
 import { requireApproval } from '../utils/approval';
 import { logger } from '../utils';
 
-export async function runCommand(command: string[], askMode = false): Promise<CommandResult> {
+export async function runCommand(command: string[], askMode = false, dryRun = false): Promise<CommandResult> {
   if (command.length === 0) {
     logger.error('No command specified. Usage: ct run <command>');
     return { success: false, message: 'No command specified' };
@@ -12,6 +12,11 @@ export async function runCommand(command: string[], askMode = false): Promise<Co
 
   const cmd = command.join(' ');
   logger.section(`CodeThon CLI — Run: ${chalk.hex('#f7fff9').bold(cmd)}`);
+
+  if (dryRun) {
+    logger.info(`${chalk.hex('#ffcf5c')('\u26A0')} [DRY RUN] Would run: ${cmd}`);
+    return { success: true, message: `[DRY RUN] Would run: ${cmd}`, data: { dryRun: true, command: cmd } };
+  }
 
   // Approval check
   if (askMode) {
