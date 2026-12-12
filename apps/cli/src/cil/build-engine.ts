@@ -8,7 +8,10 @@ import { getLLMConfig } from '../utils/config';
 import { ProjectAnalyzer } from '../agents/project-analyzer';
 import type { ProjectAnalysis, ProjectAnalysisCallbacks } from '../agents/project-analyzer';
 import { sanitizeEnv, resolveBin } from '../utils/env';
-import { requireApproval } from '../utils/approval';
+import { requireApproval, showDiffAndApprove } from '../utils/approval';
+import { isAllowedBinary, BLOCKED_PATTERNS } from '../security/policy';
+
+const BUILD_COMMAND_TIMEOUT_MS = 120_000;
 
 export interface BuildStep {
   type: 'create' | 'modify' | 'delete' | 'install' | 'command';
@@ -89,6 +92,7 @@ export class BuildEngine {
           filesWritten++;
           onToken?.(`    ${chalk.hex('#82f7a6')('\u2713')} ${step.file}\n`);
         } else if (step.type === 'command' && step.command) {
+          const parts = this.assertCommandAllowed(step.command);
           if (this.dryRun) {
             onToken?.(`    ${chalk.hex('#ffcf5c')('\u26A0')} [DRY RUN] Would run: ${step.command}\n`);
             commandsRun++;
@@ -106,13 +110,13 @@ export class BuildEngine {
               continue;
             }
           }
-          const parts = step.command.split(/\s+/);
           const needsShell = process.platform === 'win32' && (parts[0] === 'npm' || parts[0] === 'npx' || parts[0] === 'pnpm' || parts[0] === 'yarn' || parts[0] === 'next' || parts[0] === 'vite');
           const result = spawnSync(resolveBin(parts[0]), parts.slice(1), {
             cwd: this.projectPath,
             stdio: 'pipe',
             shell: needsShell,
             env: sanitizeEnv(),
+            timeout: BUILD_COMMAND_TIMEOUT_MS,
           });
           if (result.error) throw result.error;
           if (result.status !== 0) throw new Error(result.stderr?.toString() || `Exit code ${result.status}`);
@@ -133,12 +137,31 @@ export class BuildEngine {
     const errors: string[] = [];
     let filesFixed = 0;
 
+    // --dry-run / --ask are honoured here too: dry-run executes nothing and
+    // writes nothing; ask mode gates both the build checks and each write.
+    if (this.dryRun) {
+      onToken?.(`  ${chalk.hex('#ffcf5c')('\u26A0')} [DRY RUN] Auto-fix skipped: no build commands run, no files changed\n`);
+      return { filesFixed: 0, errors: [] };
+    }
+    if (this.askMode) {
+      const approved = await requireApproval({
+        type: 'command',
+        description: 'Run build checks (npm run build, npx tsc --noEmit, npx next build --no-lint) to collect errors',
+        details: `Directory: ${this.projectPath}`,
+        risk: 'medium',
+      });
+      if (!approved) {
+        onToken?.(`  ${chalk.hex('#ffcf5c')('\u26A0')} Auto-fix cancelled (rejected)\n`);
+        return { filesFixed: 0, errors: ['Auto-fix cancelled by user'] };
+      }
+    }
+
     const buildCommands = ['npm run build', 'npx tsc --noEmit', 'npx next build --no-lint'];
     let buildOutput = '';
 
     for (const cmd of buildCommands) {
       try {
-        const parts = cmd.split(/\s+/);
+        const parts = this.assertCommandAllowed(cmd);
         const needsShell = process.platform === 'win32' && (parts[0] === 'npm' || parts[0] === 'npx' || parts[0] === 'pnpm' || parts[0] === 'yarn' || parts[0] === 'next' || parts[0] === 'vite');
         const res = spawnSync(resolveBin(parts[0]), parts.slice(1), {
           cwd: this.projectPath,
@@ -146,6 +169,7 @@ export class BuildEngine {
           encoding: 'utf-8',
           shell: needsShell,
           env: sanitizeEnv(),
+          timeout: BUILD_COMMAND_TIMEOUT_MS,
         });
         if (res.stdout) buildOutput += res.stdout;
         if (res.stderr) buildOutput += res.stderr;
@@ -165,7 +189,12 @@ export class BuildEngine {
     const errorsToFix = this.parseBuildErrors(buildOutput);
     const originalContents = new Map<string, string>();
     for (const err of errorsToFix) {
-      const fullPath = path.resolve(this.projectPath, err.file);
+      let fullPath: string;
+      try {
+        fullPath = this.resolveProjectPath(err.file);
+      } catch {
+        continue;
+      }
       if (fs.existsSync(fullPath)) {
         originalContents.set(err.file, fs.readFileSync(fullPath, 'utf-8'));
       }
@@ -178,27 +207,36 @@ export class BuildEngine {
 
       try {
         if (action.type === 'file' && action.filePath) {
-          const fullPath = path.resolve(this.projectPath, action.filePath);
-          const dir = path.dirname(fullPath);
-          if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+          const fullPath = this.resolveProjectPath(action.filePath);
+          const exists = fs.existsSync(fullPath);
+          const current = exists ? fs.readFileSync(fullPath, 'utf-8') : '';
 
-          if (action.oldString !== undefined && action.newString !== undefined && fs.existsSync(fullPath)) {
-            const current = fs.readFileSync(fullPath, 'utf-8');
-            if (current.includes(action.oldString)) {
-              fs.writeFileSync(fullPath, current.replace(action.oldString, action.newString), 'utf-8');
-              filesFixed++;
-              onToken?.(`    ${chalk.hex('#82f7a6')('\u2713')} Fixed ${action.filePath}\n`);
-            } else if (action.content) {
-              fs.writeFileSync(fullPath, action.content, 'utf-8');
-              filesFixed++;
-              onToken?.(`    ${chalk.hex('#82f7a6')('\u2713')} Replaced ${action.filePath}\n`);
-            } else {
+          let proposed: string | null = null;
+          let usedReplace = false;
+          if (action.oldString !== undefined && action.newString !== undefined && exists && current.includes(action.oldString)) {
+            proposed = current.replace(action.oldString, action.newString);
+            usedReplace = true;
+          } else if (action.content) {
+            proposed = action.content;
+          }
+
+          if (proposed === null) {
+            if (action.oldString !== undefined && exists) {
               onToken?.(`    ${chalk.hex('#ff5c7a')('\u2717')} Could not find match in ${action.filePath}\n`);
             }
-          } else if (action.content) {
-            fs.writeFileSync(fullPath, action.content, 'utf-8');
+          } else {
+            if (this.askMode) {
+              const approved = await showDiffAndApprove(fullPath, proposed);
+              if (!approved) {
+                onToken?.(`    ${chalk.hex('#ffcf5c')('\u26A0')} Skipped ${action.filePath} (rejected)\n`);
+                continue;
+              }
+            }
+            const dir = path.dirname(fullPath);
+            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(fullPath, proposed, 'utf-8');
             filesFixed++;
-            onToken?.(`    ${chalk.hex('#82f7a6')('\u2713')} Replaced ${action.filePath}\n`);
+            onToken?.(`    ${chalk.hex('#82f7a6')('\u2713')} ${usedReplace ? 'Fixed' : 'Replaced'} ${action.filePath}\n`);
           }
         }
       } catch (e: any) {
@@ -308,8 +346,32 @@ Return ONLY valid JSON. No markdown backticks.`,
     }
   }
 
+  private resolveProjectPath(relativePath: string): string {
+    const resolved = path.resolve(this.projectPath, relativePath);
+    const relative = path.relative(this.projectPath, resolved);
+    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      throw new Error(`Path "${relativePath}" escapes project root`);
+    }
+    return resolved;
+  }
+
+  private assertCommandAllowed(command: string): string[] {
+    const trimmed = command.trim();
+    if (!trimmed) throw new Error('Empty command');
+    const parts = trimmed.split(/\s+/);
+    if (!isAllowedBinary(parts[0])) {
+      throw new Error(`Command '${parts[0]}' not in allowlist`);
+    }
+    for (const pattern of BLOCKED_PATTERNS) {
+      if (pattern.test(command)) {
+        throw new Error(`Blocked pattern in command: ${command}`);
+      }
+    }
+    return parts;
+  }
+
   private async writeFile(relativePath: string, content: string): Promise<void> {
-    const fullPath = path.resolve(this.projectPath, relativePath);
+    const fullPath = this.resolveProjectPath(relativePath);
     const dir = path.dirname(fullPath);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });

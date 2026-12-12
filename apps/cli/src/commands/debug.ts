@@ -10,7 +10,7 @@ import { TerminalPreview, renderTerminalBox, renderTerminalLine, renderTerminalC
 import { createMarkdownStreamRenderer } from '../utils/render';
 import { promptConfirm, promptInput } from '../utils/prompt';
 
-export async function debugCommand(errorInput?: string): Promise<CommandResult> {
+export async function debugCommand(errorInput?: string, askMode = false, dryRun = false): Promise<CommandResult> {
   logger.section('CodeThon CLI — Debug Assistant');
 
   const state = new StateManager();
@@ -18,7 +18,27 @@ export async function debugCommand(errorInput?: string): Promise<CommandResult> 
 
   // If no direct error input, try to collect build output automatically
   let errorText = errorInput || '';
-  if (!errorText) {
+  if (!errorText && dryRun) {
+    logger.info(`${chalk.hex('#ffcf5c')('\u26A0')} [DRY RUN] Would run: npm run build (to auto-collect errors)`);
+  } else if (!errorText && askMode) {
+    const approved = await requireApproval({
+      type: 'command',
+      description: 'npm run build',
+      details: 'Auto-collect build errors for debugging',
+      risk: 'medium',
+    });
+    if (approved) {
+      const preview = new TerminalPreview();
+      renderTerminalBox('Auto-collecting build errors...');
+      const buildResult = await preview.run('npm run build 2>&1', process.cwd(), (line) => {
+        renderTerminalLine(line, 'stdout');
+      }, 60000);
+      renderTerminalClose(buildResult);
+      errorText = buildResult.stdout + '\n' + buildResult.stderr;
+    } else {
+      logger.warn('Skipped auto-collect (rejected)');
+    }
+  } else if (!errorText) {
     // Auto-collect build errors
     const preview = new TerminalPreview();
     renderTerminalBox('Auto-collecting build errors...');
@@ -81,11 +101,13 @@ export async function debugCommand(errorInput?: string): Promise<CommandResult> 
         defaultValue: true,
       });
 
-      if (wantFix) {
+      if (wantFix && dryRun) {
+        logger.info(`${chalk.hex('#ffcf5c')('\u26A0')} [DRY RUN] Would run auto-fix (BuildEngine.autoFix)`);
+      } else if (wantFix) {
         logger.info('');
         logger.info(`${chalk.hex('#74d7ff')('\u25B8')} Running auto-fix...\n`);
 
-        const engine = new (await import('../cil/build-engine')).BuildEngine(process.cwd());
+        const engine = new (await import('../cil/build-engine')).BuildEngine(process.cwd(), askMode, dryRun);
         const fixResult = await engine.autoFix((token) => {
           process.stdout.write(token);
         });

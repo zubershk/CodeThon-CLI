@@ -87,36 +87,59 @@ export class ExecutionLedger {
     };
   }
 
+  /**
+   * @deprecated Model prose alone is no longer accepted as completion
+   * evidence by the agent loop; use evaluateCompletion()/missingEvidence().
+   * Retained for API compatibility with existing callers/tests.
+   */
   completeFromModel(summary: string, elapsed: number): ExecutionReceipt {
     return this.buildReceipt('model_done', summary || 'The model reported the goal is complete.', elapsed);
   }
 
-  evaluateCompletion(elapsed: number): ExecutionReceipt | null {
+  private assessCompletion() {
     const realArtifacts = this.artifacts.filter(artifact => !artifact.dryRun);
-    if (realArtifacts.length === 0) return null;
-
     const lower = this.goal.toLowerCase();
-    const hasCreateIntent = CREATE_RE.test(lower);
-    const hasVerificationIntent = VERIFY_RE.test(lower);
-    const hasDocumentIntent = DOCUMENT_RE.test(lower);
-    const requestedArtifactsReady = this.requestedFiles.length > 0 && this.allRequestedFilesWritten(realArtifacts);
-    const successfulVerifier = this.checks.some(check => check.success && check.tool === 'run_command');
-    const blockingErrors = this.errors.filter(error => /write file|command|run command/i.test(error));
+    return {
+      realArtifacts,
+      hasCreateIntent: CREATE_RE.test(lower),
+      hasVerificationIntent: VERIFY_RE.test(lower),
+      hasDocumentIntent: DOCUMENT_RE.test(lower),
+      requestedArtifactsReady: this.requestedFiles.length > 0 && this.allRequestedFilesWritten(realArtifacts),
+      successfulVerifier: this.checks.some(check => check.success && check.tool === 'run_command'),
+      blockingErrors: this.errors.filter(error => /write file|command|run command/i.test(error)),
+    };
+  }
 
-    if (blockingErrors.length > 0) return null;
+  /** Human-readable reasons completion cannot be accepted yet (empty when it can). */
+  missingEvidence(): string[] {
+    const a = this.assessCompletion();
+    const missing: string[] = [];
+    if (a.realArtifacts.length === 0) missing.push('no files have been written yet');
+    if (a.blockingErrors.length > 0) missing.push(`unresolved errors: ${a.blockingErrors.slice(-3).join('; ')}`);
+    if (a.hasVerificationIntent && !a.successfulVerifier) missing.push('a successful verification command (build/test/lint/typecheck) has not run yet');
+    if (!a.hasVerificationIntent && a.realArtifacts.length > 0 && !(a.requestedArtifactsReady || (a.hasCreateIntent && a.hasDocumentIntent))) {
+      missing.push('the requested deliverables have not all been written yet');
+    }
+    return missing;
+  }
 
-    if (hasVerificationIntent && successfulVerifier) {
+  evaluateCompletion(elapsed: number): ExecutionReceipt | null {
+    const a = this.assessCompletion();
+    if (a.realArtifacts.length === 0) return null;
+    if (a.blockingErrors.length > 0) return null;
+
+    if (a.hasVerificationIntent && a.successfulVerifier) {
       return this.buildReceipt(
         'verified_workflow',
-        this.buildArtifactSummary('Work completed and verified by a command run.', realArtifacts),
+        this.buildArtifactSummary('Work completed and verified by a command run.', a.realArtifacts),
         elapsed,
       );
     }
 
-    if (!hasVerificationIntent && (requestedArtifactsReady || (hasCreateIntent && hasDocumentIntent))) {
+    if (!a.hasVerificationIntent && (a.requestedArtifactsReady || (a.hasCreateIntent && a.hasDocumentIntent))) {
       return this.buildReceipt(
         'artifact_verified',
-        this.buildArtifactSummary('Requested artifact completed from tool evidence.', realArtifacts),
+        this.buildArtifactSummary('Requested artifact completed from tool evidence.', a.realArtifacts),
         elapsed,
       );
     }

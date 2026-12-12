@@ -2,7 +2,14 @@ import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
 import { sanitizeEnv } from '../utils/env';
-import { requireApproval } from '../utils/approval';
+import { requireApproval, showDiffAndApprove } from '../utils/approval';
+
+/** LLM-supplied command timeouts are untrusted input: default 30s, clamp to [1s, 300s]. */
+export function clampCommandTimeout(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number.NaN;
+  if (!Number.isFinite(n)) return 30_000;
+  return Math.min(Math.max(n, 1_000), 300_000);
+}
 
 export interface ToolDef {
   name: string;
@@ -36,6 +43,34 @@ const SKIP_DIRS = new Set([
   '.vscode', '.idea',
 ]);
 const MAX_FILE_SIZE = 500_000; // 500KB
+
+function toPosix(p: string): string {
+  return p.replace(/\\/g, '/');
+}
+
+/** Secret-bearing paths the agent must never read (content is withheld entirely). `.env.example`/`.env.sample` stay readable. */
+export function isSecretRelPath(relPosix: string): boolean {
+  const segments = toPosix(relPosix).toLowerCase().split('/').filter(Boolean);
+  const base = segments[segments.length - 1] || '';
+  if (base === '.env.example' || base === '.env.sample') return false;
+  if (base === '.env' || base.startsWith('.env.')) return true;
+  if (segments.includes('.codethon')) return true;
+  if (base === '.npmrc' || base === '.netrc' || base === '.git-credentials') return true;
+  if (/^(id_rsa|id_ed25519|id_ecdsa|id_dsa)(\.|$)/.test(base)) return true;
+  if (/\.(pem|key|p12|pfx|keystore)$/.test(base)) return true;
+  return /(secret|credential|token|private[-_]?key)/.test(base);
+}
+
+/** Paths whose writes always require approval, even outside --ask mode. */
+export function isProtectedRelPath(relPosix: string): boolean {
+  const segments = toPosix(relPosix).toLowerCase().split('/').filter(Boolean);
+  const base = segments[segments.length - 1] || '';
+  if (segments[0] === '.git') return true;
+  if (toPosix(relPosix).toLowerCase().startsWith('.github/workflows/')) return true;
+  if (['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb', '.npmrc'].includes(base)) return true;
+  if (base === '.env' || base.startsWith('.env.')) return true;
+  return false;
+}
 
 export const TOOL_DEFINITIONS: ToolDef[] = [
   {
@@ -176,10 +211,46 @@ export class ToolExecutor {
   private resolvePath(relativePath: string): string {
     const resolved = path.resolve(this.projectRoot, relativePath);
     const relative = path.relative(this.projectRoot, resolved);
-    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
       throw new Error(`Path "${relativePath}" escapes project root`);
     }
-    return resolved;
+    // Symlink-aware confinement: resolve the nearest existing ancestor and
+    // re-check containment under the real project root, so a symlinked
+    // directory/file inside the project cannot be used to escape it.
+    let realRoot = this.projectRoot;
+    try {
+      realRoot = fs.realpathSync(this.projectRoot);
+    } catch {
+      return resolved;
+    }
+    const suffix: string[] = [];
+    let ancestor = resolved;
+    while (!fs.existsSync(ancestor)) {
+      const parent = path.dirname(ancestor);
+      if (parent === ancestor) break;
+      suffix.unshift(path.basename(ancestor));
+      ancestor = parent;
+    }
+    let realAncestor = ancestor;
+    try {
+      realAncestor = fs.realpathSync(ancestor);
+    } catch {
+      return resolved;
+    }
+    const realResolved = path.join(realAncestor, ...suffix);
+    const realRelative = path.relative(realRoot, realResolved);
+    if (realRelative === '..' || realRelative.startsWith(`..${path.sep}`) || path.isAbsolute(realRelative)) {
+      throw new Error(`Path "${relativePath}" escapes project root`);
+    }
+    return realResolved;
+  }
+
+  private relForPolicyCheck(filePath: string): string {
+    let root = this.projectRoot;
+    try {
+      root = fs.realpathSync(this.projectRoot);
+    } catch { /* fall back to lexical root */ }
+    return toPosix(path.relative(root, filePath));
   }
 
   private async readFile(call: ToolCall): Promise<ToolResult> {
@@ -189,6 +260,14 @@ export class ToolExecutor {
     }
 
     const filePath = this.resolvePath(requestedPath);
+    if (isSecretRelPath(this.relForPolicyCheck(filePath))) {
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: `Read denied: ${requestedPath} appears to be a secret-bearing file; its content is withheld.`,
+        error: 'Access denied: secret-bearing files cannot be read by the agent',
+      };
+    }
     if (!fs.existsSync(filePath)) {
       return { id: call.id, tool: call.tool, output: '', error: `File not found: ${requestedPath}` };
     }
@@ -222,16 +301,18 @@ export class ToolExecutor {
       return { id: call.id, tool: call.tool, output: `[DRY RUN] Would write ${requestedPath} (${call.args.content.length} bytes)${existing}` };
     }
 
-    if (this.askMode) {
-      const existing = fs.existsSync(filePath);
-      const approved = await requireApproval({
-        type: existing ? 'modify_file' : 'write_file',
-        description: existing ? `Modify: ${requestedPath}` : `Create: ${requestedPath}`,
-        details: `Path: ${filePath}\nSize: ~${(call.args.content?.length ?? 0)} bytes`,
-        risk: existing ? (call.args.content?.length > 10000 ? 'high' : 'medium') : 'low',
-      });
+    const protectedPath = isProtectedRelPath(this.relForPolicyCheck(filePath));
+    if (protectedPath || this.askMode) {
+      const approved = await showDiffAndApprove(filePath, call.args.content);
       if (!approved) {
-        return { id: call.id, tool: call.tool, output: '', error: 'Write rejected by user (--ask mode)' };
+        return {
+          id: call.id,
+          tool: call.tool,
+          output: '',
+          error: protectedPath
+            ? 'Write rejected: protected path requires approval'
+            : 'Write rejected by user (--ask mode)',
+        };
       }
     }
 
@@ -321,6 +402,10 @@ export class ToolExecutor {
         '--glob', '!.git',
         '--glob', '!.next',
         '--glob', '!dist',
+        '--glob', '!.env',
+        '--glob', '!.env.*',
+        '--glob', '!**/*.pem',
+        '--glob', '!**/*.key',
         '-m', '5',
       ], {
         cwd: this.projectRoot,
@@ -415,7 +500,7 @@ export class ToolExecutor {
         return { id: call.id, tool: call.tool, output: '', error: 'Command matches blocked pattern' };
       }
     }
-    const timeout = call.args.timeout || 30000;
+    const timeout = clampCommandTimeout(call.args.timeout);
 
     if (this.dryRun) {
       return { id: call.id, tool: call.tool, output: `[DRY RUN] Would run: ${cmd} (timeout: ${timeout}ms)` };

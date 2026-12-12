@@ -11,6 +11,14 @@ export interface ApprovalRequest {
 }
 
 export async function requireApproval(request: ApprovalRequest): Promise<boolean> {
+  // Fail closed: without an interactive terminal there is nobody to ask, so
+  // approval is denied — never hang waiting for piped stdin, and never
+  // consume piped input as an approval.
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    console.error('  [codethon] approval unavailable in non-interactive mode; denying by default');
+    return false;
+  }
+
   const border = chalk.hex('#ffcf5c').bold('\u2500'.repeat(54));
 
   console.log(`\n  ${border}`);
@@ -31,15 +39,26 @@ export async function requireApproval(request: ApprovalRequest): Promise<boolean
 }
 
 export async function askYesNo(prompt: string): Promise<boolean> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    console.error('  [codethon] confirmation unavailable in non-interactive mode; answering no');
+    return false;
+  }
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
   });
 
   return new Promise((resolve) => {
+    let settled = false;
+    const settle = (value: boolean) => {
+      if (settled) return;
+      settled = true;
+      try { rl.close(); } catch { /* ignore */ }
+      resolve(value);
+    };
+    rl.on('close', () => settle(false));
     rl.question(`${prompt} ${chalk.hex('#899691')('(y/N)')} `, (answer) => {
-      rl.close();
-      resolve(answer.toLowerCase() === 'y' || answer.toLowerCase() === 'yes');
+      settle(answer.toLowerCase() === 'y' || answer.toLowerCase() === 'yes');
     });
   });
 }
