@@ -203,7 +203,11 @@ export class JobLoop {
 
     const sysIdx = this.conversation.findIndex(m => m.role === 'system');
     const systemMsg = sysIdx >= 0 ? this.conversation[sysIdx] : { role: 'system' as const, content: EXECUTOR_PROMPT };
-    const userGoal = this.conversation.find(m => m.role === 'user' && m.content.startsWith('Goal:'));
+    // The goal message is wrapped in <USER_GOAL> tags with "Goal: ..." inside
+    // (see execute()); match that actual format, and fall back to the stored
+    // goal so compaction can never silently drop the objective.
+    const userGoal = this.conversation.find(m => m.role === 'user' && m.content.includes('<USER_GOAL>') && m.content.includes('Goal:'))
+      || (this.goal ? { role: 'user' as const, content: `<USER_GOAL>\nGoal: ${this.goal}\n</USER_GOAL>` } : undefined);
 
     // Summarize tool calls and results, discard old granular messages
     const keep = this.conversation.slice(-8); // keep last 8 messages
@@ -215,11 +219,16 @@ export class JobLoop {
         const tools = msg.content.match(/TOOL_CALL:.*?"tool":"(\w+)"/g);
         if (tools) summaryParts.push(...tools.map(t => t.replace(/TOOL_CALL:.*?"tool":"(\w+)".*/, '$1')));
       }
-      if (msg.role === 'user' && (msg.content.startsWith('TOOL_RESULT:') || msg.content.startsWith('TOOL_ERROR:'))) {
-        try {
-          const d = JSON.parse(msg.content.replace(/^(TOOL_RESULT|TOOL_ERROR):\s*/, ''));
-          summaryParts.push(`${d.tool}${d.error ? ' failed: ' + d.error.slice(0, 80) : ' ok'}`);
-        } catch { /* skip */ }
+      if (msg.role === 'user') {
+        // Producer format (see execute()): <TOOL_RESULT>\nTOOL_RESULT: {...}\n</TOOL_RESULT>
+        const marker = msg.content.match(/(TOOL_RESULT|TOOL_ERROR):\s*/);
+        if (marker && marker.index !== undefined) {
+          try {
+            const jsonText = msg.content.slice(marker.index + marker[0].length).replace(/<\/TOOL_RESULT>\s*$/, '').trim();
+            const d = JSON.parse(jsonText);
+            summaryParts.push(`${d.tool}${d.error ? ' failed: ' + String(d.error).slice(0, 80) : ' ok'}`);
+          } catch { /* skip */ }
+        }
       }
     }
 
