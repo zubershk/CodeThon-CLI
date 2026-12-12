@@ -44,7 +44,7 @@ describe('AgentRuntime startup path', () => {
       const stateChanges = events.filter(event => event.type === 'STATE_CHANGED');
       expect(stateChanges.some(event => event.state === 'FAILED')).toBe(false);
 
-      const checkpoint = JSON.parse(fs.readFileSync(path.join(cwd, '.codethon', 'runs', runs[0].runId, 'checkpoint.json'), 'utf-8'));
+      const checkpoint = JSON.parse(fs.readFileSync(path.join(ExecutionJournal.runsRoot(cwd), runs[0].runId, 'checkpoint.json'), 'utf-8'));
       expect(checkpoint.state).toBe('ANALYZING');
     } finally {
       fs.rmSync(cwd, { recursive: true, force: true });
