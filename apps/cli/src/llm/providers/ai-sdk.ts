@@ -1,8 +1,9 @@
-import { generateText, streamText, type LanguageModel } from 'ai';
+import { generateObject, generateText, jsonSchema, streamText, tool, type LanguageModel } from 'ai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import type { LLMProvider, LLMRequest, LLMResponse, ProviderConfig, ProviderType } from './index';
+import type { LLMProvider, LLMRequest, LLMResponse, LLMStreamEvent, ProviderConfig, ProviderType, StructuredRequest, StructuredResponse, ToolCallInfo } from './index';
+import { ProviderError, isAbortError } from './errors';
 
 type Costs = { input: number; output: number };
 
@@ -89,13 +90,23 @@ function resolveCosts(provider: ProviderType, modelId: string, config: ProviderC
   return table?.[modelId] || config.costPer1MTokens || FALLBACK_COSTS[provider];
 }
 
-function wrapProviderError(error: unknown, displayName: string): Error {
-  if (error instanceof Error && (error as { __codethonWrapped?: boolean }).__codethonWrapped) return error;
+function toProviderError(error: unknown, displayName: string): Error {
+  if (isAbortError(error)) return error as Error;
+  if (error instanceof ProviderError) return error;
   const status = (error as { statusCode?: number; status?: number })?.statusCode ?? (error as { status?: number })?.status;
+  const headers = (error as { responseHeaders?: Record<string, string> })?.responseHeaders;
   const message = error instanceof Error ? error.message : String(error);
-  const wrapped = new Error(status ? `${displayName} API error ${status}: ${message}` : message) as Error & { __codethonWrapped?: boolean };
-  wrapped.__codethonWrapped = true;
-  return wrapped;
+  return new ProviderError(
+    status ? `${displayName} API error ${status}: ${message}` : message,
+    { statusCode: status, retryAfterMs: ProviderError.parseRetryAfterMs(headers, message), provider: displayName, cause: error },
+  );
+}
+
+function mapUsage(usage: { inputTokens?: number; outputTokens?: number; totalTokens?: number } | undefined): LLMResponse['usage'] {
+  if (!usage) return undefined;
+  const promptTokens = usage.inputTokens ?? 0;
+  const completionTokens = usage.outputTokens ?? 0;
+  return { promptTokens, completionTokens, totalTokens: usage.totalTokens ?? promptTokens + completionTokens };
 }
 
 /**
@@ -155,8 +166,44 @@ export class AiSdkProvider implements LLMProvider {
     }
   }
 
-  private toModelMessages(request: LLMRequest) {
-    return request.messages.map(m => ({ role: m.role, content: m.content }));
+  private toModelMessages(request: LLMRequest): any[] {
+    return request.messages.map(m => {
+      if (m.role === 'tool') {
+        return {
+          role: 'tool',
+          content: [{
+            type: 'tool-result',
+            toolCallId: m.toolCallId || '',
+            toolName: m.toolName || '',
+            output: { type: 'text', value: m.content },
+          }],
+        };
+      }
+      if (m.role === 'assistant' && m.toolCalls?.length) {
+        return {
+          role: 'assistant',
+          content: [
+            ...(m.content ? [{ type: 'text', text: m.content }] : []),
+            ...m.toolCalls.map(tc => ({ type: 'tool-call', toolCallId: tc.toolCallId, toolName: tc.toolName, input: tc.input })),
+          ],
+        };
+      }
+      return { role: m.role, content: m.content };
+    });
+  }
+
+  private toAiSdkTools(request: LLMRequest) {
+    if (!request.tools?.length) return undefined;
+    return Object.fromEntries(request.tools.map(def => [
+      def.name,
+      tool({ description: def.description, inputSchema: jsonSchema(def.parameters as any) }),
+    ]));
+  }
+
+  private toAiSdkToolChoice(request: LLMRequest) {
+    if (!request.toolChoice) return undefined;
+    if (typeof request.toolChoice === 'string') return request.toolChoice;
+    return { type: 'tool', toolName: request.toolChoice.toolName } as const;
   }
 
   async generate(request: LLMRequest): Promise<LLMResponse> {
@@ -166,34 +213,84 @@ export class AiSdkProvider implements LLMProvider {
         messages: this.toModelMessages(request),
         temperature: request.temperature ?? this.defaultTemperature,
         maxOutputTokens: request.maxTokens ?? this.defaultMaxTokens,
+        tools: this.toAiSdkTools(request),
+        toolChoice: this.toAiSdkToolChoice(request),
+        abortSignal: request.abortSignal,
       });
-      const usage = result.usage;
+      const toolCalls: ToolCallInfo[] = (result.toolCalls ?? []).map(tc => ({
+        toolCallId: tc.toolCallId,
+        toolName: tc.toolName,
+        input: tc.input,
+      }));
       return {
         content: result.text,
-        usage: usage ? {
-          promptTokens: usage.inputTokens ?? 0,
-          completionTokens: usage.outputTokens ?? 0,
-          totalTokens: usage.totalTokens ?? ((usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)),
-        } : undefined,
+        usage: mapUsage(result.usage),
+        toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+        finishReason: result.finishReason,
       };
     } catch (error) {
-      throw wrapProviderError(error, this.displayName);
+      throw toProviderError(error, this.displayName);
     }
   }
 
-  async *stream(request: LLMRequest): AsyncIterable<string> {
+  async generateObject<T = unknown>(request: StructuredRequest<T>): Promise<StructuredResponse<T>> {
+    try {
+      const result = await generateObject({
+        model: this.model,
+        messages: this.toModelMessages(request),
+        schema: jsonSchema(request.schema as any),
+        schemaName: request.schemaName,
+        temperature: request.temperature ?? this.defaultTemperature,
+        maxOutputTokens: request.maxTokens ?? this.defaultMaxTokens,
+        abortSignal: request.abortSignal,
+      });
+      return {
+        object: result.object as T,
+        text: (result as { text?: string }).text ?? JSON.stringify(result.object),
+        usage: mapUsage(result.usage),
+      };
+    } catch (error) {
+      throw toProviderError(error, this.displayName);
+    }
+  }
+
+  async *streamEvents(request: LLMRequest): AsyncIterable<LLMStreamEvent> {
     try {
       const result = streamText({
         model: this.model,
         messages: this.toModelMessages(request),
         temperature: request.temperature ?? this.defaultTemperature,
         maxOutputTokens: request.maxTokens ?? this.defaultMaxTokens,
+        tools: this.toAiSdkTools(request),
+        toolChoice: this.toAiSdkToolChoice(request),
+        abortSignal: request.abortSignal,
       });
-      for await (const part of result.textStream) {
-        if (part) yield part;
+      for await (const part of result.fullStream) {
+        switch (part.type) {
+          case 'text-delta':
+            if (part.text) yield { type: 'text', text: part.text };
+            break;
+          case 'tool-call':
+            yield { type: 'tool-call', toolCallId: part.toolCallId, toolName: part.toolName, input: part.input };
+            break;
+          case 'finish':
+            yield { type: 'finish', finishReason: part.finishReason, usage: mapUsage(part.totalUsage) };
+            break;
+          case 'error':
+            yield { type: 'error', error: toProviderError(part.error, this.displayName) };
+            return;
+        }
       }
     } catch (error) {
-      throw wrapProviderError(error, this.displayName);
+      if (isAbortError(error)) throw error;
+      yield { type: 'error', error: toProviderError(error, this.displayName) };
+    }
+  }
+
+  async *stream(request: LLMRequest): AsyncIterable<string> {
+    for await (const event of this.streamEvents(request)) {
+      if (event.type === 'text') yield event.text;
+      else if (event.type === 'error') throw event.error;
     }
   }
 
