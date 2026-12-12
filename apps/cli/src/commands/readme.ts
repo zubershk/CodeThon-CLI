@@ -5,8 +5,9 @@ import { logger } from '../utils';
 import { writeFile } from '../utils/file-utils';
 import { createMarkdownStreamRenderer } from '../utils/render';
 import path from 'path';
+import { showDiffAndApprove } from '../utils/approval';
 
-export async function readmeCommand(): Promise<CommandResult> {
+export async function readmeCommand(askMode = false, dryRun = false): Promise<CommandResult> {
   logger.section('CodeThon CLI — README Generation');
 
   const state = new StateManager();
@@ -28,6 +29,17 @@ export async function readmeCommand(): Promise<CommandResult> {
     stream.end();
 
     const readmePath = path.join(process.cwd(), 'README.md');
+    if (dryRun) {
+      logger.info(`[DRY RUN] Would write README to ${readmePath} (${details.length} chars)`);
+      return { success: true, message: '[DRY RUN] Would generate README', data: { readme: details, dryRun: true } };
+    }
+    if (askMode) {
+      const approved = await showDiffAndApprove(readmePath, details);
+      if (!approved) {
+        logger.info('README write rejected');
+        return { success: false, message: 'README write rejected by user' };
+      }
+    }
     writeFile(readmePath, details);
     logger.info('');
     logger.labelValue('Saved to', readmePath);

@@ -1,5 +1,6 @@
 import { spawnSync } from 'child_process';
 import { isAllowedCommand } from '../security/policy';
+import { sanitizeEnv } from '../utils/env';
 
 export interface ExecResult {
   success: boolean;
@@ -28,6 +29,7 @@ export function executeCommand(command: string, timeoutMs = 30000): ExecResult {
       encoding: 'utf-8',
       maxBuffer: 1024 * 1024,
       shell: needsShell,
+      env: sanitizeEnv(),
     });
 
     if (result.error) throw result.error;
