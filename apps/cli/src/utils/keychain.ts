@@ -2,6 +2,7 @@ import { spawnSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { getCodeThonHome } from './home';
+import { sanitizeEnv } from './env';
 
 const SERVICE_NAME = 'codethon-cli';
 const KNOWN_SECRET_KEYS = [
@@ -27,6 +28,7 @@ function runPowerShell(script: string): { ok: boolean; stdout: string } {
       timeout: 5000,
       encoding: 'utf-8',
       windowsHide: true,
+      env: sanitizeEnv(),
     });
     return { ok: result.status === 0, stdout: (result.stdout || '').trim() };
   } catch {
@@ -86,14 +88,14 @@ async function winRemove(key: string): Promise<boolean> {
 // Try macOS Keychain via security CLI
 async function macStore(key: string, value: string): Promise<boolean> {
   try {
-    const r = spawnSync('security', ['add-generic-password', '-s', SERVICE_NAME, '-a', key, '-w', value], { timeout: 5000 });
+    const r = spawnSync('security', ['add-generic-password', '-s', SERVICE_NAME, '-a', key, '-w', value], { timeout: 5000, env: sanitizeEnv() });
     return r.status === 0;
   } catch { return false; }
 }
 
 async function macLoad(key: string): Promise<string | null> {
   try {
-    const r = spawnSync('security', ['find-generic-password', '-s', SERVICE_NAME, '-a', key, '-w'], { timeout: 5000, encoding: 'utf-8' });
+    const r = spawnSync('security', ['find-generic-password', '-s', SERVICE_NAME, '-a', key, '-w'], { timeout: 5000, encoding: 'utf-8', env: sanitizeEnv() });
     if (r.status === 0) return (r.stdout || '').trim();
     return null;
   } catch { return null; }
@@ -101,7 +103,7 @@ async function macLoad(key: string): Promise<string | null> {
 
 async function macRemove(key: string): Promise<boolean> {
   try {
-    const r = spawnSync('security', ['delete-generic-password', '-s', SERVICE_NAME, '-a', key], { timeout: 5000 });
+    const r = spawnSync('security', ['delete-generic-password', '-s', SERVICE_NAME, '-a', key], { timeout: 5000, env: sanitizeEnv() });
     return r.status === 0;
   } catch { return false; }
 }
@@ -113,6 +115,7 @@ async function linuxStore(key: string, value: string): Promise<boolean> {
       timeout: 5000,
       input: value,
       encoding: 'utf-8',
+      env: sanitizeEnv(),
     });
     return r.status === 0;
   } catch { return false; }
@@ -120,7 +123,7 @@ async function linuxStore(key: string, value: string): Promise<boolean> {
 
 async function linuxLoad(key: string): Promise<string | null> {
   try {
-    const r = spawnSync('secret-tool', ['lookup', 'service', SERVICE_NAME, 'key', key], { timeout: 5000, encoding: 'utf-8' });
+    const r = spawnSync('secret-tool', ['lookup', 'service', SERVICE_NAME, 'key', key], { timeout: 5000, encoding: 'utf-8', env: sanitizeEnv() });
     if (r.status === 0) return (r.stdout || '').trim();
     return null;
   } catch { return null; }
@@ -128,7 +131,7 @@ async function linuxLoad(key: string): Promise<string | null> {
 
 async function linuxRemove(key: string): Promise<boolean> {
   try {
-    const r = spawnSync('secret-tool', ['clear', 'service', SERVICE_NAME, 'key', key], { timeout: 5000 });
+    const r = spawnSync('secret-tool', ['clear', 'service', SERVICE_NAME, 'key', key], { timeout: 5000, env: sanitizeEnv() });
     return r.status === 0;
   } catch { return false; }
 }
@@ -178,7 +181,7 @@ async function detectBackend(): Promise<void> {
   if (process.platform === 'darwin') {
     // Check if security CLI is available
     try {
-      const r = spawnSync('which', ['security'], { timeout: 3000 });
+      const r = spawnSync('which', ['security'], { timeout: 3000, env: sanitizeEnv() });
       if (r.status === 0) {
         backend = 'keychain';
         backendName = 'macOS Keychain';
@@ -192,7 +195,7 @@ async function detectBackend(): Promise<void> {
   } else {
     // Linux
     try {
-      const r = spawnSync('which', ['secret-tool'], { timeout: 3000 });
+      const r = spawnSync('which', ['secret-tool'], { timeout: 3000, env: sanitizeEnv() });
       if (r.status === 0) {
         backend = 'keychain';
         backendName = 'Secret Service (libsecret)';

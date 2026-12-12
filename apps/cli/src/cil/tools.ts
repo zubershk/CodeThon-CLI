@@ -413,6 +413,7 @@ export class ToolExecutor {
         maxBuffer: 1024 * 1024,
         timeout: 10000,
         shell: false,
+        env: sanitizeEnv(),
       });
       results = rgResult.stdout ?? '';
       if (rgResult.error) throw rgResult.error;
