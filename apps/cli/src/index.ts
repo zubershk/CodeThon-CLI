@@ -54,6 +54,7 @@ import {
 } from './commands';
 import { logger } from './utils';
 import { GracefulShutdown } from './features/recovery';
+import { parseOutputFlag, withHumanOutputToStderr } from './utils/output-mode';
 
 
 import fs from 'fs';
@@ -141,22 +142,25 @@ async function ensureAiReady(commandName: string, output: string): Promise<{ suc
 
 function runHandler<T extends { success: boolean; message: string }>(fn: () => Promise<T>, options?: { requiresAI?: boolean; commandName?: string }): void {
   const output = program.getOptionValue('output') as string;
+  const isJson = output === 'json';
   const tuiEnabled = program.getOptionValue('tui') !== false;
   const commandName = options?.commandName || currentCommandLabel();
   const startedAt = Date.now();
-  Promise.resolve()
-    .then(async () => {
-      if (options?.requiresAI) {
-        const preflight = await ensureAiReady(commandName || 'This command', output);
-        if (preflight) {
-          return preflight as T;
-        }
+  const execute = async (): Promise<T> => {
+    if (options?.requiresAI) {
+      const preflight = await ensureAiReady(commandName || 'This command', output);
+      if (preflight) {
+        return preflight as T;
       }
-      return fn();
-    })
+    }
+    return fn();
+  };
+  Promise.resolve()
+    .then(async () => (isJson ? withHumanOutputToStderr(execute) : execute()))
     .then(async result => {
-    if (output === 'json') {
-      console.log(JSON.stringify(result, null, 2));
+    if (isJson) {
+      const error = (result as { error?: string }).error ?? (result.success ? undefined : result.message);
+      console.log(JSON.stringify(error === undefined ? result : { ...result, error }, null, 2));
     }
     if (shouldRenderCommandWorkspace(commandName, output, tuiEnabled)) {
       const llm = getLLMConfig();
@@ -171,12 +175,19 @@ function runHandler<T extends { success: boolean; message: string }>(fn: () => P
     }
     if (!result.success) process.exitCode = 1;
   }).catch(error => {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    if (isJson) {
+      process.stderr.write(`■ ${message}\n`);
+      console.log(JSON.stringify({ success: false, error: message }, null, 2));
+      process.exitCode = 1;
+      return;
+    }
     if (error instanceof PromptCancelledError) {
       logger.warn('Cancelled.');
       process.exitCode = 1;
       return;
     }
-    logger.error(`Error: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    logger.error(`Error: ${message}`);
     process.exitCode = 1;
   });
 }
@@ -510,6 +521,13 @@ program.exitOverride();
   theme.setMode(getThemeMode());
 
   const { showSplash, showMiniSplash } = await import('./utils/splash');
+  const outputFlag = parseOutputFlag(process.argv.slice(2));
+  if (outputFlag.invalidValue !== undefined) {
+    console.error(`[codethon] invalid --output value "${outputFlag.invalidValue}". Expected "text" or "json".`);
+    process.exitCode = 1;
+    return;
+  }
+  const isJsonOutput = outputFlag.mode === 'json';
   const firstArg = process.argv[2];
   const hasCommandValue = process.argv.slice(3).some(arg => !arg.startsWith('-'));
   const llm = getLLMConfig();
@@ -554,7 +572,7 @@ program.exitOverride();
   if ((firstArg === 'execute' && !hasCommandValue) || (firstArg === 'run' && !hasCommandValue)) {
     // Let Commander print the usage error directly. A "Running..." banner before a missing-arg
     // error makes the CLI feel broken.
-  } else if (firstArg === 'execute' || firstArg === 'build' || firstArg === 'plan' || firstArg === 'init' || firstArg === 'model') {
+  } else if (!isJsonOutput && (firstArg === 'execute' || firstArg === 'build' || firstArg === 'plan' || firstArg === 'init' || firstArg === 'model')) {
     process.stdout.write(showMiniSplash());
     if (firstArg !== 'init') {
       printHero(
