@@ -194,11 +194,13 @@ export class AgentRuntime {
   }
 
   private saveCheckpoint(reason: string, data: Record<string, unknown> = {}): void {
+    const stateBeforeCheckpoint = this.state.current();
     this.transition('CHECKPOINTING', reason);
     const checkpoint = {
       runId: this.meta.runId,
       goal: this.options.goal,
-      state: this.state.current(),
+      // Record the meaningful state the run was in, not the transient pause.
+      state: stateBeforeCheckpoint,
       savedAt: new Date().toISOString(),
       journalDir: this.journal.paths.runDir,
       data,
@@ -206,6 +208,10 @@ export class AgentRuntime {
     this.journal.checkpoint(checkpoint);
     this.checkpointStore.save(checkpoint);
     this.emit('CHECKPOINT_CREATED', `Checkpoint saved: ${reason}`, { data: checkpoint });
+    const isTerminal = stateBeforeCheckpoint === 'COMPLETED' || stateBeforeCheckpoint === 'FAILED' || stateBeforeCheckpoint === 'CANCELLED';
+    if (stateBeforeCheckpoint !== 'CHECKPOINTING' && !isTerminal) {
+      this.transition(stateBeforeCheckpoint, 'checkpoint saved, resuming prior state');
+    }
   }
 
   private emit(type: RuntimeEventType, message: string, extra: Partial<RuntimeEvent> = {}): void {
