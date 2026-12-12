@@ -8,13 +8,7 @@ export type {
   ProviderType,
   ToolDefinition,
 } from './providers/index';
-export { OpenAIProvider } from './providers/openai';
-export { AnthropicProvider } from './providers/anthropic';
-export { GroqProvider } from './providers/groq';
-export { DeepSeekProvider } from './providers/deepseek';
-export { TogetherProvider } from './providers/together';
-export { OllamaProvider } from './providers/ollama';
-export { LocalServerProvider } from './providers/local-server';
+export { AiSdkProvider } from './providers/ai-sdk';
 
 export { LLMRouter } from './router';
 export type { UseCase, StrategyConfig } from './router';
