@@ -174,6 +174,18 @@ let suppressNextContextLine = false;
 let resizeHandlerBound = false;
 let keypressEventsBound = false;
 let replTrace: Array<{ at: string; kind: ReplTraceKind; message: string }> = [];
+let lastDispatchSuccess: boolean | null = null;
+
+/** Invoke a command handler and remember its reported success for the trace. */
+async function invokeHandler(fn: (...args: any[]) => Promise<any>, args: any[]): Promise<void> {
+  try {
+    const result = await fn(...args);
+    if (result && typeof result.success === 'boolean') lastDispatchSuccess = result.success;
+  } catch (e) {
+    lastDispatchSuccess = false;
+    throw e;
+  }
+}
 let lastSuggestionInput = '';
 
 const promptStr = `${chalk.hex('#dfff72').bold('CodeThon')} ${chalk.hex('#899691')('>')} `;
@@ -564,6 +576,7 @@ async function ensureReplAiReady(commandLabel: string): Promise<boolean> {
 async function handleInput(input: string): Promise<void> {
   const trimmed = input.trim();
   if (!trimmed) return;
+  lastDispatchSuccess = null;
 
   const cmd = trimmed.split(/\s+/)[0].toLowerCase();
   const args = trimmed.split(/\s+/).slice(1);
@@ -587,26 +600,25 @@ async function handleInput(input: string): Promise<void> {
     }
     if (cmd === '/explain') {
       if (!args.length) { logger.warn('Usage: /explain <file>'); return; }
-      await explainCommand(args.join(' '));
+      await invokeHandler(explainCommand, [args.join(' ')]);
     } else if (cmd === '/execute' || cmd === '/auto') {
       if (!args.length) { logger.warn(`Usage: ${cmd} <goal>`); return; }
-      await executeCommand(args.join(' '), askMode, dryRunMode);
+      await invokeHandler(executeCommand, [args.join(' '), askMode, dryRunMode]);
     } else if (cmd === '/build') {
-      await buildCommand(args.join(' '), askMode, dryRunMode);
+      await invokeHandler(buildCommand, [args.join(' '), askMode, dryRunMode]);
     } else if (cmd === '/autofix') {
-      await autofixCommand(askMode, dryRunMode);
+      await invokeHandler(autofixCommand, [askMode, dryRunMode]);
     } else if (cmd === '/plan') {
-      await planCommand(args.join(' '));
+      await invokeHandler(planCommand, [args.join(' ')]);
     } else if (cmd === '/run') {
       if (!args.length) { logger.warn('Usage: /run <command>'); return; }
-      await runCommand(args, askMode);
+      await invokeHandler(runCommand, [args, askMode]);
     } else if (cmd === '/auth') {
-      await handleAuth(args);
+      await invokeHandler(handleAuth, [args]);
     } else {
       const handler = CMD_HANDLERS[cmd];
       if (handler) {
-        if (args.length) await handler(...args);
-        else await handler();
+        await invokeHandler(handler, args);
       } else if (args.length === 0) {
         showCommandSuggestions(cmd);
       } else {
@@ -629,17 +641,18 @@ async function handleInput(input: string): Promise<void> {
         return;
       }
       const subCmd = ctCommand;
-      if (subCmd === 'build') await buildCommand(rp.slice(1).join(' '), askMode, dryRunMode);
-      else if (subCmd === 'autofix') await autofixCommand(askMode, dryRunMode);
-      else if (subCmd === 'execute' || subCmd === 'auto') await executeCommand(rp.slice(1).join(' '), askMode, dryRunMode);
-      else if (subCmd === 'run') await runCommand(rp.slice(1), askMode);
-      else if (subCmd === 'auth') await handleAuth(rp.slice(1));
-      else await entry.fn(...rp.slice(1));
+      if (subCmd === 'build') await invokeHandler(buildCommand, [rp.slice(1).join(' '), askMode, dryRunMode]);
+      else if (subCmd === 'autofix') await invokeHandler(autofixCommand, [askMode, dryRunMode]);
+      else if (subCmd === 'execute' || subCmd === 'auto') await invokeHandler(executeCommand, [rp.slice(1).join(' '), askMode, dryRunMode]);
+      else if (subCmd === 'run') await invokeHandler(runCommand, [rp.slice(1), askMode]);
+      else if (subCmd === 'auth') await invokeHandler(handleAuth, [rp.slice(1)]);
+      else if (subCmd === 'plan' || subCmd === 'explain') await invokeHandler(entry.fn, [rp.slice(1).join(' ')]);
+      else await invokeHandler(entry.fn, rp.slice(1));
     } else {
       if (!(await ensureReplAiReady('AI request'))) {
         return;
       }
-      await naturalLanguageCommand(rest);
+      await invokeHandler(naturalLanguageCommand, [rest]);
     }
   } else {
     const entry = getCommandByName(cmd);
@@ -662,19 +675,22 @@ async function handleInput(input: string): Promise<void> {
         console.log('');
         process.exit(0);
       } else if (entry.name === 'build') {
-        await buildCommand(args.join(' '), askMode, dryRunMode);
+        await invokeHandler(buildCommand, [args.join(' '), askMode, dryRunMode]);
       } else if (entry.name === 'autofix') {
-        await autofixCommand(askMode, dryRunMode);
+        await invokeHandler(autofixCommand, [askMode, dryRunMode]);
       } else if (entry.name === 'execute' || entry.name === 'auto') {
-        await executeCommand(args.join(' '), askMode, dryRunMode);
+        await invokeHandler(executeCommand, [args.join(' '), askMode, dryRunMode]);
       } else if (entry.name === 'run') {
         if (!args.length) { logger.warn('Usage: run <command>'); return; }
-        await runCommand(args, askMode);
+        await invokeHandler(runCommand, [args, askMode]);
       } else if (entry.name === 'auth') {
-        await handleAuth(args);
+        await invokeHandler(handleAuth, [args]);
       } else {
         const handler = CT_HANDLERS[entry.name];
-        if (handler) await handler.fn(...args);
+        if (handler) {
+          if (entry.name === 'plan' || entry.name === 'explain') await invokeHandler(handler.fn, [args.join(' ')]);
+          else await invokeHandler(handler.fn, args);
+        }
       }
       return;
     }
@@ -690,7 +706,7 @@ async function handleInput(input: string): Promise<void> {
     if (!(await ensureReplAiReady('AI request'))) {
       return;
     }
-    await naturalLanguageCommand(trimmed);
+    await invokeHandler(naturalLanguageCommand, [trimmed]);
   }
 }
 
@@ -811,7 +827,11 @@ async function submit(): Promise<void> {
         printActiveCommand(trimmed);
       }
       await handleInput(trimmed);
-      pushTrace('success', `${trimmed} completed in ${Date.now() - startedAt}ms`);
+      if (lastDispatchSuccess === false) {
+        pushTrace('error', `${trimmed} failed`);
+      } else {
+        pushTrace('success', `${trimmed} completed in ${Date.now() - startedAt}ms`);
+      }
     } catch (e: any) {
       if (e instanceof PromptCancelledError) {
         logger.warn('Cancelled.');

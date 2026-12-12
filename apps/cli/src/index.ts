@@ -77,7 +77,7 @@ loadDotenv(process.cwd());
 // Auto-detect repo root and restore session context
 import { getLLMConfig, getRepoRoot, getSessionProjectId, getThemeMode, validateProviderConfig } from './utils/config';
 import { printActionHints, printHero } from './utils/experience';
-import { findScopedCommandSuggestions, formatCliUsage } from './utils/command-registry';
+import { commandLabelFromArgv, findScopedCommandSuggestions, firstPositionalArg, formatCliUsage, hasCliFlag } from './utils/command-registry';
 import { theme } from './ui/theme';
 import { renderCommandWorkspaceSummary, shouldRenderCommandWorkspace } from './tui/ink-command-workspace';
 const repoRoot = getRepoRoot();
@@ -193,13 +193,7 @@ function runHandler<T extends { success: boolean; message: string }>(fn: () => P
 }
 
 function currentCommandLabel(): string {
-  const parts = process.argv.slice(2).filter(arg => !arg.startsWith('-'));
-  if (parts.length === 0) return 'ct';
-  const first = parts[0].toLowerCase();
-  if (['auth', 'git', 'test', 'checkpoint'].includes(first) && parts[1]) {
-    return `ct ${parts[0]} ${parts[1]}`;
-  }
-  return `ct ${parts[0]}`;
+  return commandLabelFromArgv(process.argv.slice(2));
 }
 
 program
@@ -533,8 +527,10 @@ program.exitOverride();
   const llm = getLLMConfig();
   const providerCheck = validateProviderConfig();
 
-  // Launch REPL if no command
-  if (process.argv.length < 3) {
+  // Launch REPL if no command was given (flags alone, e.g. `ct --ask`, still
+  // open the workspace — unless they asked for --version/--help instead).
+  const userArgv = process.argv.slice(2);
+  if (firstPositionalArg(userArgv) === undefined && !hasCliFlag(userArgv, '--version', '-V', '--help', '-h')) {
     process.stdout.write(showSplash());
     if (!providerCheck.ok) {
       printHero(
@@ -554,8 +550,9 @@ program.exitOverride();
     }
 
     const { replCommand } = await import('./commands/repl');
-    const ask = program.getOptionValue('ask') as boolean;
-    const dryRun = program.getOptionValue('dryRun') as boolean;
+    // Commander hasn't parsed yet on this path, so read the flags directly.
+    const ask = hasCliFlag(userArgv, '--ask', '-a');
+    const dryRun = hasCliFlag(userArgv, '--dry-run', '-n');
     await replCommand(ask, dryRun);
     return;
   }

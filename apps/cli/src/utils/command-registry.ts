@@ -46,6 +46,8 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
       { name: 'auth', usage: 'auth list', slash: '/auth list', description: 'List configured providers and active defaults.', category: 'Configure' },
       { name: 'auth', usage: 'auth test [provider]', slash: '/auth test [provider]', description: 'Test provider credentials and reachability.', category: 'Configure' },
       { name: 'auth', usage: 'auth switch', slash: '/auth switch', description: 'Switch active provider and model.', category: 'Configure' },
+      { name: 'auth', usage: 'auth remove [provider]', slash: '/auth remove', description: 'Remove a stored provider credential.', category: 'Configure' },
+      { name: 'auth', usage: 'auth logout', slash: '/auth logout', description: 'Remove all credentials and reset auth state.', category: 'Configure' },
       { name: 'model', usage: 'model', slash: '/model', description: 'Browse models and change the active model.', category: 'Configure' },
       { name: 'onboard', usage: 'onboard', slash: '/onboard', description: 'Run the guided first-run setup again.', category: 'Configure' },
     ],
@@ -124,9 +126,12 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
 export const COMMAND_ENTRIES: CommandEntry[] = COMMAND_CATEGORIES.flatMap(category => category.entries);
 export const CLI_COMMAND_ENTRIES: CommandEntry[] = COMMAND_ENTRIES.filter(entry => !entry.replOnly);
 
+// Dedupe by name+usage (not name alone) so auth subcommands (add/list/test/
+// switch/remove/logout, all named `auth`) each stay visible in help/suggestions.
 export const UNIQUE_COMMANDS: CommandEntry[] = Array.from(
   COMMAND_ENTRIES.reduce((map, entry) => {
-    if (!map.has(entry.name)) map.set(entry.name, entry);
+    const key = `${entry.name}:${entry.usage}`;
+    if (!map.has(key)) map.set(key, entry);
     return map;
   }, new Map<string, CommandEntry>()).values(),
 );
@@ -173,6 +178,50 @@ export function formatSlashUsage(entry: CommandEntry): string {
 
 export function formatCliUsage(entry: CommandEntry): string {
   return `ct ${entry.usage}`;
+}
+
+const VALUE_FLAGS = new Set(['-o', '--output', '-t', '--template', '--stack', '--feature']);
+
+/** Positional (non-flag) arguments from a user argv slice, skipping flags and their values. */
+export function positionalArgs(args: string[]): string[] {
+  const out: string[] = [];
+  let skipNext = false;
+  for (const arg of args) {
+    if (skipNext) {
+      skipNext = false;
+      continue;
+    }
+    if (arg === '--') break;
+    if (VALUE_FLAGS.has(arg)) {
+      skipNext = true;
+      continue;
+    }
+    if (arg.startsWith('-')) continue;
+    out.push(arg);
+  }
+  return out;
+}
+
+export function firstPositionalArg(args: string[]): string | undefined {
+  return positionalArgs(args)[0];
+}
+
+/** True when any of the named flags is present (long form, `=` form, or short cluster like `-an`). */
+export function hasCliFlag(args: string[], ...names: string[]): boolean {
+  return args.some(arg => names.some(name => {
+    if (name.startsWith('--')) return arg === name || arg.startsWith(`${name}=`);
+    return arg.startsWith('-') && !arg.startsWith('--') && arg.slice(1).includes(name.slice(1));
+  }));
+}
+
+/** `ct <command>` label for menus/gates, correctly skipping option values (`--output json git status` → `ct git status`). */
+export function commandLabelFromArgv(args: string[]): string {
+  const [first, second] = positionalArgs(args);
+  if (!first) return 'ct';
+  if (['auth', 'git', 'test', 'checkpoint'].includes(first.toLowerCase()) && second) {
+    return `ct ${first} ${second}`;
+  }
+  return `ct ${first}`;
 }
 
 function fuzzyScore(input: string, target: string): number {
