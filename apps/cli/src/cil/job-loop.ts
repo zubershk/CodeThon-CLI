@@ -1,7 +1,7 @@
 import { createProvider, LLMRouter, CostTracker } from '../llm/index';
 import type { LLMProvider, LLMMessage } from '../llm/index';
 import { getLLMConfig, validateProviderConfig } from '../utils/config';
-import { ToolExecutor, toProviderToolDefinitions } from './tools';
+import { ToolExecutor, toProviderToolDefinitions, isParallelSafeTool } from './tools';
 import type { ToolCall, ToolResult } from './tools';
 import { searchWeb, crawlUrl } from '../utils/web-search';
 import { ProjectAnalyzer } from '../agents/project-analyzer';
@@ -70,7 +70,6 @@ GUIDELINES:
 - NEVER create or modify .env files. Environment variables are already configured by the CLI.
 - NEVER write placeholder API keys like "your_api_key_here". If a project needs an API key, read it from process.env or import.meta.env.`;
 
-const PARALLEL_SAFE_TOOLS = new Set(['read_file', 'list_directory', 'search_files', 'grep_search', 'web_search', 'crawl_url']);
 const MAX_PARALLEL_TOOLS = 6;
 
 export class JobLoop {
@@ -320,6 +319,7 @@ export class JobLoop {
     this.goal = goal;
     this.cancelReason = null;
     this.abortController = new AbortController();
+    this.executor.abortSignal = this.abortController.signal;
     this.ledger = new ExecutionLedger(goal);
 
     // Fail early if provider can't be initialized
@@ -584,11 +584,11 @@ export class JobLoop {
           }
 
           const call = toolCalls[idx];
-          if (PARALLEL_SAFE_TOOLS.has(call.tool)) {
+          if (isParallelSafeTool(call.tool)) {
             const batch: ToolCall[] = [];
             while (
               idx < toolCalls.length &&
-              PARALLEL_SAFE_TOOLS.has(toolCalls[idx].tool) &&
+              isParallelSafeTool(toolCalls[idx].tool) &&
               batch.length < MAX_PARALLEL_TOOLS
             ) {
               batch.push(toolCalls[idx]);
