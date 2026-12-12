@@ -56,17 +56,27 @@ describe('sanitizeEnv', () => {
 
   it('should keep platform/system vars children need', () => {
     const orig = { ...process.env };
-    process.env.TEMP = '/tmp-x';
-    process.env.LANG = 'en_US.UTF-8';
-    process.env.LC_ALL = 'en_US.UTF-8';
-    process.env.NPM_PACKAGE_NAME = 'demo';
-    const safe = sanitizeEnv();
-    expect(safe.TEMP).toBe('/tmp-x');
-    expect(safe.LANG).toBe('en_US.UTF-8');
-    expect(safe.LC_ALL).toBe('en_US.UTF-8');
-    expect(safe.NPM_PACKAGE_NAME).toBe('demo');
-    delete process.env.NPM_PACKAGE_NAME;
-    Object.assign(process.env, orig);
+    try {
+      process.env.TEMP = '/tmp-x';
+      process.env.LANG = 'en_US.UTF-8';
+      process.env.LC_ALL = 'en_US.UTF-8';
+      process.env.NPM_PACKAGE_NAME = 'demo';
+      const safe = sanitizeEnv();
+      expect(safe.TEMP).toBe('/tmp-x');
+      expect(safe.LANG).toBe('en_US.UTF-8');
+      expect(safe.LC_ALL).toBe('en_US.UTF-8');
+      expect(safe.NPM_PACKAGE_NAME).toBe('demo');
+    } finally {
+      // Object.assign cannot delete keys that were absent in orig (e.g. TEMP
+      // on Linux CI); leaked entries would poison later files' setup
+      // (os.tmpdir() honours TEMP), so delete explicitly first.
+      delete process.env.TEMP;
+      delete process.env.LC_ALL;
+      delete process.env.NPM_PACKAGE_NAME;
+      Object.assign(process.env, orig);
+    }
+    expect(process.env.TEMP).toBe(orig.TEMP);
+    expect(process.env.NPM_PACKAGE_NAME).toBe(orig.NPM_PACKAGE_NAME);
   });
 });
 
