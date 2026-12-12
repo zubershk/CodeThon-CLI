@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type { RuntimeEvent } from '../events/types';
 import { warnCorrupt, writeFileAtomic } from '../utils/file-utils';
+import { getCodeThonHome } from '../utils/home';
 
 export interface ExecutionRunMeta {
   runId: string;
@@ -25,7 +26,11 @@ export class ExecutionJournal {
   readonly paths: ExecutionJournalPaths;
 
   constructor(private readonly rootDir: string, readonly meta: ExecutionRunMeta) {
-    const runDir = path.join(rootDir, '.codethon', 'runs', meta.runId);
+    // Journals live under the user config home, not inside the project tree
+    // (which would be committed by `git add .` and pollutes git status).
+    // Pre-relocation journals under <cwd>/.codethon/runs remain readable
+    // via the legacy fallback in list()/readEvents().
+    const runDir = path.join(getCodeThonHome(), 'runs', meta.runId);
     this.paths = {
       runDir,
       eventsPath: path.join(runDir, 'events.jsonl'),
@@ -60,28 +65,40 @@ export class ExecutionJournal {
     writeFileAtomic(this.paths.metaPath, JSON.stringify(meta, null, 2));
   }
 
-  static runsRoot(cwd: string): string {
+  static runsRoot(_cwd?: string): string {
+    return path.join(getCodeThonHome(), 'runs');
+  }
+
+  private static legacyRunsRoot(cwd: string): string {
     return path.join(cwd, '.codethon', 'runs');
   }
 
   static list(cwd: string): ExecutionRunMeta[] {
-    const root = ExecutionJournal.runsRoot(cwd);
-    if (!fs.existsSync(root)) return [];
-    const runs: ExecutionRunMeta[] = [];
-    for (const runId of fs.readdirSync(root)) {
-      const file = path.join(root, runId, 'meta.json');
-      if (!fs.existsSync(file)) continue;
-      try {
-        runs.push(JSON.parse(fs.readFileSync(file, 'utf-8')) as ExecutionRunMeta);
-      } catch {
-        warnCorrupt(file);
+    const byRunId = new Map<string, ExecutionRunMeta>();
+    const collect = (root: string) => {
+      if (!fs.existsSync(root)) return;
+      for (const dirName of fs.readdirSync(root)) {
+        const file = path.join(root, dirName, 'meta.json');
+        if (!fs.existsSync(file)) continue;
+        try {
+          const meta = JSON.parse(fs.readFileSync(file, 'utf-8')) as ExecutionRunMeta;
+          const key = meta.runId || dirName;
+          if (!byRunId.has(key)) byRunId.set(key, meta);
+        } catch {
+          warnCorrupt(file);
+        }
       }
-    }
-    return runs.sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
+    };
+    collect(ExecutionJournal.runsRoot(cwd));
+    collect(ExecutionJournal.legacyRunsRoot(cwd));
+    return [...byRunId.values()].sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
   }
 
   static readEvents(cwd: string, runId: string): RuntimeEvent[] {
-    const eventsPath = path.join(ExecutionJournal.runsRoot(cwd), runId, 'events.jsonl');
+    let eventsPath = path.join(ExecutionJournal.runsRoot(cwd), runId, 'events.jsonl');
+    if (!fs.existsSync(eventsPath)) {
+      eventsPath = path.join(ExecutionJournal.legacyRunsRoot(cwd), runId, 'events.jsonl');
+    }
     if (!fs.existsSync(eventsPath)) return [];
     const events: RuntimeEvent[] = [];
     let skipped = 0;

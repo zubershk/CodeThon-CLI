@@ -10,6 +10,7 @@ import { CheckpointStore } from '../checkpoints/checkpoint-store';
 import { SessionManager } from '../sessions/session-manager';
 import type { JobResult, JobStatus } from '../cil/job-loop';
 import type { ToolCall, ToolResult } from '../cil/tools';
+import { redactSecrets, redactValue } from '../security/redact';
 
 export interface AgentRuntimeOptions {
   cwd: string;
@@ -205,8 +206,9 @@ export class AgentRuntime {
       journalDir: this.journal.paths.runDir,
       data,
     };
-    this.journal.checkpoint(checkpoint);
-    this.checkpointStore.save(checkpoint);
+    const safeCheckpoint = redactValue(checkpoint) as typeof checkpoint;
+    this.journal.checkpoint(safeCheckpoint);
+    this.checkpointStore.save(safeCheckpoint);
     this.emit('CHECKPOINT_CREATED', `Checkpoint saved: ${reason}`, { data: checkpoint });
     const isTerminal = stateBeforeCheckpoint === 'COMPLETED' || stateBeforeCheckpoint === 'FAILED' || stateBeforeCheckpoint === 'CANCELLED';
     if (stateBeforeCheckpoint !== 'CHECKPOINTING' && !isTerminal) {
@@ -215,14 +217,35 @@ export class AgentRuntime {
   }
 
   private emit(type: RuntimeEventType, message: string, extra: Partial<RuntimeEvent> = {}): void {
+    // Everything journaled is redacted first: tool args (incl. file contents),
+    // outputs and messages must never persist credential-shaped strings.
+    const safeExtra: Partial<RuntimeEvent> = { ...extra };
+    if (typeof safeExtra.target === 'string') safeExtra.target = redactSecrets(safeExtra.target);
+    if (safeExtra.data !== undefined) {
+      const data = redactValue(safeExtra.data) as Record<string, unknown>;
+      if (data && typeof data === 'object' && data.args && typeof data.args === 'object') {
+        data.args = this.truncateToolArgs(data.args as Record<string, unknown>);
+      }
+      safeExtra.data = data as RuntimeEvent['data'];
+    }
     this.bus.emit({
       id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
       runId: this.meta.runId,
       timestamp: new Date().toISOString(),
       type,
-      message,
-      ...extra,
+      message: redactSecrets(message),
+      ...safeExtra,
     });
+  }
+
+  private truncateToolArgs(args: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(args)) {
+      out[key] = key === 'content' && typeof value === 'string' && value.length > 200
+        ? `${value.slice(0, 200)}…[truncated ${value.length} chars]`
+        : value;
+    }
+    return out;
   }
 
   private stateForTool(call: ToolCall): AgentState {
