@@ -9,6 +9,9 @@ import { ProjectAnalyzer } from '../agents/project-analyzer';
 import type { ProjectAnalysis, ProjectAnalysisCallbacks } from '../agents/project-analyzer';
 import { sanitizeEnv, resolveBin } from '../utils/env';
 import { requireApproval, showDiffAndApprove } from '../utils/approval';
+import { isAllowedBinary, BLOCKED_PATTERNS } from '../security/policy';
+
+const BUILD_COMMAND_TIMEOUT_MS = 120_000;
 
 export interface BuildStep {
   type: 'create' | 'modify' | 'delete' | 'install' | 'command';
@@ -89,6 +92,7 @@ export class BuildEngine {
           filesWritten++;
           onToken?.(`    ${chalk.hex('#82f7a6')('\u2713')} ${step.file}\n`);
         } else if (step.type === 'command' && step.command) {
+          const parts = this.assertCommandAllowed(step.command);
           if (this.dryRun) {
             onToken?.(`    ${chalk.hex('#ffcf5c')('\u26A0')} [DRY RUN] Would run: ${step.command}\n`);
             commandsRun++;
@@ -106,13 +110,13 @@ export class BuildEngine {
               continue;
             }
           }
-          const parts = step.command.split(/\s+/);
           const needsShell = process.platform === 'win32' && (parts[0] === 'npm' || parts[0] === 'npx' || parts[0] === 'pnpm' || parts[0] === 'yarn' || parts[0] === 'next' || parts[0] === 'vite');
           const result = spawnSync(resolveBin(parts[0]), parts.slice(1), {
             cwd: this.projectPath,
             stdio: 'pipe',
             shell: needsShell,
             env: sanitizeEnv(),
+            timeout: BUILD_COMMAND_TIMEOUT_MS,
           });
           if (result.error) throw result.error;
           if (result.status !== 0) throw new Error(result.stderr?.toString() || `Exit code ${result.status}`);
@@ -157,7 +161,7 @@ export class BuildEngine {
 
     for (const cmd of buildCommands) {
       try {
-        const parts = cmd.split(/\s+/);
+        const parts = this.assertCommandAllowed(cmd);
         const needsShell = process.platform === 'win32' && (parts[0] === 'npm' || parts[0] === 'npx' || parts[0] === 'pnpm' || parts[0] === 'yarn' || parts[0] === 'next' || parts[0] === 'vite');
         const res = spawnSync(resolveBin(parts[0]), parts.slice(1), {
           cwd: this.projectPath,
@@ -165,6 +169,7 @@ export class BuildEngine {
           encoding: 'utf-8',
           shell: needsShell,
           env: sanitizeEnv(),
+          timeout: BUILD_COMMAND_TIMEOUT_MS,
         });
         if (res.stdout) buildOutput += res.stdout;
         if (res.stderr) buildOutput += res.stderr;
@@ -184,7 +189,12 @@ export class BuildEngine {
     const errorsToFix = this.parseBuildErrors(buildOutput);
     const originalContents = new Map<string, string>();
     for (const err of errorsToFix) {
-      const fullPath = path.resolve(this.projectPath, err.file);
+      let fullPath: string;
+      try {
+        fullPath = this.resolveProjectPath(err.file);
+      } catch {
+        continue;
+      }
       if (fs.existsSync(fullPath)) {
         originalContents.set(err.file, fs.readFileSync(fullPath, 'utf-8'));
       }
@@ -197,7 +207,7 @@ export class BuildEngine {
 
       try {
         if (action.type === 'file' && action.filePath) {
-          const fullPath = path.resolve(this.projectPath, action.filePath);
+          const fullPath = this.resolveProjectPath(action.filePath);
           const exists = fs.existsSync(fullPath);
           const current = exists ? fs.readFileSync(fullPath, 'utf-8') : '';
 
@@ -336,8 +346,32 @@ Return ONLY valid JSON. No markdown backticks.`,
     }
   }
 
+  private resolveProjectPath(relativePath: string): string {
+    const resolved = path.resolve(this.projectPath, relativePath);
+    const relative = path.relative(this.projectPath, resolved);
+    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      throw new Error(`Path "${relativePath}" escapes project root`);
+    }
+    return resolved;
+  }
+
+  private assertCommandAllowed(command: string): string[] {
+    const trimmed = command.trim();
+    if (!trimmed) throw new Error('Empty command');
+    const parts = trimmed.split(/\s+/);
+    if (!isAllowedBinary(parts[0])) {
+      throw new Error(`Command '${parts[0]}' not in allowlist`);
+    }
+    for (const pattern of BLOCKED_PATTERNS) {
+      if (pattern.test(command)) {
+        throw new Error(`Blocked pattern in command: ${command}`);
+      }
+    }
+    return parts;
+  }
+
   private async writeFile(relativePath: string, content: string): Promise<void> {
-    const fullPath = path.resolve(this.projectPath, relativePath);
+    const fullPath = this.resolveProjectPath(relativePath);
     const dir = path.dirname(fullPath);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });

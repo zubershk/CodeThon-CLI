@@ -3,8 +3,11 @@ import chalk from 'chalk';
 import type { CommandResult } from '@codethon/shared-types';
 import { TestAgent } from '../features/test-agent';
 import { logger } from '../utils';
+import { requireApproval, showDiffAndApprove } from '../utils/approval';
 
-export async function testGenCommand(...args: string[]): Promise<CommandResult> {
+interface GuardOptions { askMode?: boolean; dryRun?: boolean }
+
+async function runTestGen(args: string[], options: GuardOptions): Promise<CommandResult> {
   const testAgent = new TestAgent(process.cwd());
   let sub = args[0]?.toLowerCase();
 
@@ -49,6 +52,17 @@ export async function testGenCommand(...args: string[]): Promise<CommandResult> 
     logger.highlight(`Generating tests for ${file}...`);
     const result = await testAgent.generateTests(file);
     if (!result) { logger.error('Failed to generate tests'); return { success: false, message: 'Generation failed' }; }
+    if (options.dryRun) {
+      logger.info(`[DRY RUN] Would write tests to ${result.file}`);
+      return { success: true, message: `[DRY RUN] Would generate ${result.file}`, data: { dryRun: true, file: result.file } };
+    }
+    if (options.askMode) {
+      const approved = await showDiffAndApprove(
+        (testAgent as any).fullPath ? (testAgent as any).fullPath(result.file) : result.file,
+        result.content,
+      );
+      if (!approved) { logger.info('Test write rejected'); return { success: false, message: 'Test write rejected by user' }; }
+    }
     testAgent.writeTests([result]);
     logger.success(`Tests written to ${chalk.hex('#74d7ff')(result.file)}`);
     return { success: true, message: `Generated ${result.file}` };
@@ -59,6 +73,20 @@ export async function testGenCommand(...args: string[]): Promise<CommandResult> 
     logger.highlight(`Generating tests for all files in ${dir}...`);
     const results = await testAgent.generateAllTests(dir);
     if (results.length === 0) { logger.info('No new tests needed'); return { success: true, message: 'No tests generated' }; }
+    if (options.dryRun) {
+      logger.info(`[DRY RUN] Would write ${results.length} test file(s):`);
+      for (const r of results) logger.info(`  ${r.file}`);
+      return { success: true, message: `[DRY RUN] Would generate ${results.length} test(s)`, data: { dryRun: true, files: results.map(r => r.file) } };
+    }
+    if (options.askMode) {
+      const approved = await requireApproval({
+        type: 'write_file',
+        description: `Write ${results.length} generated test file(s)`,
+        details: results.map(r => r.file).join('\n'),
+        risk: 'medium',
+      });
+      if (!approved) { logger.info('Test write rejected'); return { success: false, message: 'Test write rejected by user' }; }
+    }
     const count = testAgent.writeTests(results);
     logger.success(`Generated ${count} test file(s)`);
     for (const r of results) logger.info(`  ${chalk.hex('#899691')(r.file)}`);
@@ -76,6 +104,14 @@ export async function testGenCommand(...args: string[]): Promise<CommandResult> 
   }
 
   if (sub === 'mutate') {
+    if (options.dryRun) {
+      logger.info('[DRY RUN] Would run mutation tests (mutates sources, then restores)');
+      return { success: true, message: '[DRY RUN] Would run mutation tests' };
+    }
+    if (options.askMode) {
+      const approved = await requireApproval({ type: 'command', description: 'Run mutation tests', details: 'Temporarily mutates source files and restores them', risk: 'medium' });
+      if (!approved) { logger.info('Mutation tests cancelled (rejected)'); return { success: false, message: 'Mutation tests cancelled by user' }; }
+    }
     logger.highlight('Running mutation tests...');
     const result = await testAgent.runMutationTests();
     if (result.total === 0) { logger.warn('Mutation testing requires vitest or jest'); return { success: false, message: 'Unsupported framework' }; }
@@ -90,4 +126,12 @@ export async function testGenCommand(...args: string[]): Promise<CommandResult> 
 
   logger.warn('Unknown subcommand. Try /test for available commands');
   return { success: false, message: 'Unknown subcommand' };
+}
+
+export async function testGenCommand(...args: string[]): Promise<CommandResult> {
+  return runTestGen(args, {});
+}
+
+export async function testGenCommandWithFlags(args: string[], options: GuardOptions): Promise<CommandResult> {
+  return runTestGen(args, options);
 }
