@@ -411,3 +411,17 @@ export const TEMPLATES: Template[] = [
   EXPRESS_API,
   FASTAPI,
 ];
+
+const TEMPLATE_GITIGNORE = `node_modules/
+dist/
+build/
+.next/
+.codethon/
+.env.local
+.env
+__pycache__/
+`;
+
+for (const template of TEMPLATES) {
+  template.files['.gitignore'] ??= TEMPLATE_GITIGNORE;
+}
