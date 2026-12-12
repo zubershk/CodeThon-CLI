@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { warnCorrupt, writeFileAtomic } from '../utils/file-utils';
 
 export interface RuntimeCheckpoint {
   runId: string;
@@ -19,14 +20,17 @@ export class CheckpointStore {
   }
 
   save(checkpoint: RuntimeCheckpoint): void {
-    const dir = path.dirname(this.latestPath);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(this.latestPath, JSON.stringify(checkpoint, null, 2), 'utf-8');
+    writeFileAtomic(this.latestPath, JSON.stringify(checkpoint, null, 2));
   }
 
   loadLatest(): RuntimeCheckpoint | null {
     if (!fs.existsSync(this.latestPath)) return null;
-    return JSON.parse(fs.readFileSync(this.latestPath, 'utf-8')) as RuntimeCheckpoint;
+    try {
+      return JSON.parse(fs.readFileSync(this.latestPath, 'utf-8')) as RuntimeCheckpoint;
+    } catch {
+      warnCorrupt(this.latestPath);
+      return null;
+    }
   }
 
   clear(): void {

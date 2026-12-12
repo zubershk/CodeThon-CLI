@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { RuntimeEvent } from '../events/types';
+import { warnCorrupt, writeFileAtomic } from '../utils/file-utils';
 
 export interface ExecutionRunMeta {
   runId: string;
@@ -45,7 +46,7 @@ export class ExecutionJournal {
       savedAt: new Date().toISOString(),
       ...data,
     };
-    fs.writeFileSync(this.paths.checkpointPath, JSON.stringify(payload, null, 2), 'utf-8');
+    writeFileAtomic(this.paths.checkpointPath, JSON.stringify(payload, null, 2));
   }
 
   complete(status: ExecutionRunMeta['status'], summary: string): void {
@@ -56,7 +57,7 @@ export class ExecutionJournal {
   }
 
   private writeMeta(meta: ExecutionRunMeta): void {
-    fs.writeFileSync(this.paths.metaPath, JSON.stringify(meta, null, 2), 'utf-8');
+    writeFileAtomic(this.paths.metaPath, JSON.stringify(meta, null, 2));
   }
 
   static runsRoot(cwd: string): string {
@@ -66,19 +67,33 @@ export class ExecutionJournal {
   static list(cwd: string): ExecutionRunMeta[] {
     const root = ExecutionJournal.runsRoot(cwd);
     if (!fs.existsSync(root)) return [];
-    return fs.readdirSync(root)
-      .map(runId => path.join(root, runId, 'meta.json'))
-      .filter(file => fs.existsSync(file))
-      .map(file => JSON.parse(fs.readFileSync(file, 'utf-8')) as ExecutionRunMeta)
-      .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+    const runs: ExecutionRunMeta[] = [];
+    for (const runId of fs.readdirSync(root)) {
+      const file = path.join(root, runId, 'meta.json');
+      if (!fs.existsSync(file)) continue;
+      try {
+        runs.push(JSON.parse(fs.readFileSync(file, 'utf-8')) as ExecutionRunMeta);
+      } catch {
+        warnCorrupt(file);
+      }
+    }
+    return runs.sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
   }
 
   static readEvents(cwd: string, runId: string): RuntimeEvent[] {
     const eventsPath = path.join(ExecutionJournal.runsRoot(cwd), runId, 'events.jsonl');
     if (!fs.existsSync(eventsPath)) return [];
-    return fs.readFileSync(eventsPath, 'utf-8')
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .map(line => JSON.parse(line) as RuntimeEvent);
+    const events: RuntimeEvent[] = [];
+    let skipped = 0;
+    for (const line of fs.readFileSync(eventsPath, 'utf-8').split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      try {
+        events.push(JSON.parse(line) as RuntimeEvent);
+      } catch {
+        skipped++;
+      }
+    }
+    if (skipped > 0) warnCorrupt(`${eventsPath} (${skipped} unreadable line${skipped === 1 ? '' : 's'} skipped)`);
+    return events;
   }
 }
