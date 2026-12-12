@@ -1,0 +1,116 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Also publish to npm (requires NPM_PUBLISH_ENABLED=true and NPM_TOKEN secret)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify, build, pack
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: apps/cli/package-lock.json
+      - name: Install (apps/cli lockfile)
+        run: npm ci --no-audit --no-fund
+      - name: Version consistency (package.json vs version.ts vs tag)
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: |
+          pkg="$(node -p "require('./apps/cli/package.json').version")"
+          srcv="$(sed -n "s/.*CODETHON_VERSION = '\([^']*\)'.*/\1/p" apps/cli/src/utils/version.ts)"
+          echo "package.json=$pkg version.ts=$srcv tag=${GITHUB_REF_NAME}"
+          [ -n "$srcv" ] && [ "$pkg" = "$srcv" ] || { echo "::error::package.json version ($pkg) != src/utils/version.ts ($srcv)"; exit 1; }
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            tag="${GITHUB_REF_NAME#v}"
+            [ "$tag" = "$pkg" ] || { echo "::error::tag v$tag does not match package version $pkg"; exit 1; }
+          fi
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Pack (tarball)
+        run: npm pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-tarball
+          path: apps/cli/*.tgz
+          if-no-files-found: error
+
+  publish-npm:
+    name: Publish to npm
+    needs: verify
+    # Opt-in only: set repository variable NPM_PUBLISH_ENABLED=true and the
+    # NPM_TOKEN secret. Tag pushes publish when enabled; manual dispatch
+    # additionally requires the publish input.
+    if: vars.NPM_PUBLISH_ENABLED == 'true' && (github.event_name == 'push' || inputs.publish == true)
+    runs-on: ubuntu-latest
+    environment:
+      name: npm-publish
+      url: https://www.npmjs.com/package/codethon-cli
+    defaults:
+      run:
+        working-directory: apps/cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          registry-url: https://registry.npmjs.org
+          cache: npm
+          cache-dependency-path: apps/cli/package-lock.json
+      - name: Install (apps/cli lockfile)
+        run: npm ci --no-audit --no-fund
+      # prepublishOnly re-runs typecheck + test + build before publishing.
+      - name: Publish
+        run: npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  github-release:
+    name: GitHub Release
+    needs: verify
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-tarball
+          path: dist-artifacts
+      - name: Create or update GitHub Release with tarball
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" dist-artifacts/*.tgz --clobber --repo "${GITHUB_REPOSITORY}"
+          else
+            gh release create "${GITHUB_REF_NAME}" dist-artifacts/*.tgz \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi

@@ -1,12 +1,14 @@
 import Conf from 'conf';
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
 import { spawnSync } from 'child_process';
 import type { ProviderType } from '../llm/providers/index';
 import { getOnboardingState } from '../features/onboarding';
+import { getCodeThonHome } from './home';
+export { getCodeThonHome } from './home';
 
-const CONFIG_PATH = path.join(os.homedir(), '.codethon');
+/** Compat snapshot evaluated at import time. Prefer getCodeThonHome()/getConfigPath() for the live value. */
+const CONFIG_PATH = getCodeThonHome();
 
 export interface LLMConfig {
   provider: ProviderType;
@@ -22,20 +24,28 @@ interface ConfigSchema {
   theme: 'dark' | 'light';
 }
 
-const store = new Conf<ConfigSchema>({
-  projectName: 'codethon-cli',
-  cwd: CONFIG_PATH,
-  defaults: {
-    llm: {
-      provider: 'nvidia' as unknown as ProviderType,
-      model: 'deepseek-ai/deepseek-v4-flash',
-      temperature: 0.3,
-      maxTokens: 4096,
-    },
-    recentRepos: [],
-    theme: 'dark',
-  },
-});
+// Lazily created so CODETHON_HOME set by a host/test before first use is honoured.
+let storeInstance: Conf<ConfigSchema> | null = null;
+
+function getStore(): Conf<ConfigSchema> {
+  if (!storeInstance) {
+    storeInstance = new Conf<ConfigSchema>({
+      projectName: 'codethon-cli',
+      cwd: getCodeThonHome(),
+      defaults: {
+        llm: {
+          provider: 'nvidia' as unknown as ProviderType,
+          model: 'deepseek-ai/deepseek-v4-flash',
+          temperature: 0.3,
+          maxTokens: 4096,
+        },
+        recentRepos: [],
+        theme: 'dark',
+      },
+    });
+  }
+  return storeInstance;
+}
 
 export const ENV_KEY_MAP: Record<string, string> = {
   openai: 'OPENAI_API_KEY',
@@ -50,7 +60,9 @@ export const ENV_KEY_MAP: Record<string, string> = {
 
 // ─── Repo-scoped session state ────────────────────────────────────
 
-const SESSION_FILE = path.join(CONFIG_PATH, 'sessions.json');
+function getSessionFile(): string {
+  return path.join(getCodeThonHome(), 'sessions.json');
+}
 
 // Fallback for non-repo environments (tests, CLI outside git)
 let _fallbackProjectId: string | null = null;
@@ -63,18 +75,20 @@ interface SessionMap {
 }
 
 function loadSessions(): SessionMap {
+  const sessionFile = getSessionFile();
   try {
-    if (fs.existsSync(SESSION_FILE)) {
-      return JSON.parse(fs.readFileSync(SESSION_FILE, 'utf-8'));
+    if (fs.existsSync(sessionFile)) {
+      return JSON.parse(fs.readFileSync(sessionFile, 'utf-8'));
     }
   } catch { /* ignore */ }
   return {};
 }
 
 function saveSessions(sessions: SessionMap): void {
-  const dir = path.dirname(SESSION_FILE);
+  const sessionFile = getSessionFile();
+  const dir = path.dirname(sessionFile);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(SESSION_FILE, JSON.stringify(sessions, null, 2), 'utf-8');
+  fs.writeFileSync(sessionFile, JSON.stringify(sessions, null, 2), 'utf-8');
 }
 
 export function getRepoRoot(startDir?: string): string | null {
@@ -148,7 +162,7 @@ export function setCurrentProjectId(projectId: string | null, repoRoot?: string)
 // ─── LLM config ────────────────────────────────────────────────────
 
 export function getLLMConfig(): LLMConfig {
-  const config = store.get('llm');
+  const config = getStore().get('llm');
   const envKey = ENV_KEY_MAP[config.provider];
   let apiKey = envKey ? process.env[envKey] || process.env[`CODETHON_${envKey}`] || '' : '';
   if (!apiKey && config.provider === 'nvidia') {
@@ -182,30 +196,30 @@ export function validateProviderConfig(): { ok: true } | { ok: false; message: s
 }
 
 export function setLLMConfig(config: Partial<LLMConfig>): void {
-  const current = store.get('llm');
+  const current = getStore().get('llm');
   const { apiKey: _, ...safeConfig } = config;
-  store.set('llm', { ...current, ...safeConfig });
+  getStore().set('llm', { ...current, ...safeConfig });
 }
 
 export function getThemeMode(): 'dark' | 'light' {
-  return store.get('theme') || 'dark';
+  return getStore().get('theme') || 'dark';
 }
 
 export function setThemeMode(mode: 'dark' | 'light'): void {
-  store.set('theme', mode);
+  getStore().set('theme', mode);
 }
 
 export function getProjectsDir(): string {
-  return path.join(CONFIG_PATH, 'projects');
+  return path.join(getCodeThonHome(), 'projects');
 }
 
 export function getConfigPath(): string {
-  return CONFIG_PATH;
+  return getCodeThonHome();
 }
 
 export function resetConfig(): void {
-  store.clear();
-  const onboardingPath = path.join(CONFIG_PATH, 'onboarding.json');
+  getStore().clear();
+  const onboardingPath = path.join(getCodeThonHome(), 'onboarding.json');
   try { if (fs.existsSync(onboardingPath)) fs.unlinkSync(onboardingPath); } catch { /* ignore */ }
   // Don't clear sessions, just the global config
 }

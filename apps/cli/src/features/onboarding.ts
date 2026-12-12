@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
+import { getCodeThonHome } from '../utils/home';
 
 export interface OnboardingState {
   completed: boolean;
@@ -10,9 +10,12 @@ export interface OnboardingState {
   setupAt: string;
 }
 
-const statePath = path.join(os.homedir(), '.codethon', 'onboarding.json');
+function getStatePath(): string {
+  return path.join(getCodeThonHome(), 'onboarding.json');
+}
 
 function load(): OnboardingState {
+  const statePath = getStatePath();
   try {
     if (fs.existsSync(statePath)) {
       return JSON.parse(fs.readFileSync(statePath, 'utf-8'));
@@ -37,6 +40,7 @@ export function isOnboardingComplete(): boolean {
 }
 
 export function saveOnboardingComplete(data: { provider: string; model: string; apiKeySet: boolean }): void {
+  const statePath = getStatePath();
   const dir = path.dirname(statePath);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   const state: OnboardingState = {
