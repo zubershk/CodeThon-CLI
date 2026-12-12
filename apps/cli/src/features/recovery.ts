@@ -69,8 +69,34 @@ export class RecoverySystem {
       .sort((a, b) => b.timestamp - a.timestamp);
   }
 
+  private resolveWithinRoot(relativePath: string): string | null {
+    const root = path.resolve(this.recoveryDir, '..', '..');
+    const resolved = path.resolve(root, relativePath);
+    const relative = path.relative(root, resolved);
+    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return null;
+    // Symlink-aware re-check against the real root (nearest existing ancestor).
+    try {
+      const realRoot = fs.realpathSync(root);
+      const suffix: string[] = [];
+      let ancestor = resolved;
+      while (!fs.existsSync(ancestor)) {
+        const parent = path.dirname(ancestor);
+        if (parent === ancestor) break;
+        suffix.unshift(path.basename(ancestor));
+        ancestor = parent;
+      }
+      const realResolved = path.join(fs.realpathSync(ancestor), ...suffix);
+      const realRelative = path.relative(realRoot, realResolved);
+      if (realRelative === '..' || realRelative.startsWith(`..${path.sep}`) || path.isAbsolute(realRelative)) return null;
+      return realResolved;
+    } catch {
+      return resolved;
+    }
+  }
+
   /** Read a recovery point without writing anything (dry-run previews). */
   peek(id: string): RecoveryPoint | null {
+    if (id !== path.basename(id)) return null;
     const filePath = path.join(this.recoveryDir, `${id}.json`);
     if (!fs.existsSync(filePath)) return null;
     try {
@@ -81,13 +107,15 @@ export class RecoverySystem {
   }
 
   restore(id: string): RecoveryPoint | null {
+    if (id !== path.basename(id)) return null;
     const filePath = path.join(this.recoveryDir, `${id}.json`);
     if (!fs.existsSync(filePath)) return null;
 
     try {
       const point = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as RecoveryPoint;
       for (const file of point.files) {
-        const fullPath = path.resolve(this.recoveryDir, '..', '..', file.path);
+        const fullPath = this.resolveWithinRoot(file.path);
+        if (!fullPath) continue;
         const dir = path.dirname(fullPath);
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(fullPath, file.content, 'utf-8');
