@@ -15,6 +15,8 @@ export interface LLMConfig {
   provider: ProviderType;
   apiKey?: string;
   model?: string;
+  /** Custom endpoint override, persisted in user config (#121). Env vars win (see PROVIDER_BASE_URL_ENV). */
+  baseURL?: string;
   temperature?: number;
   maxTokens?: number;
 }
@@ -188,6 +190,16 @@ export function setCurrentProjectId(projectId: string | null, repoRoot?: string)
 
 // ─── LLM config ────────────────────────────────────────────────────
 
+/** Per-provider base-URL env vars (#121). Precedence: this > CODETHON_BASE_URL > stored config > provider default. */
+const PROVIDER_BASE_URL_ENV: Partial<Record<ProviderType, string>> = {
+  openai: 'OPENAI_BASE_URL',
+  anthropic: 'ANTHROPIC_BASE_URL',
+  groq: 'GROQ_BASE_URL',
+  deepseek: 'DEEPSEEK_BASE_URL',
+  together: 'TOGETHER_BASE_URL',
+  nvidia: 'NVIDIA_BASE_URL',
+};
+
 export function getLLMConfig(): LLMConfig {
   const config = getStore().get('llm');
   const envKey = ENV_KEY_MAP[config.provider];
@@ -196,7 +208,11 @@ export function getLLMConfig(): LLMConfig {
     const oaiKey = process.env.OPENAI_API_KEY || '';
     if (oaiKey.startsWith('nvapi-')) apiKey = oaiKey;
   }
-  return { ...config, apiKey: apiKey || config.apiKey };
+  const baseEnvKey = PROVIDER_BASE_URL_ENV[config.provider];
+  const envBaseURL = (baseEnvKey ? process.env[baseEnvKey] : undefined)
+    || process.env.CODETHON_BASE_URL
+    || undefined;
+  return { ...config, apiKey: apiKey || config.apiKey, baseURL: envBaseURL || config.baseURL };
 }
 
 const LOCAL_PROVIDERS = new Set(['ollama', 'local-server']);

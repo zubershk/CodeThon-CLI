@@ -219,6 +219,7 @@ export async function onboardCommand(reset?: boolean): Promise<CommandResult> {
       provider: provider as any,
       modelId: model,
       apiKey: apiKey || undefined,
+      baseURL: llm.baseURL,
       temperature: 0.1,
       maxTokens: 100,
     });

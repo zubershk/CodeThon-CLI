@@ -98,7 +98,8 @@ function checkConfig(): DoctorCheck {
   try {
     const config = getLLMConfig();
     if (config.provider && config.model) {
-      return { name: 'Config valid', status: 'pass', message: `${config.provider}/${config.model}` };
+      const base = config.baseURL ? ` @ ${config.baseURL}` : '';
+      return { name: 'Config valid', status: 'pass', message: `${config.provider}/${config.model}${base}` };
     }
     return { name: 'Config valid', status: 'warn', message: 'Incomplete', fix: 'Run ct auth add' };
   } catch (e: any) {
@@ -127,7 +128,7 @@ async function checkAuth(): Promise<DoctorCheck> {
   if (!setup.envVar) {
     // Local provider
     try {
-      const url = config.provider === 'ollama' ? 'http://localhost:11434' : 'http://localhost:1234';
+      const url = config.baseURL || (config.provider === 'ollama' ? 'http://localhost:11434' : 'http://localhost:1234');
       const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
       if (res.ok) return { name: `${config.provider} running`, status: 'pass', message: 'Connected' };
       return { name: `${config.provider} running`, status: 'fail', message: 'Not responding', fix: `Start ${config.provider}` };
@@ -150,7 +151,11 @@ async function checkAuth(): Promise<DoctorCheck> {
     together: 'https://api.together.ai/v1/models',
   };
 
-  const url = urls[config.provider];
+  // Custom endpoint (#121): probe the configured baseURL, not the
+  // provider's public API. Anthropic keeps its SDK endpoint shape.
+  const url = (config.baseURL && config.provider !== 'anthropic')
+    ? `${config.baseURL.replace(/\/+$/, '')}/models`
+    : urls[config.provider];
   if (!url) return { name: `${config.provider} key valid`, status: 'warn', message: 'No test endpoint' };
 
   try {

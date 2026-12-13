@@ -80,5 +80,54 @@ export function getDefaultModelId(provider: ProviderType): string {
 }
 
 export function supportsNativeTools(provider: ProviderType, modelId: string): boolean {
-  return getModelInfo(provider, modelId)?.supportsTools ?? false;
+  return resolveModelInfo(provider, modelId).supportsTools;
+}
+
+/**
+ * Per-provider pricing used only when a model has no registry entry
+ * (custom/local models). Single source for fallback costs (#121);
+ * `ai-sdk.ts` previously carried its own divergent copy.
+ */
+export const FALLBACK_PRICING: Record<ProviderType, { input: number; output: number }> = {
+  openai: { input: 3, output: 6 },
+  anthropic: { input: 3, output: 15 },
+  groq: { input: 0, output: 0 },
+  deepseek: { input: 0.14, output: 0.28 },
+  together: { input: 0.10, output: 0.10 },
+  nvidia: { input: 3, output: 6 },
+  ollama: { input: 0, output: 0 },
+  'local-server': { input: 0, output: 0 },
+};
+
+const HOSTED_PROVIDERS = new Set<ProviderType>(['openai', 'anthropic', 'groq', 'deepseek', 'together', 'nvidia']);
+
+/**
+ * Capability resolution for any model id (#121): exact registry hit
+ * wins; unknown/custom models get a sane fallback instead of silent
+ * false/zero defaults. Overrides: `CODETHON_CONTEXT_WINDOW` (positive
+ * int) for the window, `CODETHON_MODEL_SUPPORTS_TOOLS=1|0` for tool
+ * support. Note `getModelInfo` stays exact-match — ContextManager
+ * relies on the miss to warn and apply its own window fallback.
+ */
+export function resolveModelInfo(
+  provider: ProviderType,
+  modelId: string,
+  env: Record<string, string | undefined> = process.env,
+): ModelInfo {
+  const exact = getModelInfo(provider, modelId);
+  if (exact) return exact;
+
+  const envWindow = Number.parseInt(env.CODETHON_CONTEXT_WINDOW ?? '', 10);
+  const isLocal = provider === 'ollama' || provider === 'local-server';
+  const toolsEnv = env.CODETHON_MODEL_SUPPORTS_TOOLS;
+  return {
+    provider,
+    modelId,
+    displayName: modelId,
+    contextWindow: Number.isFinite(envWindow) && envWindow > 0 ? envWindow : isLocal ? 8192 : 128000,
+    maxOutputTokens: 8192,
+    pricing: FALLBACK_PRICING[provider],
+    supportsTools: toolsEnv === '1' ? true : toolsEnv === '0' ? false : HOSTED_PROVIDERS.has(provider),
+    supportsStructuredOutputs: false,
+  };
 }

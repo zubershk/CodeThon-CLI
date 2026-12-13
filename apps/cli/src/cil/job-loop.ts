@@ -420,6 +420,7 @@ export class JobLoop {
           provider: config.provider as any,
           modelId: config.model || 'gpt-4o-mini',
           apiKey: config.apiKey,
+          baseURL: config.baseURL,
           temperature: config.temperature,
           maxTokens: config.maxTokens,
         });
@@ -478,6 +479,7 @@ export class JobLoop {
       provider: config.provider as any,
       modelId: config.model || 'gpt-4o-mini',
       apiKey: config.apiKey,
+      baseURL: config.baseURL,
       temperature: config.temperature,
       maxTokens: config.maxTokens,
     });
