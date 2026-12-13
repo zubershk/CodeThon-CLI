@@ -69,7 +69,7 @@ export class FakeTerminal {
   /** DisplayContext for the presenter bound to these fake streams. */
   displayContext(overrides: Partial<DisplayContext> = {}): DisplayContext {
     return resolveDisplayContext({
-      stdin: this.stdin as DisplayContext['stdin'],
+      stdin: this.stdin as unknown as DisplayContext['stdin'],
       stdout: this.stdout as DisplayContext['stdout'],
       columns: this.stdout.columns,
       rows: this.stdout.rows,

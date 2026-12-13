@@ -34,7 +34,7 @@ function fakePresenter(env: Record<string, string>, isTTY: boolean) {
     },
   });
   const ctx = resolveDisplayContext({
-    stdin: new PassThrough() as DisplayContext['stdin'],
+    stdin: new PassThrough() as unknown as DisplayContext['stdin'],
     stdout: stdout as DisplayContext['stdout'],
     columns: 80,
     rows: 24,

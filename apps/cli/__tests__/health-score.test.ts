@@ -34,6 +34,7 @@ describe('HealthScoreCalculator', () => {
         { title: 'M2', tasks: ['T2'], priority: 'high', status: 'pending' },
       ],
       overview: 'Test',
+      generatedAt: '2026-01-01T00:00:00.000Z',
     });
 
     const after = calculator.calculate();
