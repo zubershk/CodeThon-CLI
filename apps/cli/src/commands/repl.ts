@@ -11,6 +11,8 @@ import { buildSuggestedActions } from '../utils/experience';
 import { maybeGenerateSessionTitle } from '../sessions/auto-title';
 import { resolveUserCommandInvocation } from './markdown-commands';
 import { discoverSkills, resolveSkillInvocation } from '../skills/skills';
+import { loadLayeredConfig, outputReserveForConfig } from '../utils/layered-config';
+import { resolveModelInfo } from '../llm/model-registry';
 import { getProviderDisplayName } from '../utils/provider-catalog';
 import {
   AI_COMMAND_NAMES,
@@ -403,10 +405,14 @@ export function recordReplTurn(state: OpenReplSession, userText: string, assista
 export function compactReplHistoryIfNeeded(state: OpenReplSession): boolean {
   if (state.history.length <= 8) return false;
   const config = getLLMConfig();
+  const modelId = config.model || getDefaultModelId(config.provider);
   const manager = new ContextManager({
     provider: config.provider,
-    modelId: config.model || getDefaultModelId(config.provider),
-    outputReserveTokens: 4000,
+    modelId,
+    outputReserveTokens: outputReserveForConfig(
+      loadLayeredConfig({ cwd: process.cwd() }).config,
+      resolveModelInfo(config.provider, modelId).contextWindow,
+    ),
   });
   if (!manager.needsCompaction(state.history)) return false;
   const old = state.history.slice(0, -8);

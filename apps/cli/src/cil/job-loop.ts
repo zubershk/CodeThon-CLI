@@ -1,7 +1,7 @@
 import { createProvider, LLMRouter, CostTracker } from '../llm/index';
 import type { LLMProvider, LLMMessage, LLMUsage } from '../llm/index';
 import { getLLMConfig, validateProviderConfig } from '../utils/config';
-import { getDefaultModelId, getModelInfo } from '../llm/model-registry';
+import { getDefaultModelId, getModelInfo, resolveModelInfo } from '../llm/model-registry';
 import { estimateTokens } from '../llm/token-counter';
 import { ContextManager, estimateMessagesTokens } from '../context/context-manager';
 import type { ProviderType } from '../llm/providers/index';
@@ -10,6 +10,12 @@ import { McpToolManager } from '../mcp/mcp-manager';
 import type { McpServerConfig } from '../mcp/mcp-config';
 import { discoverAgentPresets, parseModelRef, type AgentPreset } from '../agents/agent-presets';
 import { CliApprovalPort } from '../utils/approval-port';
+import {
+  loadLayeredConfig,
+  outputReserveForConfig,
+  toolOutputMaxChars,
+  type LayeredConfig,
+} from '../utils/layered-config';
 import type { ToolCall, ToolResult } from './tools';
 import { searchWeb, crawlUrl } from '../utils/web-search';
 import { ProjectAnalyzer } from '../agents/project-analyzer';
@@ -432,6 +438,7 @@ export class JobLoop {
   private readonly modelOverride?: { provider: string; modelId: string };
   private readonly injectedAgentPresets?: Map<string, AgentPreset>;
   private discoveredPresets?: Map<string, AgentPreset>;
+  private readonly layeredConfig: LayeredConfig;
   private currentIteration = 0;
   private steeringQueue: string[] = [];
   private tokensUsed = 0;
@@ -478,10 +485,16 @@ export class JobLoop {
       costUsd: seed.costUsd ?? 0,
       estimated: seed.estimated ?? false,
     };
+    // Layered config (#152): loaded once per loop (compaction buffer +
+    // tool-output caps); malformed layers warn-and-skip inside the loader.
+    this.layeredConfig = loadLayeredConfig({ cwd: projectRoot }).config;
     // MCP (#122): manager starts connecting immediately; execute()
     // awaits readiness and always disposes (no orphan servers).
     if (options.mcpServers && options.mcpServers.length > 0) {
-      this.mcpManager = new McpToolManager(options.mcpServers, { approvalPort: options.approvalPort });
+      this.mcpManager = new McpToolManager(options.mcpServers, {
+        approvalPort: options.approvalPort,
+        clientOptions: { maxOutputChars: toolOutputMaxChars(this.layeredConfig) },
+      });
       void this.mcpManager.start();
     }
     // Subagents (#123): only top-level loops inject a runner; children
@@ -750,15 +763,18 @@ export class JobLoop {
   private ensureContextManager(): ContextManager {
     if (!this.contextManager) {
       const config = getLLMConfig();
+      const providerType = (this.modelOverride?.provider ?? config.provider) as ProviderType;
+      const modelId = this.modelOverride?.modelId || config.model || getDefaultModelId(providerType);
       this.contextManager = new ContextManager({
-        provider: (this.modelOverride?.provider ?? config.provider) as ProviderType,
-        modelId:
-          this.modelOverride?.modelId ||
-          config.model ||
-          getDefaultModelId((this.modelOverride?.provider ?? config.provider) as ProviderType),
-        // Every JobLoop generation request sends maxTokens: 4000, so that
-        // is the response size the preflight budget must reserve.
-        outputReserveTokens: 4000,
+        provider: providerType,
+        modelId,
+        // Preflight reserve: compaction.bufferPercent of the window when
+        // configured (#152), else the legacy fixed 4000 (generation sends
+        // maxTokens: 4000, so the budget must reserve at least that).
+        outputReserveTokens: outputReserveForConfig(
+          this.layeredConfig,
+          resolveModelInfo(providerType, modelId).contextWindow,
+        ),
       });
       if (this.contextManager.usingFallbackWindow) {
         console.error(
@@ -1572,7 +1588,7 @@ export class JobLoop {
             toolCalls: nativeToolCalls.map((tc) => ({ toolCallId: tc.id, toolName: tc.tool, input: tc.args })),
           });
           for (const result of results) {
-            const maxOutput = 2000;
+            const maxOutput = toolOutputMaxChars(this.layeredConfig) ?? 2000;
             const output =
               result.output.length > maxOutput
                 ? result.output.slice(0, maxOutput) + `\n... (truncated, ${result.output.length} total chars)`
@@ -1589,7 +1605,7 @@ export class JobLoop {
           this.conversation.push({ role: 'assistant', content });
           for (const result of results) {
             const tag = result.error ? 'TOOL_ERROR' : 'TOOL_RESULT';
-            const maxOutput = 2000;
+            const maxOutput = toolOutputMaxChars(this.layeredConfig) ?? 2000;
             const output =
               result.output.length > maxOutput
                 ? result.output.slice(0, maxOutput) + `\n... (truncated, ${result.output.length} total chars)`

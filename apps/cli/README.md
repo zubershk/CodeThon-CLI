@@ -195,6 +195,10 @@ cd apps/cli
 npm pack --dry-run
 ```
 
+### Layered config file (`codethon.jsonc`)
+
+Optional JSONC config layers merge far-to-near: `~/.codethon/codethon.jsonc` (global), then `.codethon/codethon.jsonc` from the filesystem root down to your current directory (nearest wins; objects deep-merge, arrays concatenate). Comments and trailing commas are allowed; string values support `{env:NAME}` and `{file:path}` substitution. Current keys: `compaction.bufferPercent` (5–50: reserve that percent of the model context window instead of the fixed 4000-token reserve) and `toolOutput.maxChars` (200–200000: cap on tool results fed back to the model, including MCP tool output). The persisted LLM/formatter config above stays authoritative for its own keys.
+
 ## Display, Output Modes, And Environment
 
 Output is scrollback-only (there is no fullscreen mode). Degradation is
