@@ -85,7 +85,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tar -tzf dist-artifacts/*.tgz | grep -q 'package/dist/index.js'
+          tar -tzf dist-artifacts/*.tgz > tarball-contents.txt
+          grep -q 'package/dist/index.js' tarball-contents.txt
           mkdir -p "$RUNNER_TEMP/install-smoke"
           cd "$RUNNER_TEMP/install-smoke"
           npm init -y >/dev/null
