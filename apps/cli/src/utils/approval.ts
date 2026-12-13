@@ -2,6 +2,7 @@ import chalk from 'chalk';
 import readline from 'readline';
 import fs from 'fs';
 import path from 'path';
+import { stripAnsi } from '../ui/terminal-text';
 
 export interface ApprovalRequest {
   type: 'command' | 'write_file' | 'modify_file';
@@ -63,14 +64,33 @@ export async function askYesNo(prompt: string): Promise<boolean> {
   });
 }
 
-export async function showDiffAndApprove(filePath: string, newContent: string): Promise<boolean> {
+export interface FileDiffApproval {
+  type: 'write_file' | 'modify_file';
+  description: string;
+  details: string;
+  risk: 'low' | 'medium' | 'high';
+  /** Plain-text (ANSI-free, capped) diff for journal/presenter rendering. */
+  diffSummary: string;
+  changedLines: number;
+}
+
+/**
+ * Build the structured diff-approval payload for a proposed file write
+ * (shared by showDiffAndApprove and the ApprovalPort path, #101). The
+ * chalked `details` preserves the legacy panel rendering exactly;
+ * `diffSummary` is the same diff without ANSI codes.
+ */
+export function buildFileDiffApproval(filePath: string, newContent: string): FileDiffApproval {
   if (!fs.existsSync(filePath)) {
-    return requireApproval({
+    const size = `~${(newContent.length / 1024).toFixed(1)}KB`;
+    return {
       type: 'write_file',
       description: `Create new file: ${path.basename(filePath)}`,
-      details: `Path: ${filePath}\nSize: ~${(newContent.length / 1024).toFixed(1)}KB`,
+      details: `Path: ${filePath}\nSize: ${size}`,
       risk: 'low',
-    });
+      diffSummary: `New file: ${path.basename(filePath)} (${size})`,
+      changedLines: newContent.split('\n').length,
+    };
   }
 
   const oldContent = fs.readFileSync(filePath, 'utf-8');
@@ -99,11 +119,25 @@ export async function showDiffAndApprove(filePath: string, newContent: string): 
   const diff = diffLines.length > 0
     ? `Changes:\n${diffLines.join('\n')}${changes > maxDiff ? `\n... and ${changes - maxDiff} more changes` : ''}`
     : 'Content changed (structure differs)';
+  const plainDiff = diffLines.map(l => stripAnsi(l)).join('\n')
+    + (changes > maxDiff && diffLines.length > 0 ? `\n... and ${changes - maxDiff} more changes` : '');
 
-  return requireApproval({
+  return {
     type: 'modify_file',
     description: `Modify: ${path.basename(filePath)}`,
     details: `${summary}\n${diff}`,
     risk: changes > 10 ? 'high' : changes > 3 ? 'medium' : 'low',
+    diffSummary: plainDiff || 'Content changed (structure differs)',
+    changedLines: changes,
+  };
+}
+
+export async function showDiffAndApprove(filePath: string, newContent: string): Promise<boolean> {
+  const built = buildFileDiffApproval(filePath, newContent);
+  return requireApproval({
+    type: built.type,
+    description: built.description,
+    details: built.details,
+    risk: built.risk,
   });
 }

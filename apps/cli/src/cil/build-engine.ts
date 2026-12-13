@@ -8,7 +8,8 @@ import { getLLMConfig } from '../utils/config';
 import { ProjectAnalyzer } from '../agents/project-analyzer';
 import type { ProjectAnalysis, ProjectAnalysisCallbacks } from '../agents/project-analyzer';
 import { sanitizeEnv, resolveBin } from '../utils/env';
-import { requireApproval, showDiffAndApprove } from '../utils/approval';
+import { buildFileDiffApproval } from '../utils/approval';
+import { CliApprovalPort, newApprovalId, type ApprovalPort } from '../utils/approval-port';
 import { isAllowedBinary, BLOCKED_PATTERNS } from '../security/policy';
 
 const BUILD_COMMAND_TIMEOUT_MS = 120_000;
@@ -87,14 +88,16 @@ export class BuildEngine {
   private projectPath: string;
   private askMode: boolean;
   private dryRun: boolean;
+  private readonly approvalPort: ApprovalPort;
 
-  constructor(projectPath: string, askMode = false, dryRun = false) {
+  constructor(projectPath: string, askMode = false, dryRun = false, approvalPort?: ApprovalPort) {
     this.analyzer = new ProjectAnalyzer();
     const config = getLLMConfig();
     this.provider = createProvider(config);
     this.projectPath = projectPath;
     this.askMode = askMode;
     this.dryRun = dryRun;
+    this.approvalPort = approvalPort ?? new CliApprovalPort();
   }
 
   async analyzeProject(callbacks?: ProjectAnalysisCallbacks): Promise<ProjectAnalysis> {
@@ -122,11 +125,14 @@ export class BuildEngine {
             continue;
           }
           if (this.askMode) {
-            const approved = await requireApproval({
-              type: step.type === 'create' ? 'write_file' : 'modify_file',
+            const approved = await this.approvalPort.request({
+              id: newApprovalId(),
+              tool: step.type === 'create' ? 'write_file' : 'edit_file',
+              permission: 'write',
+              risk: step.type === 'modify' ? 'medium' : 'low',
+              targetPath: step.file,
               description: `${step.type === 'create' ? 'Create' : 'Modify'}: ${step.file}`,
               details: step.description,
-              risk: step.type === 'modify' ? 'medium' : 'low',
             });
             if (!approved) {
               onToken?.(`    ${chalk.hex('#ffcf5c')('\u26A0')} Skipped ${step.file} (rejected)\n`);
@@ -144,11 +150,14 @@ export class BuildEngine {
             continue;
           }
           if (this.askMode) {
-            const approved = await requireApproval({
-              type: 'command',
+            const approved = await this.approvalPort.request({
+              id: newApprovalId(),
+              tool: 'run_command',
+              permission: 'execute',
+              risk: 'medium',
+              command: step.command,
               description: step.command.slice(0, 120),
               details: step.description,
-              risk: 'medium',
             });
             if (!approved) {
               onToken?.(`    ${chalk.hex('#ffcf5c')('\u26A0')} Skipped command (rejected)\n`);
@@ -189,11 +198,14 @@ export class BuildEngine {
       return { filesFixed: 0, errors: [] };
     }
     if (this.askMode) {
-      const approved = await requireApproval({
-        type: 'command',
+      const approved = await this.approvalPort.request({
+        id: newApprovalId(),
+        tool: 'run_command',
+        permission: 'execute',
+        risk: 'medium',
+        command: 'npm run build (checks)',
         description: 'Run build checks (npm run build, npx tsc --noEmit, npx next build --no-lint) to collect errors',
         details: `Directory: ${this.projectPath}`,
-        risk: 'medium',
       });
       if (!approved) {
         onToken?.(`  ${chalk.hex('#ffcf5c')('\u26A0')} Auto-fix cancelled (rejected)\n`);
@@ -271,7 +283,11 @@ export class BuildEngine {
             }
           } else {
             if (this.askMode) {
-              const approved = await showDiffAndApprove(fullPath, proposed);
+              const diff = buildFileDiffApproval(fullPath, proposed);
+              const approved = await this.approvalPort.request({
+                id: newApprovalId(), tool: 'edit_file', permission: 'write', risk: diff.risk,
+                targetPath: fullPath, description: diff.description, details: diff.details, diffSummary: diff.diffSummary,
+              });
               if (!approved) {
                 onToken?.(`    ${chalk.hex('#ffcf5c')('\u26A0')} Skipped ${action.filePath} (rejected)\n`);
                 continue;

@@ -171,3 +171,37 @@ describe('AgentRuntime usage events (#102)', () => {
     expect((withUsage!.data as any).usage).toMatchObject({ promptTokens: 13, completionTokens: 5, totalTokens: 18 });
   });
 });
+
+describe('ScrollbackPresenter approvals + steering (#101/#103)', () => {
+  it('renders an approval request with target, diff lines, and the y/N prompt', () => {
+    const { ctx, output } = fakeContext();
+    const presenter = new ScrollbackPresenter(ctx);
+    presenter.renderApprovalRequest({
+      id: 'a1',
+      tool: 'write_file',
+      permission: 'write',
+      risk: 'medium',
+      targetPath: 'src/app.ts',
+      diffSummary: '- old line\n+ new line',
+      description: 'Modify: app.ts',
+      details: 'details',
+    });
+
+    const text = output();
+    expect(text).toContain('Approval needed — write_file (medium)');
+    expect(text).toContain('src/app.ts');
+    expect(text).toContain('+ new line');
+    expect(text).toContain('[y] approve');
+  });
+
+  it('renders queued and rejected steering lines', () => {
+    const { ctx, output } = fakeContext();
+    const presenter = new ScrollbackPresenter(ctx);
+    presenter.renderSteeringQueued('focus on the tests');
+    presenter.renderSteeringRejected('spam');
+
+    const text = output();
+    expect(text).toContain('Steering queued (takes effect at next step): focus on the tests');
+    expect(text).toContain('Steering rejected (queue full or too long): spam');
+  });
+});

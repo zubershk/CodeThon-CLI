@@ -9,6 +9,8 @@ import type { ExecutionRunMeta } from '../journal/execution-journal';
 import { SessionStore } from '../sessions/session-store';
 import type { SessionMeta, SessionStatus } from '../sessions/session-store';
 import { canonicalProjectKey } from '../utils/config';
+import { CliApprovalPort, type ApprovalPort, type ApprovalPortRequest } from '../utils/approval-port';
+import type { ScrollbackPresenter } from '../tui/scrollback-presenter';
 import { SessionManager } from '../sessions/session-manager';
 import type { JobResult, JobStatus } from '../cil/job-loop';
 import type { ToolCall, ToolResult } from '../cil/tools';
@@ -20,12 +22,23 @@ export interface AgentRuntimeOptions {
   goal: string;
 }
 
+interface PendingApproval {
+  req: ApprovalPortRequest;
+  resolve: (granted: boolean) => void;
+  signal?: AbortSignal;
+  onAbort?: () => void;
+}
+
 export class AgentRuntime {
   readonly bus: RuntimeEventBus;
   readonly journal: ExecutionJournal;
   readonly sessionStore: SessionStore;
   readonly sessionMeta: SessionMeta;
   readonly meta: ExecutionRunMeta;
+  readonly approvalPort: ApprovalPort = new AgentRuntimeApprovalPort(this);
+  private presenter: ScrollbackPresenter | null = null;
+  private inputArbiterAttached = false;
+  private approvalQueue: PendingApproval[] = [];
 
   get sessionId(): string { return this.sessionMeta.sessionId; }
   private readonly state = new AgentStateMachine();
@@ -209,6 +222,107 @@ export class AgentRuntime {
     }
   }
 
+  attachPresenter(presenter: ScrollbackPresenter | null): void {
+    this.presenter = presenter;
+  }
+
+  attachInputArbiter(): void {
+    this.inputArbiterAttached = true;
+  }
+
+  detachInputArbiter(): void {
+    this.inputArbiterAttached = false;
+    while (this.approvalQueue.length > 0) {
+      this.settleApproval(this.approvalQueue[0], false);
+    }
+  }
+
+  hasInputArbiter(): boolean {
+    return this.inputArbiterAttached;
+  }
+
+  hasPendingApproval(): boolean {
+    return this.approvalQueue.length > 0;
+  }
+
+  /** Queue an approval for the input arbiter (FIFO; only the head is presented). */
+  enqueueApproval(req: ApprovalPortRequest, signal?: AbortSignal): Promise<boolean> {
+    return new Promise(resolve => {
+      if (signal?.aborted) {
+        resolve(false);
+        return;
+      }
+      const entry: PendingApproval = { req, resolve, signal };
+      if (signal) {
+        entry.onAbort = () => this.settleApproval(entry, false);
+        signal.addEventListener('abort', entry.onAbort, { once: true });
+      }
+      this.approvalQueue.push(entry);
+      if (this.approvalQueue.length === 1) this.presentApprovalHead();
+    });
+  }
+
+  /** Feed one arbiter input line to the pending approval, if any. Returns true when consumed. */
+  answerPendingApproval(line: string): boolean {
+    const head = this.approvalQueue[0];
+    if (!head) return false;
+    const answer = line.trim().toLowerCase();
+    this.settleApproval(head, answer === 'y' || answer === 'yes');
+    return true;
+  }
+
+  private settleApproval(entry: PendingApproval, granted: boolean): void {
+    const idx = this.approvalQueue.indexOf(entry);
+    if (idx < 0) return;
+    this.approvalQueue.splice(idx, 1);
+    if (entry.signal && entry.onAbort) {
+      entry.signal.removeEventListener('abort', entry.onAbort);
+    }
+    entry.resolve(granted);
+    if (this.approvalQueue.length > 0) this.presentApprovalHead();
+  }
+
+  private presentApprovalHead(): void {
+    const head = this.approvalQueue[0];
+    if (!head) return;
+    if (this.presenter) {
+      this.presenter.renderApprovalRequest(head.req);
+    } else {
+      console.log(`  ◆ Approval needed: ${head.req.description}`);
+      if (head.req.diffSummary) console.log(head.req.diffSummary);
+      console.log('  [y] approve · anything else rejects');
+    }
+  }
+
+  emitApprovalRequested(req: ApprovalPortRequest): void {
+    this.emit('APPROVAL_REQUESTED', `Approval requested: ${req.description}`, {
+      data: {
+        approvalId: req.id,
+        tool: req.tool,
+        risk: req.risk,
+        permission: req.permission,
+        targetPath: req.targetPath,
+        command: req.command,
+        diffSummary: req.diffSummary,
+      },
+    });
+  }
+
+  emitApprovalResolved(req: ApprovalPortRequest, granted: boolean, cancelled: boolean): void {
+    const outcome = granted ? 'granted' : cancelled ? 'cancelled' : 'denied';
+    this.emit(granted ? 'APPROVAL_GRANTED' : 'APPROVAL_DENIED', `${granted ? 'Approved' : 'Denied'}: ${req.description}${cancelled ? ' (cancelled)' : ''}`, {
+      data: { approvalId: req.id, tool: req.tool, outcome },
+    });
+  }
+
+  emitSteeringQueued(text: string): void {
+    this.emit('STEERING_QUEUED', `Steering queued: ${text.slice(0, 80)}`, { data: { text } });
+  }
+
+  emitSteeringInjected(text: string): void {
+    this.emit('STEERING_INJECTED', `Steering applied: ${text.slice(0, 80)}`, { data: { text } });
+  }
+
   private markSessionStatus(status: SessionStatus): void {
     try { this.sessionStore.updateMeta(this.sessionMeta.sessionId, { status }); } catch { /* best effort */ }
   }
@@ -318,5 +432,24 @@ export class AgentRuntime {
 
   journalPathForDisplay(): string {
     return path.relative(this.options.cwd, this.journal.paths.runDir) || this.journal.paths.runDir;
+  }
+}
+
+/**
+ * Live approval port (#101): emits first-class approval events, then
+ * either answers through the run input arbiter (execute modes attach
+ * one) or falls back to the fail-closed CLI port. Non-TTY always
+ * resolves through the CLI port's instant deny.
+ */
+class AgentRuntimeApprovalPort implements ApprovalPort {
+  constructor(private readonly runtime: AgentRuntime) {}
+
+  async request(req: ApprovalPortRequest, signal?: AbortSignal): Promise<boolean> {
+    this.runtime.emitApprovalRequested(req);
+    const granted = this.runtime.hasInputArbiter()
+      ? await this.runtime.enqueueApproval(req, signal)
+      : await new CliApprovalPort().request(req, signal);
+    this.runtime.emitApprovalResolved(req, granted, signal?.aborted === true);
+    return granted;
   }
 }
