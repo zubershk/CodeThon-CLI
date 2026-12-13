@@ -149,8 +149,9 @@ $size = $bundle.Length
 Write-Host "     Bundle: $size bytes"
 if ($size -gt 100kb -and $size -lt 2mb) { Ok "Build: bundle size" } else { Skip "Build: size" "${size}bytes" }
 
-$versionOut = & $NODE $CLI --version 2>&1 | Out-String
-if ($versionOut -match '1\.1\.0') { Ok "Build: version string" } else { No "Build: version" "got '$versionOut'" }
+$versionOut = (& $NODE $CLI --version 2>&1 | Out-String).Trim()
+$expectedVersion = (Get-Content "$ROOT/apps/cli/package.json" -Raw | ConvertFrom-Json).version
+if ($versionOut -eq $expectedVersion) { Ok "Build: version string" } else { No "Build: version" "got '$versionOut' expected '$expectedVersion'" }
 
 # ── Results ─────────────────────────────────────────────
 Write-Host ""
