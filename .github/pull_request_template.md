@@ -30,6 +30,7 @@ One issue per PR. Keep PRs small and single-purpose.
 
 ## Checklist
 
+- [ ] Type label applied (`enhancement` / `bug` / `security` / `documentation`) so release notes categorize correctly
 - [ ] Linked issue: Fixes #
 - [ ] Tests added/updated where behaviour changed
 - [ ] Docs updated where behaviour or workflow changed
