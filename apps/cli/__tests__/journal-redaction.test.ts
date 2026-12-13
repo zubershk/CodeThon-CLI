@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -6,9 +5,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 const mockState = vi.hoisted(() => ({
   responses: [] as string[],
-  call: 0,
-  capturedPath: null as string | null,
-  capturedContent: null as string | null,
 }));
 
 vi.mock('../src/utils/config', async importOriginal => {
@@ -29,17 +25,6 @@ vi.mock('../src/utils/config', async importOriginal => {
 vi.mock('../src/llm/index', () => ({
   createProvider: () => ({
     generate: async () => {
-      mockState.call++;
-      if (mockState.call === 2) {
-        try {
-          const dir = path.join(process.env.CODETHON_HOME || '', 'checkpoints');
-          const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.startsWith('execute-')) : [];
-          if (files[0]) {
-            mockState.capturedPath = path.join(dir, files[0]);
-            mockState.capturedContent = fs.readFileSync(mockState.capturedPath, 'utf-8');
-          }
-        } catch { /* captured below via assertions */ }
-      }
       return { content: mockState.responses.shift() || 'DONE: fallback completion' };
     },
   }),
@@ -50,7 +35,6 @@ vi.mock('../src/llm/index', () => ({
 import { AgentRuntime } from '../src/runtime/agent-runtime';
 import { ExecutionJournal } from '../src/journal/execution-journal';
 import { getCodeThonHome } from '../src/utils/home';
-import { canonicalProjectKey } from '../src/utils/config';
 import { JobLoop } from '../src/cil/job-loop';
 import { TEMPLATES } from '../src/templates/templates';
 import { redactSecrets } from '../src/security/redact';
@@ -67,9 +51,6 @@ afterAll(() => {
 
 beforeEach(() => {
   mockState.responses = [];
-  mockState.call = 0;
-  mockState.capturedPath = null;
-  mockState.capturedContent = null;
 });
 
 describe('redactSecrets', () => {
@@ -133,40 +114,46 @@ describe('journal relocation and redaction', () => {
   });
 });
 
-describe('JobLoop checkpoint relocation, redaction and pruning', () => {
-  it('stores redacted checkpoints under the config home and deletes them on success', async () => {
+describe('JobLoop checkpoint events and redaction (#78)', () => {
+  it('emits redacted checkpoint states via onCheckpoint and writes no checkpoint files', async () => {
     const testDir = path.join(tmp, 'jobloop-project');
     fs.mkdirSync(testDir, { recursive: true });
     mockState.responses = [
       'TOOL_CALL: {"id":"1","tool":"write_file","args":{"path":"secret.txt","content":"API_KEY=canary-secret-777"}}',
       'TOOL_CALL: {"id":"2","tool":"run_command","args":{"command":"npm --version"}}',
     ];
-    const loop = new JobLoop(testDir, 5);
+    const checkpoints: any[] = [];
+    const loop = new JobLoop(testDir, 5, false, false, false, {}, {
+      onCheckpoint: state => checkpoints.push(state),
+    });
     const result = await loop.execute('build the project and create secret.txt');
 
     expect(result.success).toBe(true);
-    expect(mockState.capturedContent).toBeTruthy();
-    expect(mockState.capturedContent).not.toContain('canary-secret-777');
-    expect(mockState.capturedPath).toContain(path.join('checkpoints', 'execute-'));
-    expect(fs.existsSync(mockState.capturedPath!)).toBe(false);
+    expect(checkpoints.length).toBeGreaterThan(0);
+    expect(JSON.stringify(checkpoints)).not.toContain('canary-secret-777');
+    // Convergence (#78): no legacy checkpoint files are written anywhere.
+    expect(fs.existsSync(path.join(getCodeThonHome(), 'checkpoints'))).toBe(false);
     expect(fs.existsSync(path.join(testDir, '.codethon', 'execute-checkpoint.json'))).toBe(false);
+    const last = checkpoints[checkpoints.length - 1];
+    expect(last.snapshot.artifacts.map((a: any) => a.path)).toContain('secret.txt');
   });
 
-  it('deletes the checkpoint when iterations are exhausted', async () => {
+  it('keeps emitting checkpoints when iterations are exhausted (lifecycle is status-driven)', async () => {
     const testDir = path.join(tmp, 'jobloop-project-2');
     fs.mkdirSync(testDir, { recursive: true });
     mockState.responses = [
       'TOOL_CALL: {"id":"1","tool":"read_file","args":{"path":"missing-a.txt"}}',
       'TOOL_CALL: {"id":"2","tool":"read_file","args":{"path":"missing-b.txt"}}',
     ];
-    const key = crypto.createHash('sha256').update(canonicalProjectKey(testDir)).digest('hex').slice(0, 16);
-    const checkpointPath = path.join(getCodeThonHome(), 'checkpoints', `execute-${key}.json`);
-
-    const loop = new JobLoop(testDir, 2);
+    const checkpoints: any[] = [];
+    const loop = new JobLoop(testDir, 2, false, false, false, {}, {
+      onCheckpoint: state => checkpoints.push(state),
+    });
     const result = await loop.execute('read the missing files a1.txt and b2.txt');
 
     expect(result.success).toBe(false);
-    expect(fs.existsSync(checkpointPath)).toBe(false);
+    expect(checkpoints.length).toBeGreaterThan(0);
+    expect(checkpoints[checkpoints.length - 1].iteration).toBe(2);
   });
 });
 

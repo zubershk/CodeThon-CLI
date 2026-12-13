@@ -360,23 +360,27 @@ program
 program
   .command('execute')
   .description('Autonomous execution agent — loops, plans, researches, builds, fixes until goal is met')
-  .argument('<goal...>', 'what to build or accomplish')
-  .action((goal: string[]) => runHandler(() => {
+  .argument('[goal...]', 'what to build or accomplish')
+  .option('--resume [session-id]', 'resume a resumable execution session (latest when no id given)')
+  .action((goal: string[], opts?: { resume?: string | boolean }) => runHandler(() => {
     const ask = program.getOptionValue('ask') as boolean;
     const dryRun = program.getOptionValue('dryRun') as boolean;
     const tui = program.getOptionValue('tui') !== false;
-    return executeCommand(goal.join(' '), ask, dryRun, tui);
+    const resume = opts?.resume === true ? {} : opts?.resume ? { sessionId: opts.resume } : undefined;
+    return executeCommand(goal.join(' '), ask, dryRun, tui, resume);
   }, { requiresAI: true, commandName: 'ct execute' }));
 
 program
   .command('auto', { hidden: true })
   .description('Compatibility alias for execute')
-  .argument('<goal...>', 'what to build or accomplish')
-  .action((goal: string[]) => runHandler(() => {
+  .argument('[goal...]', 'what to build or accomplish')
+  .option('--resume [session-id]', 'resume a resumable execution session (latest when no id given)')
+  .action((goal: string[], opts?: { resume?: string | boolean }) => runHandler(() => {
     const ask = program.getOptionValue('ask') as boolean;
     const dryRun = program.getOptionValue('dryRun') as boolean;
     const tui = program.getOptionValue('tui') !== false;
-    return executeCommand(goal.join(' '), ask, dryRun, tui);
+    const resume = opts?.resume === true ? {} : opts?.resume ? { sessionId: opts.resume } : undefined;
+    return executeCommand(goal.join(' '), ask, dryRun, tui, resume);
   }, { requiresAI: true, commandName: 'ct execute' }));
 
 program

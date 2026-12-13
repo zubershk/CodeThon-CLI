@@ -19,7 +19,6 @@ export interface ExecutionJournalPaths {
   runDir: string;
   eventsPath: string;
   metaPath: string;
-  checkpointPath: string;
 }
 
 export class ExecutionJournal {
@@ -35,7 +34,6 @@ export class ExecutionJournal {
       runDir,
       eventsPath: path.join(runDir, 'events.jsonl'),
       metaPath: path.join(runDir, 'meta.json'),
-      checkpointPath: path.join(runDir, 'checkpoint.json'),
     };
     fs.mkdirSync(runDir, { recursive: true });
     this.writeMeta(meta);
@@ -43,15 +41,6 @@ export class ExecutionJournal {
 
   append(event: RuntimeEvent): void {
     fs.appendFileSync(this.paths.eventsPath, `${JSON.stringify(event)}\n`, 'utf-8');
-  }
-
-  checkpoint(data: Record<string, unknown>): void {
-    const payload = {
-      runId: this.meta.runId,
-      savedAt: new Date().toISOString(),
-      ...data,
-    };
-    writeFileAtomic(this.paths.checkpointPath, JSON.stringify(payload, null, 2));
   }
 
   complete(status: ExecutionRunMeta['status'], summary: string): void {

@@ -44,8 +44,12 @@ describe('AgentRuntime startup path', () => {
       const stateChanges = events.filter(event => event.type === 'STATE_CHANGED');
       expect(stateChanges.some(event => event.state === 'FAILED')).toBe(false);
 
-      const checkpoint = JSON.parse(fs.readFileSync(path.join(ExecutionJournal.runsRoot(cwd), runs[0].runId, 'checkpoint.json'), 'utf-8'));
-      expect(checkpoint.state).toBe('ANALYZING');
+      // #78 convergence: checkpoints are session-store events, and the
+      // legacy per-run checkpoint.json is no longer written.
+      const loaded = runtime.sessionStore.loadSession(runtime.sessionId)!;
+      const checkpoint = loaded.records.find(r => r.type === 'runtime-checkpoint');
+      expect(checkpoint?.data.state).toBe('ANALYZING');
+      expect(fs.existsSync(path.join(ExecutionJournal.runsRoot(cwd), runs[0].runId, 'checkpoint.json'))).toBe(false);
     } finally {
       fs.rmSync(cwd, { recursive: true, force: true });
     }

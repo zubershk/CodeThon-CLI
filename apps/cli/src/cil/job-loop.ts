@@ -1,6 +1,6 @@
 import { createProvider, LLMRouter, CostTracker } from '../llm/index';
 import type { LLMProvider, LLMMessage, LLMUsage } from '../llm/index';
-import { canonicalProjectKey, getLLMConfig, validateProviderConfig } from '../utils/config';
+import { getLLMConfig, validateProviderConfig } from '../utils/config';
 import { getDefaultModelId, getModelInfo } from '../llm/model-registry';
 import { estimateTokens } from '../llm/token-counter';
 import { ContextManager, estimateMessagesTokens } from '../context/context-manager';
@@ -12,10 +12,9 @@ import { ProjectAnalyzer } from '../agents/project-analyzer';
 import { formatApiError } from '../utils/api-error';
 import { ExecutionLedger } from './execution-ledger';
 import type { ExecutionReceipt, ExecutionSnapshot } from './execution-ledger';
+import type { SessionStore } from '../sessions/session-store';
 import fs from 'fs';
 import path from 'path';
-import crypto from 'crypto';
-import { getCodeThonHome } from '../utils/home';
 import { redactSecrets, redactValue } from '../security/redact';
 import { buildTextToolPromptSection, parseTextToolCalls } from './text-tool-protocol';
 import { ProviderError, isAbortError } from '../llm/providers/errors';
@@ -75,11 +74,38 @@ export interface CompactionRecord {
   droppedMessages: number;
 }
 
+/** One persisted checkpoint snapshot (redacted conversation + ledger evidence). */
+export interface CheckpointState {
+  iteration: number;
+  goal: string;
+  conversation: LLMMessage[];
+  projectContext: string;
+  startTime: number;
+  timestamp: number;
+  snapshot: ExecutionSnapshot;
+}
+
+/** A checkpoint loaded back from the session store for resuming. */
+export interface StoredCheckpoint extends Omit<CheckpointState, 'timestamp' | 'snapshot'> {
+  sessionId: string;
+  snapshot?: ExecutionSnapshot;
+}
+
+/** Resume input for execute(): conversation tail + iteration + evidence + usage totals. */
+export interface ResumeFromCheckpoint {
+  conversation: LLMMessage[];
+  iteration: number;
+  snapshot?: ExecutionSnapshot;
+  usage?: TurnUsage;
+}
+
 export interface JobLoopOptions {
   /** Called once per generation turn with that turn's usage (e.g. persist to the session store). */
   onUsageRecord?: (usage: TurnUsage, iteration: number) => void;
   /** Called once per compaction pass with the structured summary (e.g. persist as a session event). */
   onCompaction?: (record: CompactionRecord) => void;
+  /** Called at every checkpoint point with a redacted resumable snapshot (persisted as a session event, #78). */
+  onCheckpoint?: (state: CheckpointState) => void;
   /** Totals carried over from a previous (persisted) segment of the same run; budgets and results accumulate on top. */
   initialUsage?: Partial<TurnUsage>;
 }
@@ -335,7 +361,6 @@ export class JobLoop {
   private startTime = 0;
   private readonly COMPACT_THRESHOLD = 20;
   private goal = '';
-  private checkpointPath = '';
   private costTracker: CostTracker | null = null;
   private useFallback: boolean;
   private providerInitError: string | null = null;
@@ -345,6 +370,7 @@ export class JobLoop {
   private readonly usageSeed: TurnUsage;
   private readonly onUsageRecord?: (usage: TurnUsage, iteration: number) => void;
   private readonly onCompaction?: (record: CompactionRecord) => void;
+  private readonly onCheckpoint?: (state: CheckpointState) => void;
   private tokensUsed = 0;
   private promptTokensUsed = 0;
   private completionTokensUsed = 0;
@@ -361,6 +387,7 @@ export class JobLoop {
     this.budgets = budgets;
     this.onUsageRecord = options.onUsageRecord;
     this.onCompaction = options.onCompaction;
+    this.onCheckpoint = options.onCheckpoint;
     const seed = options.initialUsage ?? {};
     const seedPrompt = seed.promptTokens ?? 0;
     const seedCompletion = seed.completionTokens ?? 0;
@@ -403,7 +430,7 @@ export class JobLoop {
   }
 
   private buildCancelledResult(iterations: number, errors: string[]): JobResult {
-    this.deleteCheckpoint();
+    /* checkpoint lifecycle is session-status driven (#78) */
     const summary = this.cancelReason || 'Execution interrupted by user.';
     if (!errors.includes(summary)) errors.push(summary);
     return {
@@ -637,34 +664,60 @@ export class JobLoop {
   }
 
   private saveCheckpoint(iteration: number): void {
+    if (!this.onCheckpoint) return;
     try {
-      if (!this.checkpointPath) return;
-      const dir = path.dirname(this.checkpointPath);
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
       // Persist a redacted copy only: the in-memory conversation keeps full
-      // fidelity for the live run, the on-disk checkpoint never carries secrets.
-      fs.writeFileSync(this.checkpointPath, JSON.stringify({
+      // fidelity for the live run, stored checkpoint events never carry secrets.
+      this.onCheckpoint({
         iteration,
         goal: redactSecrets(this.goal),
-        conversation: redactValue(this.conversation),
+        conversation: redactValue(this.conversation) as LLMMessage[],
         projectContext: redactSecrets(this.projectContext),
         startTime: this.startTime,
         timestamp: Date.now(),
-      }, null, 2), 'utf-8');
-    } catch { /* checkpoint save failure is non-fatal */ }
+        snapshot: this.executionLedger().snapshot(),
+      });
+    } catch (err) {
+      console.error(`[codethon] warning: checkpoint persistence failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
-  static loadCheckpoint(checkpointPath: string): { conversation: LLMMessage[]; goal: string; projectContext: string; iteration: number; startTime: number } | null {
-    try {
-      if (!fs.existsSync(checkpointPath)) return null;
-      const data = JSON.parse(fs.readFileSync(checkpointPath, 'utf-8'));
-      return data;
-    } catch { return null; }
+  /**
+   * Load the latest JobLoop checkpoint from a session-store session (#78
+   * convergence: store events are the only checkpoint write path).
+   * Completed sessions are not resumable and load as null.
+   */
+  static loadStoredCheckpoint(store: SessionStore, sessionId: string): StoredCheckpoint | null {
+    const loaded = store.loadSession(sessionId);
+    if (!loaded || loaded.meta.status === 'completed') return null;
+    for (let i = loaded.records.length - 1; i >= 0; i--) {
+      const rec = loaded.records[i];
+      if (rec.type !== 'checkpoint' || rec.data.source !== 'jobloop') continue;
+      return {
+        sessionId,
+        conversation: Array.isArray(rec.data.conversation) ? rec.data.conversation as LLMMessage[] : [],
+        iteration: typeof rec.data.iteration === 'number' ? rec.data.iteration : 0,
+        goal: typeof rec.data.goal === 'string' ? rec.data.goal : '',
+        projectContext: typeof rec.data.projectContext === 'string' ? rec.data.projectContext : '',
+        startTime: typeof rec.data.startTime === 'number' ? rec.data.startTime : 0,
+        snapshot: rec.data.snapshot as ExecutionSnapshot | undefined,
+      };
+    }
+    return null;
   }
 
-  private deleteCheckpoint(): void {
-    if (!this.checkpointPath || !fs.existsSync(this.checkpointPath)) return;
-    try { fs.unlinkSync(this.checkpointPath); } catch { /* ignore */ }
+  /** Latest resumable `run` session (not completed, with a JobLoop checkpoint), if any. */
+  static findLatestResumableRunSession(store: SessionStore): StoredCheckpoint | null {
+    const candidates = store.listSessions()
+      .filter(m => m.kind === 'run' && m.status !== 'completed')
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)
+        || b.createdAt.localeCompare(a.createdAt)
+        || b.sessionId.localeCompare(a.sessionId));
+    for (const m of candidates) {
+      const checkpoint = JobLoop.loadStoredCheckpoint(store, m.sessionId);
+      if (checkpoint) return checkpoint;
+    }
+    return null;
   }
 
   /** Verification commands the project itself defines (build/test/typecheck/lint scripts), as `npm run <name>`. */
@@ -769,7 +822,7 @@ export class JobLoop {
     goal: string,
     onStatus?: (status: JobStatus) => void,
     onToken?: (token: string) => void,
-    resumeFrom?: { conversation: LLMMessage[]; iteration: number },
+    resumeFrom?: ResumeFromCheckpoint,
   ): Promise<JobResult> {
     const errors: string[] = [];
     this.startTime = Date.now();
@@ -777,12 +830,16 @@ export class JobLoop {
     this.cancelReason = null;
     this.abortController = new AbortController();
     this.executor.abortSignal = this.abortController.signal;
-    this.promptTokensUsed = this.usageSeed.promptTokens;
-    this.completionTokensUsed = this.usageSeed.completionTokens;
-    this.tokensUsed = this.usageSeed.totalTokens;
-    this.costUsedUsd = this.usageSeed.costUsd;
-    this.usageEstimated = this.usageSeed.estimated;
+    const seedUsage = resumeFrom?.usage ?? this.usageSeed;
+    this.promptTokensUsed = seedUsage.promptTokens;
+    this.completionTokensUsed = seedUsage.completionTokens;
+    this.tokensUsed = seedUsage.totalTokens;
+    this.costUsedUsd = seedUsage.costUsd;
+    this.usageEstimated = seedUsage.estimated;
     this.ledger = new ExecutionLedger(goal, this.requiredVerificationCommands());
+    if (resumeFrom?.snapshot) {
+      this.ledger.seedFromSnapshot(resumeFrom.snapshot);
+    }
 
     // Fail early if provider can't be initialized
     try {
@@ -803,10 +860,7 @@ export class JobLoop {
       this.injectedExecutionContext,
     ].filter(Boolean).join('\n\n');
 
-    // Checkpoints live under the config home (per-project hashed filename),
-    // never inside the project tree.
-    const projectKey = crypto.createHash('sha256').update(canonicalProjectKey(this.executor.getProjectRoot())).digest('hex').slice(0, 16);
-    this.checkpointPath = path.join(getCodeThonHome(), 'checkpoints', `execute-${projectKey}.json`);
+    // Checkpoints are session-store events via onCheckpoint (#78); no files.
 
     const textToolMode = this.useFallback || !this.provider?.supportsTools;
 
@@ -814,7 +868,7 @@ export class JobLoop {
       this.conversation = resumeFrom.conversation;
       this.conversation.push({ role: 'user', content: '<USER_GOAL>\nResuming after restart. Continue where you left off. If goal is met, output DONE:.\n</USER_GOAL>' });
       this.startTime = Date.now();
-      this.saveCheckpoint(0);
+      this.saveCheckpoint(resumeFrom.iteration);
     } else {
       this.conversation = [
         { role: 'system', content: EXECUTOR_PROMPT + (textToolMode ? buildTextToolPromptSection() : '') },
@@ -839,7 +893,8 @@ export class JobLoop {
     let lastStallSignature = '';
     let stallRepeatCount = 0;
 
-    for (let iteration = 0; iteration < this.maxIterations; iteration++) {
+    const startIteration = resumeFrom?.iteration ?? 0;
+    for (let iteration = startIteration; iteration < this.maxIterations; iteration++) {
       if (this.cancelReason) {
         const summary = this.cancelReason;
         onStatus?.({
@@ -856,7 +911,7 @@ export class JobLoop {
       const budgetExceeded = this.budgetExceededMessage();
       if (budgetExceeded) {
         errors.push(budgetExceeded);
-        this.deleteCheckpoint();
+        /* checkpoint lifecycle is session-status driven (#78) */
         onStatus?.({
           iteration,
           phase: 'done',
@@ -934,7 +989,7 @@ export class JobLoop {
         const friendly = formatApiError(e);
         errors.push(friendly);
         onStatus?.({ iteration, phase: 'done', description: `LLM error: ${e.message}`, done: true, error: e.message });
-        this.deleteCheckpoint();
+        /* checkpoint lifecycle is session-status driven (#78) */
         return { success: false, iterations: iteration + 1, summary: friendly, errors, elapsed: Math.floor((Date.now() - this.startTime) / 1000), usage: this.usageSnapshot() };
       }
 
@@ -973,7 +1028,7 @@ export class JobLoop {
             elapsed: genElapsed,
             totalElapsed: elapsed,
           });
-          this.deleteCheckpoint();
+          /* checkpoint lifecycle is session-status driven (#78) */
           return { success: true, iterations: iteration + 1, summary: receipt.summary, errors, elapsed, receipt, usage: this.usageSnapshot() };
         }
         const missing = this.executionLedger().missingEvidence();
@@ -1167,7 +1222,7 @@ export class JobLoop {
             elapsed: Math.floor((Date.now() - iterStart) / 1000),
             totalElapsed: elapsed,
           });
-          this.deleteCheckpoint();
+          /* checkpoint lifecycle is session-status driven (#78) */
           return {
             success: true,
             iterations: iteration + 1,
@@ -1198,7 +1253,7 @@ export class JobLoop {
 
     const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
     const summary = `Reached maximum of ${this.maxIterations} iterations without completing the goal.`;
-    this.deleteCheckpoint();
+    /* checkpoint lifecycle is session-status driven (#78) */
     errors.push(summary);
     onStatus?.({
       iteration: this.maxIterations,
