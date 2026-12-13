@@ -6,7 +6,7 @@ import { getLLMConfig } from '../utils/config';
 import { logger } from '../utils';
 import { naturalLanguageCommand } from './nl';
 import { theme } from '../ui/theme';
-import { buildPromptLayout, padByDisplayWidth, segmentGraphemes, stringWidth, stripAnsi, truncateText } from '../ui/terminal-text';
+import { buildPromptLayout, padByDisplayWidth, stringWidth, stripAnsi, truncateText } from '../ui/terminal-text';
 import { buildSuggestedActions } from '../utils/experience';
 import { getProviderDisplayName } from '../utils/provider-catalog';
 import {
@@ -33,6 +33,11 @@ import { SessionStore, type LoadedSession } from '../sessions/session-store';
 import { ContextManager } from '../context/context-manager';
 import { getDefaultModelId } from '../llm/model-registry';
 import { buildStructuredCompactionSummary } from '../cil/job-loop';
+import {
+  PasteAccumulator, createEditorState, deleteForward, deleteWordBack, deleteWordForward, end, home,
+  insertText, killToStart, moveCursor as moveEditorCursor, replaceEditorText, resetEditor, wordLeft, wordRight, backspace,
+} from './repl-editor';
+import { createReplHistoryStore, type ReplHistoryStore } from '../utils/repl-history';
 
 type ReplTraceKind = 'system' | 'command' | 'success' | 'warning' | 'error';
 
@@ -161,11 +166,30 @@ function statusPill(label: string, kind: 'ready' | 'warn' | 'idle' | 'hot' = 'id
   return chalk.hex(color).bold(` ${label} `);
 }
 
-let inputBuffer = '';
-let cursorPos = 0;
+const editor = createEditorState();
+const pasteAccumulator = new PasteAccumulator();
+let historyStore: ReplHistoryStore = createReplHistoryStore();
 let prevCursorRow = 0;
 let history: string[] = [];
 let historyIdx = 0;
+let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Debounced resize re-render (#100): clears only the input box area and
+ * re-renders it at the new width. Never ESC c and never a banner
+ * reprint — already-printed scrollback is preserved across resizes.
+ * (Ctrl+L remains the deliberate full-clear-and-banner path.)
+ */
+export function scheduleResizeRender(): void {
+  if (commandInFlight) return;
+  if (resizeTimer) clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    resizeTimer = null;
+    clearRenderArea();
+    prevCursorRow = 0;
+    renderInput();
+  }, 100);
+}
 let askMode = false;
 let dryRunMode = false;
 let suggestions: { cmd: string; desc: string; insert?: string }[] = [];
@@ -396,7 +420,7 @@ function showCommandSuggestions(query: string, slash = true): void {
 }
 
 function computeSuggestions(): void {
-  if (inputBuffer === lastSuggestionInput && suggestions.length > 0) {
+  if (editor.text === lastSuggestionInput && suggestions.length > 0) {
     if (selectedSuggestion < scrollOffset) scrollOffset = selectedSuggestion;
     if (selectedSuggestion >= scrollOffset + MAX_VISIBLE) scrollOffset = selectedSuggestion - MAX_VISIBLE + 1;
     if (scrollOffset < 0) scrollOffset = 0;
@@ -404,10 +428,10 @@ function computeSuggestions(): void {
     return;
   }
 
-  const words = inputBuffer.split(/\s+/);
+  const words = editor.text.split(/\s+/);
   const lastWord = words[words.length - 1] || '';
 
-  if (inputBuffer.startsWith('/')) {
+  if (editor.text.startsWith('/')) {
     if (words.length === 1 && lastWord === '/') {
       const ordered = [
         ...DEFAULT_PALETTE_ORDER,
@@ -445,7 +469,7 @@ function computeSuggestions(): void {
   if (selectedSuggestion >= scrollOffset + MAX_VISIBLE) scrollOffset = selectedSuggestion - MAX_VISIBLE + 1;
   if (scrollOffset < 0) scrollOffset = 0;
   if (scrollOffset > Math.max(0, suggestions.length - MAX_VISIBLE)) scrollOffset = Math.max(0, suggestions.length - MAX_VISIBLE);
-  lastSuggestionInput = inputBuffer;
+  lastSuggestionInput = editor.text;
 }
 
 // ── Rendering ───────────────────────────────────────────────────
@@ -518,8 +542,7 @@ function applySuggestion(picked: { cmd: string; insert?: string }, runWhenComple
   const commandName = insert.replace(/^\//, '').split(/\s+/)[0];
   const entry = getCommandByName(commandName);
 
-  inputBuffer = insert;
-  cursorPos = inputBuffer.length;
+  replaceEditorText(editor, insert);
   suggestions = [];
   selectedSuggestion = -1;
   scrollOffset = 0;
@@ -530,9 +553,8 @@ function applySuggestion(picked: { cmd: string; insert?: string }, runWhenComple
     return;
   }
 
-  if (entry?.requiresArg && !inputBuffer.endsWith(' ')) {
-    inputBuffer += ' ';
-    cursorPos = inputBuffer.length;
+  if (entry?.requiresArg && !editor.text.endsWith(' ')) {
+    insertText(editor, ' ');
   }
 
   renderInput();
@@ -586,6 +608,7 @@ function clearRenderArea(): void {
 
 function detachInputHandlers(): void {
   process.stdin.removeListener('keypress', handleKeypress);
+  try { process.stdout.write('\x1b[?2004l'); } catch {}
   try { process.stdin.setRawMode(false); } catch {}
 }
 
@@ -599,13 +622,13 @@ function attachInputHandlers(): void {
   process.stdin.removeListener('keypress', handleKeypress);
   process.stdin.on('keypress', handleKeypress);
   try { process.stdin.setRawMode(true); } catch {}
+  try { process.stdout.write('\x1b[?2004h'); } catch {}
   process.stdin.resume();
 }
 
 function insertTextAtCursor(text: string): void {
   if (!text) return;
-  inputBuffer = inputBuffer.slice(0, cursorPos) + text + inputBuffer.slice(cursorPos);
-  cursorPos += text.length;
+  insertText(editor, text);
   suppressNextEmptySubmit = false;
   renderInput();
 }
@@ -617,7 +640,7 @@ function renderInput(): void {
   const terminalWidth = process.stdout.columns || 80;
   const inputBoxWidth = boxWidth(122);
   const inputInnerWidth = inputBoxWidth - 4;
-  const layout = buildPromptLayout(inputBuffer, segmentGraphemes(inputBuffer.slice(0, cursorPos)).length, inputInnerWidth, promptWidth);
+  const layout = buildPromptLayout(editor.text, editor.cursor, inputInnerWidth, promptWidth);
   const inputLines = layout.lines;
   const { boxWidth: sugBoxWidth, cmdWidth, descWidth } = getSuggestionMetrics();
   const visibleSugs = Math.min(suggestions.length, MAX_VISIBLE);
@@ -710,6 +733,10 @@ async function handleInput(input: string): Promise<void> {
   const trimmed = input.trim();
   if (!trimmed) return;
   lastDispatchSuccess = null;
+  // Persistent command history (#98): every dispatched line (both loops funnel here).
+  historyStore.append(trimmed);
+  history = [...historyStore.entries()];
+  historyIdx = 0;
 
   const cmd = trimmed.split(/\s+/)[0].toLowerCase();
   const args = trimmed.split(/\s+/).slice(1);
@@ -931,26 +958,20 @@ async function handleAuth(args: string[]): Promise<void> {
 async function submit(): Promise<void> {
   if (commandInFlight) return;
 
-  const input = inputBuffer;
+  const input = editor.text;
 
   clearRenderArea();
 
   suggestions = [];
   selectedSuggestion = -1;
   scrollOffset = 0;
-  inputBuffer = '';
-  cursorPos = 0;
+  resetEditor(editor);
   lastSuggestionInput = '';
   prevCursorRow = 0;
 
   console.log('');
 
   const trimmed = input.trim();
-  if (trimmed) {
-    history.push(trimmed);
-    if (history.length > 200) history = history.slice(-200);
-    historyIdx = 0;
-  }
 
   if (trimmed) {
     commandInFlight = true;
@@ -997,10 +1018,19 @@ async function submit(): Promise<void> {
 function handleKeypress(str: string, key: any): void {
   if (!key) key = {};
 
+  // Bracketed paste (#99): pasted text inserts without submitting, even
+  // when its newlines arrive inside the paste markers.
+  if (str) {
+    const pasteInserts = pasteAccumulator.feed(str);
+    if (pasteInserts !== null) {
+      for (const t of pasteInserts) insertTextAtCursor(t);
+      return;
+    }
+  }
+
   if (key.ctrl && key.name === 'c') {
     clearRenderArea();
-    inputBuffer = '';
-    cursorPos = 0;
+    resetEditor(editor);
     suggestions = [];
     selectedSuggestion = -1;
     scrollOffset = 0;
@@ -1011,8 +1041,7 @@ function handleKeypress(str: string, key: any): void {
   }
 
   if (key.ctrl && key.name === 'k') {
-    inputBuffer = '/';
-    cursorPos = inputBuffer.length;
+    replaceEditorText(editor, '/');
     suggestions = [];
     selectedSuggestion = -1;
     scrollOffset = 0;
@@ -1022,7 +1051,7 @@ function handleKeypress(str: string, key: any): void {
   }
 
   if (key.ctrl && key.name === 'd') {
-    if (inputBuffer.length === 0) {
+    if (editor.text.length === 0) {
       console.log('');
       logger.info('Goodbye.');
       markReplSessionCompleted();
@@ -1032,13 +1061,13 @@ function handleKeypress(str: string, key: any): void {
   }
 
   if (key.name === 'return' && !key.shift) {
-    if (suppressNextEmptySubmit && inputBuffer.trim() === '') {
+    if (suppressNextEmptySubmit && editor.text.trim() === '') {
       suppressNextEmptySubmit = false;
       return;
     }
     const picked = pickSuggestion();
-    const inputIsOnlyCommandFragment = inputBuffer.trim().startsWith('/') && !inputBuffer.trim().includes(' ');
-    if (picked && inputIsOnlyCommandFragment && inputBuffer.trim() !== (picked.insert || picked.cmd)) {
+    const inputIsOnlyCommandFragment = editor.text.trim().startsWith('/') && !editor.text.trim().includes(' ');
+    if (picked && inputIsOnlyCommandFragment && editor.text.trim() !== (picked.insert || picked.cmd)) {
       suppressNextEmptySubmit = false;
       applySuggestion(picked, true);
       return;
@@ -1049,49 +1078,63 @@ function handleKeypress(str: string, key: any): void {
   }
 
   if (key.name === 'return' && key.shift) {
-    inputBuffer = inputBuffer.slice(0, cursorPos) + '\n' + inputBuffer.slice(cursorPos);
-    cursorPos++;
+    insertText(editor, '\n');
     renderInput();
     return;
   }
 
+  // Word editing (#99) — must precede plain backspace (Alt+Backspace
+  // arrives with name 'backspace' + meta).
+  if ((key.ctrl && key.name === 'w') || (key.meta && key.name === 'backspace')) {
+    suppressNextEmptySubmit = false;
+    if (deleteWordBack(editor)) renderInput();
+    return;
+  }
+  if (key.meta && key.name === 'b') { wordLeft(editor); renderInput(); return; }
+  if (key.meta && key.name === 'f') { wordRight(editor); renderInput(); return; }
+  if (key.meta && key.name === 'd') {
+    suppressNextEmptySubmit = false;
+    if (deleteWordForward(editor)) renderInput();
+    return;
+  }
+  if (key.ctrl && key.name === 'u') {
+    suppressNextEmptySubmit = false;
+    if (killToStart(editor)) renderInput();
+    return;
+  }
+  if (key.ctrl && key.name === 'a') { home(editor); renderInput(); return; }
+  if (key.ctrl && key.name === 'e') { end(editor); renderInput(); return; }
+
   if (key.name === 'backspace') {
     suppressNextEmptySubmit = false;
-    if (cursorPos > 0) {
-      inputBuffer = inputBuffer.slice(0, cursorPos - 1) + inputBuffer.slice(cursorPos);
-      cursorPos--;
-      renderInput();
-    }
+    if (backspace(editor)) renderInput();
     return;
   }
 
   if (key.name === 'delete') {
     suppressNextEmptySubmit = false;
-    if (cursorPos < inputBuffer.length) {
-      inputBuffer = inputBuffer.slice(0, cursorPos) + inputBuffer.slice(cursorPos + 1);
-      renderInput();
-    }
+    if (deleteForward(editor)) renderInput();
     return;
   }
 
   if (key.name === 'left') {
-    if (cursorPos > 0) { cursorPos--; renderInput(); }
+    if (moveEditorCursor(editor, -1)) renderInput();
     return;
   }
 
   if (key.name === 'right') {
-    if (cursorPos < inputBuffer.length) { cursorPos++; renderInput(); }
+    if (moveEditorCursor(editor, 1)) renderInput();
     return;
   }
 
   if (key.name === 'home') {
-    cursorPos = 0;
+    home(editor);
     renderInput();
     return;
   }
 
   if (key.name === 'end') {
-    cursorPos = inputBuffer.length;
+    end(editor);
     renderInput();
     return;
   }
@@ -1099,24 +1142,22 @@ function handleKeypress(str: string, key: any): void {
   if (key.name === 'tab') {
     const picked = pickSuggestion();
     if (picked) {
-      const words = inputBuffer.split(/\s+/);
+      const words = editor.text.split(/\s+/);
       const lastWord = words[words.length - 1] || '';
-      const prefix = inputBuffer.slice(0, inputBuffer.length - lastWord.length);
-      inputBuffer = prefix + (picked.insert || picked.cmd) + ' ';
-      cursorPos = inputBuffer.length;
+      const prefix = editor.text.slice(0, editor.text.length - lastWord.length);
+      replaceEditorText(editor, prefix + (picked.insert || picked.cmd) + ' ');
       suggestions = [];
       selectedSuggestion = -1;
       scrollOffset = 0;
       suppressNextEmptySubmit = false;
       renderInput();
     } else {
-      const words = inputBuffer.split(/\s+/);
+      const words = editor.text.split(/\s+/);
       const lastWord = words[words.length - 1] || '';
       const matches = ALL_CMDS.filter(c => c.toLowerCase().startsWith(lastWord.toLowerCase()) && c.length > lastWord.length);
           if (matches.length === 1) {
-            const prefix = inputBuffer.slice(0, inputBuffer.length - lastWord.length);
-            inputBuffer = prefix + matches[0] + ' ';
-            cursorPos = inputBuffer.length;
+            const prefix = editor.text.slice(0, editor.text.length - lastWord.length);
+            replaceEditorText(editor, prefix + matches[0] + ' ');
             suppressNextEmptySubmit = false;
             renderInput();
           }
@@ -1146,8 +1187,7 @@ function handleKeypress(str: string, key: any): void {
       renderInput();
     } else if (history.length > 0 && historyIdx < history.length) {
       historyIdx++;
-      inputBuffer = history[history.length - historyIdx];
-      cursorPos = inputBuffer.length;
+      replaceEditorText(editor, history[history.length - historyIdx]);
       suppressNextEmptySubmit = false;
       renderInput();
     }
@@ -1167,8 +1207,7 @@ function handleKeypress(str: string, key: any): void {
       renderInput();
     } else if (historyIdx > 0) {
       historyIdx--;
-      inputBuffer = historyIdx === 0 ? '' : history[history.length - historyIdx];
-      cursorPos = inputBuffer.length;
+      replaceEditorText(editor, historyIdx === 0 ? '' : history[history.length - historyIdx]);
       suppressNextEmptySubmit = false;
       renderInput();
     }
@@ -1222,6 +1261,9 @@ export async function replCommand(ask = false, dryRun = false, sessionOptions: R
     logger.warn(err instanceof Error ? err.message : String(err));
     replSessionState = openReplSession();
   }
+  historyStore = createReplHistoryStore();
+  history = historyStore.load();
+  historyIdx = 0;
   if (replTrace.length === 0) {
     pushTrace('system', 'OLED workspace started. Type / for commands or ask in plain English.');
     pushTrace('system', 'Use Ctrl+K for palette, Tab to complete, ↑↓ for history and suggestions.');
@@ -1244,8 +1286,7 @@ export async function replCommand(ask = false, dryRun = false, sessionOptions: R
     console.log('');
   }
 
-  inputBuffer = '';
-  cursorPos = 0;
+  resetEditor(editor);
   prevCursorRow = 0;
   historyIdx = 0;
   suggestions = [];
@@ -1253,15 +1294,7 @@ export async function replCommand(ask = false, dryRun = false, sessionOptions: R
   scrollOffset = 0;
 
   if (!resizeHandlerBound) {
-    process.stdout.on('resize', () => {
-      if (commandInFlight) return;
-      process.stdout.write('\x1bc');
-      console.log('');
-      contextBanner();
-      console.log('');
-      prevCursorRow = 0;
-      renderInput();
-    });
+    process.stdout.on('resize', scheduleResizeRender);
     resizeHandlerBound = true;
   }
 
