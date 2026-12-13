@@ -33,24 +33,24 @@ jobs:
           cache-dependency-path: apps/cli/package-lock.json
       - name: Install (apps/cli lockfile)
         run: npm ci --no-audit --no-fund
-      - name: Version consistency (package.json vs version.ts vs tag)
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        run: |
-          pkg="$(node -p "require('./apps/cli/package.json').version")"
-          srcv="$(sed -n "s/.*CODETHON_VERSION = '\([^']*\)'.*/\1/p" apps/cli/src/utils/version.ts)"
-          echo "package.json=$pkg version.ts=$srcv tag=${GITHUB_REF_NAME}"
-          [ -n "$srcv" ] && [ "$pkg" = "$srcv" ] || { echo "::error::package.json version ($pkg) != src/utils/version.ts ($srcv)"; exit 1; }
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            tag="${GITHUB_REF_NAME#v}"
-            [ "$tag" = "$pkg" ] || { echo "::error::tag v$tag does not match package version $pkg"; exit 1; }
-          fi
       - name: Typecheck
         run: npm run typecheck
       - name: Test
         run: npm test
       - name: Build
         run: npm run build
+      - name: Version consistency (package.json vs built binary vs tag)
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: |
+          pkg="$(node -p "require('./apps/cli/package.json').version")"
+          bin="$(node apps/cli/dist/index.js --version)"
+          echo "package.json=$pkg binary=$bin tag=${GITHUB_REF_NAME}"
+          [ "$bin" = "$pkg" ] || { echo "::error::built binary version ($bin) != package.json version ($pkg)"; exit 1; }
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            tag="${GITHUB_REF_NAME#v}"
+            [ "$tag" = "$pkg" ] || { echo "::error::tag v$tag does not match package version $pkg"; exit 1; }
+          fi
       - name: Pack (tarball)
         run: npm pack
       - uses: actions/upload-artifact@v4

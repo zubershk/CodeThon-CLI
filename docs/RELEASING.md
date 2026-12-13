@@ -43,14 +43,17 @@ reviewers on the `npm-publish` GitHub Environment for a manual approval gate.
 ## Cutting a release
 
 ```bash
-# 1. Bump BOTH version sources to the same value, e.g. 1.2.0:
-#    - apps/cli/package.json ("version")
-#    - apps/cli/src/utils/version.ts (CODETHON_VERSION)
-# 2. Run the gates locally (see CONTRIBUTING.md)
-# 3. Merge via PR, then tag the merge commit on main:
-git tag v1.2.0
+# 1. Bump the single version source (apps/cli/package.json) on a release branch:
+cd apps/cli && npm version minor --no-git-tag-version   # e.g. 1.1.0 -> 1.2.0
+#    (`ct --version` derives from package.json — no second file to edit)
+# 2. Run the gates locally (see CONTRIBUTING.md), commit, open + merge the PR
+# 3. Tag the merge commit on main and push the tag:
+git tag -a v1.2.0 -m "v1.2.0"
 git push origin v1.2.0
 ```
+
+The release workflow asserts the built binary's `--version` equals
+`package.json` and (for tag pushes) the tag, before packing.
 
 Rollback: delete the GitHub Release/tag to stop distribution of that
 version from GitHub, and `npm deprecate codethon-cli@<version> "<reason>"`
