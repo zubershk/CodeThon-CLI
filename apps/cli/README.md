@@ -251,6 +251,10 @@ Configure user-level stdio MCP servers in `~/.codethon/mcp.json`:
 
 The model can delegate a bounded sub-goal with `task {prompt, title?, maxIterations?}`. The subagent runs in an isolated child session with its own iteration budget (default 12, max 20), the same approval gate, and returns structured JSON evidence (`success`, `summary`, `artifacts`, `checks`, `usage`, `sessionId`). Nesting is refused (depth 1), parent cancel propagates, and children do not inherit MCP servers.
 
+### Agent presets (markdown)
+
+Reusable subagent presets live in `.codethon/agents/*.md` (project, walking up from the cwd; nearest wins) and `~/.codethon/agents/*.md` (global). Frontmatter: `description`, `model` (`provider/model`), `permission` (`allow|ask|deny`), `maxIterations`, `hidden`; the body is the preset's system prompt. Nested paths become names (`team/reviewer.md` → `team/reviewer`). Invoke by name via the `task` tool's `agent` parameter; unknown names return a structured error listing visible presets.
+
 ### Saved approvals
 
 Answer `always` at an approval prompt to persist an allow rule (`~/.codethon/approvals.json`, project-scoped). Deny rules always win over allows, `reject-all` denies every pending prompt, and print mode ignores rules (it always denies). Manage rules with:

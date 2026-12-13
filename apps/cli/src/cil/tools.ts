@@ -199,6 +199,11 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
       prompt: { type: 'string', description: 'The sub-goal for the subagent run' },
       title: { type: 'string', description: 'Optional short title for the subagent session' },
       maxIterations: { type: 'number', description: 'Child iteration budget (default 12, max 20)' },
+      agent: {
+        type: 'string',
+        description:
+          'Optional markdown agent preset name (.codethon/agents/*.md) supplying system prompt, model, budget, and permission posture',
+      },
     },
   },
 ];
@@ -262,6 +267,8 @@ export interface TaskRequest {
   prompt: string;
   title?: string;
   maxIterations?: number;
+  /** Markdown agent preset name (#150). */
+  agent?: string;
 }
 
 /** Runs a subagent and returns structured evidence (JSON-serializable). */
@@ -785,9 +792,10 @@ export class ToolExecutor {
       };
     }
     const title = this.stringArg(call, ['title']) ?? undefined;
-    const maxIterations = this.numberArg(call, 'maxIterations', 12);
+    const agent = this.stringArg(call, ['agent']) ?? undefined;
+    const maxIterations = typeof call.args?.maxIterations === 'number' ? call.args.maxIterations : undefined;
     try {
-      const result = await this.taskRunner({ prompt, title, maxIterations });
+      const result = await this.taskRunner({ prompt, title, maxIterations, agent });
       let output = JSON.stringify(result);
       if (output.length > 20_000) output = `${output.slice(0, 20_000)}…[truncated]`;
       return { id: call.id, tool: call.tool, output };
