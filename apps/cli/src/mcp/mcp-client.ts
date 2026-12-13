@@ -41,6 +41,8 @@ export interface McpClientOptions {
   callTimeoutMs?: number;
   maxReconnectAttempts?: number;
   reconnectBaseDelayMs?: number;
+  /** Tool-result cap override from layered config (#152); default 20000. */
+  maxOutputChars?: number;
 }
 
 export class McpClient {
@@ -61,6 +63,7 @@ export class McpClient {
   private readonly callTimeoutMs: number;
   private readonly maxReconnectAttempts: number;
   private readonly reconnectBaseDelayMs: number;
+  private readonly maxOutputChars: number;
 
   constructor(config: McpServerConfig, options: McpClientOptions = {}) {
     this.config = config;
@@ -68,6 +71,7 @@ export class McpClient {
     this.callTimeoutMs = options.callTimeoutMs ?? 60_000;
     this.maxReconnectAttempts = options.maxReconnectAttempts ?? 5;
     this.reconnectBaseDelayMs = options.reconnectBaseDelayMs ?? 250;
+    this.maxOutputChars = options.maxOutputChars ?? MAX_OUTPUT_CHARS;
   }
 
   stderrDiagnostics(): string {
@@ -288,8 +292,8 @@ export class McpClient {
       parts.push(JSON.stringify(result.structuredContent));
     }
     let output = parts.join('\n');
-    if (output.length > MAX_OUTPUT_CHARS) {
-      output = `${output.slice(0, MAX_OUTPUT_CHARS)}\n…[truncated ${output.length - MAX_OUTPUT_CHARS} chars]`;
+    if (output.length > this.maxOutputChars) {
+      output = `${output.slice(0, this.maxOutputChars)}\n…[truncated ${output.length - this.maxOutputChars} chars]`;
     }
     return { output, isError: result.isError === true };
   }
