@@ -16,6 +16,7 @@ import { stripAnsi, truncateText } from '../ui/terminal-text';
 import { currentDisplayMode } from '../ui/display-mode';
 import { PrintModeApprovalPort } from '../utils/approval-port';
 import { loadMcpServers } from '../mcp/mcp-config';
+import { ApprovalRuleStore, PolicyApprovalPort } from '../utils/approval-rules';
 
 /** Real-stdout writer captured at load, before --print/--output-json redirect wrappers patch process.stdout (#106). */
 const REAL_STDOUT_WRITE = process.stdout.write.bind(process.stdout);
@@ -171,12 +172,19 @@ async function executeLineMode(
   const runtime = new AgentRuntime({ cwd: process.cwd(), command: 'execute', goal });
   // --print (#106): approvals fail closed regardless of TTY, still
   // journaled as first-class events through the runtime.
+  // Permission rules (#124): saved allow/deny rules short-circuit the
+  // prompt (deny always wins); "always" answers persist allow rules.
+  // Print mode bypasses rules entirely — its fail-closed deny is absolute.
+  const ruleStore = new ApprovalRuleStore();
+  runtime.onApprovalRemembered = req => { ruleStore.rememberApproval(req); };
   const approvalPort = printMode
     ? new PrintModeApprovalPort({
       onRequest: req => runtime.emitApprovalRequested(req),
       onResolved: (req, granted, cancelled) => runtime.emitApprovalResolved(req, granted, cancelled),
     })
-    : runtime.approvalPort;
+    : new PolicyApprovalPort(runtime.approvalPort, ruleStore, {
+      onRuleDecision: (req, decision, rule) => runtime.emitApprovalRuleResolved(req, decision === 'allow', rule.id),
+    });
   const loop = new JobLoop(
     process.cwd(), maxIterations, askMode, dryRun, false, {},
     {

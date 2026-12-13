@@ -262,13 +262,36 @@ export class AgentRuntime {
     });
   }
 
-  /** Feed one arbiter input line to the pending approval, if any. Returns true when consumed. */
+  /** Invoked when the user answers "always" (#124): granted + rule persisted by the wired callback. */
+  onApprovalRemembered: ((req: ApprovalPortRequest) => void) | null = null;
+
+  /** Feed one arbiter input line to the pending approval, if any. Returns true when consumed.
+   * Answers: `y`/`yes` approve · `always`/`a` approve + remember · `reject-all` denies every pending · anything else rejects the head. */
   answerPendingApproval(line: string): boolean {
     const head = this.approvalQueue[0];
     if (!head) return false;
     const answer = line.trim().toLowerCase();
-    this.settleApproval(head, answer === 'y' || answer === 'yes');
+    if (answer === 'reject-all') {
+      this.rejectAllPending();
+      return true;
+    }
+    const remember = answer === 'always' || answer === 'a';
+    const granted = remember || answer === 'y' || answer === 'yes';
+    if (remember && granted) {
+      try { this.onApprovalRemembered?.(head.req); } catch { /* persistence callback must not break the answer */ }
+    }
+    this.settleApproval(head, granted);
     return true;
+  }
+
+  /** Deny every pending approval (#124 reject-all). Returns how many were settled. */
+  rejectAllPending(): number {
+    let count = 0;
+    while (this.approvalQueue.length > 0) {
+      this.settleApproval(this.approvalQueue[0], false);
+      count++;
+    }
+    return count;
   }
 
   private settleApproval(entry: PendingApproval, granted: boolean): void {
@@ -305,6 +328,13 @@ export class AgentRuntime {
         command: req.command,
         diffSummary: req.diffSummary,
       },
+    });
+  }
+
+  /** Rule-based resolution (#124): journaled with the winning rule id. */
+  emitApprovalRuleResolved(req: ApprovalPortRequest, granted: boolean, ruleId: string): void {
+    this.emit(granted ? 'APPROVAL_GRANTED' : 'APPROVAL_DENIED', `${granted ? 'Approved' : 'Denied'} by rule: ${req.description}`, {
+      data: { approvalId: req.id, tool: req.tool, outcome: granted ? 'allowed-by-rule' : 'denied-by-rule', ruleId },
     });
   }
 
