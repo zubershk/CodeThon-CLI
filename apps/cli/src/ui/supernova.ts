@@ -128,7 +128,7 @@ function checkpointCount(events: RuntimeEvent[]): number {
   return events.filter(event => event.type === 'CHECKPOINT_CREATED').length;
 }
 
-function stageForEvent(event: RuntimeEvent): string {
+export function stageForEvent(event: RuntimeEvent): string {
   if (event.type === 'TASK_STARTED') return 'Analyze';
   if (event.type === 'PLAN_CREATED' || event.type === 'MODEL_CALLED') return 'Plan';
   if (event.type === 'TOOL_STARTED' || event.type === 'TOOL_COMPLETED' || event.type === 'FILE_UPDATED') return 'Execute';
