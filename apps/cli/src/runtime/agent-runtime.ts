@@ -342,6 +342,15 @@ export class AgentRuntime {
         targetPath: req.targetPath,
         command: req.command,
         diffSummary: req.diffSummary,
+        // Structured diff metadata only (#161): contents never journal.
+        ...(req.diff
+          ? {
+              diffPath: req.diff.path,
+              diffOldChars: req.diff.oldText?.length ?? null,
+              diffNewChars: req.diff.newText?.length ?? null,
+              diffTruncated: req.diff.truncated === true,
+            }
+          : {}),
       },
     });
   }

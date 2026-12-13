@@ -3,6 +3,15 @@ import readline from 'readline';
 import fs from 'fs';
 import path from 'path';
 import { stripAnsi } from '../ui/terminal-text';
+import type { StructuredDiff } from './approval-port';
+
+export const MAX_DIFF_CHARS = 8000;
+
+function capDiffText(text: string | undefined): { text?: string; truncated: boolean } {
+  if (text === undefined) return { truncated: false };
+  if (text.length <= MAX_DIFF_CHARS) return { text, truncated: false };
+  return { text: text.slice(0, MAX_DIFF_CHARS), truncated: true };
+}
 
 export interface ApprovalRequest {
   type: 'command' | 'write_file' | 'modify_file';
@@ -85,6 +94,8 @@ export interface FileDiffApproval {
   /** Plain-text (ANSI-free, capped) diff for journal/presenter rendering. */
   diffSummary: string;
   changedLines: number;
+  /** Structured diff payload (#161); old/new contents capped at MAX_DIFF_CHARS. */
+  diff: StructuredDiff;
 }
 
 /**
@@ -96,6 +107,7 @@ export interface FileDiffApproval {
 export function buildFileDiffApproval(filePath: string, newContent: string): FileDiffApproval {
   if (!fs.existsSync(filePath)) {
     const size = `~${(newContent.length / 1024).toFixed(1)}KB`;
+    const cappedNew = capDiffText(newContent);
     return {
       type: 'write_file',
       description: `Create new file: ${path.basename(filePath)}`,
@@ -103,6 +115,11 @@ export function buildFileDiffApproval(filePath: string, newContent: string): Fil
       risk: 'low',
       diffSummary: `New file: ${path.basename(filePath)} (${size})`,
       changedLines: newContent.split('\n').length,
+      diff: {
+        path: filePath,
+        ...(cappedNew.text !== undefined ? { newText: cappedNew.text } : {}),
+        ...(cappedNew.truncated ? { truncated: true } : {}),
+      },
     };
   }
 
@@ -137,6 +154,8 @@ export function buildFileDiffApproval(filePath: string, newContent: string): Fil
     diffLines.map((l) => stripAnsi(l)).join('\n') +
     (changes > maxDiff && diffLines.length > 0 ? `\n... and ${changes - maxDiff} more changes` : '');
 
+  const cappedOld = capDiffText(oldContent);
+  const cappedNew = capDiffText(newContent);
   return {
     type: 'modify_file',
     description: `Modify: ${path.basename(filePath)}`,
@@ -144,6 +163,12 @@ export function buildFileDiffApproval(filePath: string, newContent: string): Fil
     risk: changes > 10 ? 'high' : changes > 3 ? 'medium' : 'low',
     diffSummary: plainDiff || 'Content changed (structure differs)',
     changedLines: changes,
+    diff: {
+      path: filePath,
+      ...(cappedOld.text !== undefined ? { oldText: cappedOld.text } : {}),
+      ...(cappedNew.text !== undefined ? { newText: cappedNew.text } : {}),
+      ...(cappedOld.truncated || cappedNew.truncated ? { truncated: true } : {}),
+    },
   };
 }
 

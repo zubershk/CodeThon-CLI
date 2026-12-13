@@ -149,18 +149,35 @@ export class ScrollbackPresenter {
     if (clean) this.writeLine(clean);
   }
 
+  /** +/- lines derived from a structured diff payload (#161), same naive index comparison as the summary builder. */
+  private structuredDiffLines(req: ApprovalPortRequest): string[] | null {
+    if (!req.diff) return null;
+    const oldLines = (req.diff.oldText ?? '').split('\n');
+    const newLines = (req.diff.newText ?? '').split('\n');
+    const out: string[] = [];
+    let changes = 0;
+    for (let i = 0; i < Math.max(oldLines.length, newLines.length); i++) {
+      if (oldLines[i] !== newLines[i]) {
+        if (out.length < 30) {
+          if (oldLines[i] !== undefined) out.push(`- ${oldLines[i]}`);
+          if (newLines[i] !== undefined) out.push(`+ ${newLines[i]}`);
+        }
+        changes++;
+      }
+    }
+    if (changes > 15 && out.length >= 30) out.push(`... and ${changes - 15} more changes`);
+    if (req.diff.truncated) out.push('... (diff truncated)');
+    return out;
+  }
+
   /** Live approval prompt (P3-08): the answer itself is read by the run input arbiter, not the presenter. */
   renderApprovalRequest(req: ApprovalPortRequest): void {
+    const diffLines = this.structuredDiffLines(req) ?? (req.diffSummary ? req.diffSummary.split('\n') : []);
     const lines: Array<string | null> = [
       `  ◆ Approval needed — ${req.tool} (${req.risk})`,
       req.targetPath ? `  ${truncateText(req.targetPath, 100)}` : null,
       req.command ? `  $ ${truncateText(req.command, 100)}` : null,
-      ...(req.diffSummary
-        ? req.diffSummary
-            .split('\n')
-            .slice(0, 30)
-            .map((l) => (this.mode.surface === 'screen-reader' ? `  ${l}` : `  │ ${l}`))
-        : []),
+      ...diffLines.slice(0, 30).map((l) => (this.mode.surface === 'screen-reader' ? `  ${l}` : `  │ ${l}`)),
       '  [y] approve · [always] approve + remember · [reject-all] reject all · anything else rejects',
     ];
     this.writeBlock(lines.filter(Boolean).join('\n') + '\n');

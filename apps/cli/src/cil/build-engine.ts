@@ -317,6 +317,7 @@ export class BuildEngine {
                 description: diff.description,
                 details: diff.details,
                 diffSummary: diff.diffSummary,
+                diff: diff.diff,
               });
               if (!approved) {
                 onToken?.(`    ${chalk.hex('#ffcf5c')('\u26A0')} Skipped ${action.filePath} (rejected)\n`);
