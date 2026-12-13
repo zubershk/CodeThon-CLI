@@ -36,7 +36,6 @@ and CI logs.
 | `▲` | Warning or user attention needed |
 | `■` | Failed or blocked |
 | `●` | Active work |
-| `▣` | Queued, checkpoint, or captured state |
 | `▶` | Running or starting an action |
 
 ## Interactive Mode
@@ -45,7 +44,7 @@ and CI logs.
 CodeThon >
 ```
 
-Use `ct` once to open the workspace, then use slash commands inside CodeThon.
+Use `ct` once to open the REPL, then use slash commands inside CodeThon.
 Standalone commands such as `ct doctor` still work for scripts, but the primary
 builder workflow is `/init`, `/plan`, `/execute`, `/analyze`, and `/profile`.
 
@@ -67,20 +66,21 @@ builder workflow is `/init`, `/plan`, `/execute`, `/analyze`, and `/profile`.
 /doctor
 ```
 
-## Execute Workspace Controls
+## Execute Controls
 
-`/execute <goal>` opens the OLED autonomous workspace. It keeps the mission,
-live trace, context, diffs, agents, and final receipt inside one terminal screen.
+`/execute <goal>` runs in terminal scrollback (no fullscreen mode): the live
+trace, tool activity, and final completion receipt print as ordinary lines you
+can scroll back through. While a run is active:
 
-| Key | Action |
+| Input | Action |
 |---|---|
-| `Ctrl+M` | Open Mission Control |
-| `Ctrl+T` | Open the live activity trace |
-| `Ctrl+I` | Open Context Inspector |
-| `Ctrl+D` | Open Diff Inspector |
-| `Ctrl+A` | Open the agent matrix |
-| `Esc` | Close the active drawer; if no drawer is open, cancel the active run |
-| `Ctrl+C` | Gracefully cancel the active run; press again only if it is stuck |
+| `Ctrl+C` | Gracefully cancel the active run; press again if it is stuck |
+| type a line, then `Enter` | Queue steering — applied at the next agent step |
+| `y` + `Enter` | Approve a pending `--ask` prompt (anything else rejects) |
+
+In the REPL editor: `Ctrl+K` opens the command palette, `Ctrl+D` exits,
+`Shift+Enter` inserts a newline, `↑`/`↓` recall persistent command history,
+and `Ctrl+W`/`Alt+B`/`Alt+F`/`Alt+D`/`Ctrl+U` edit by word.
 
 ## Commands
 
@@ -187,6 +187,32 @@ Inspect the npm package:
 cd apps/cli
 npm pack --dry-run
 ```
+
+## Display, Output Modes, And Environment
+
+Output is scrollback-only (there is no fullscreen mode). Degradation is
+resolved once per surface, in this precedence: screen-reader mode and
+`TERM=dumb` disable color and motion outright; `FORCE_COLOR` (not `0`/`false`)
+re-enables color over `NO_COLOR` and non-TTY; otherwise color requires a TTY
+with no `NO_COLOR` present.
+
+| Flag / variable | Effect |
+|---|---|
+| `-o, --output json` | stdout carries exactly one JSON document; progress goes to stderr |
+| `-p, --print` | `execute`/`build` only: progress to stderr, final summary only to stdout; approvals deny fail-closed. Combining with `--output json` is an error |
+| `--debug` / `CODETHON_DEBUG=1` | Enables verbose debug diagnostics (stderr) |
+| `NO_COLOR` (any value, even empty) | Disables color |
+| `FORCE_COLOR` | Forces color (see precedence above) |
+| `TERM=dumb`, non-TTY, `CI=true` | Plain output; animation off under CI/dumb |
+| `CODETHON_REDUCED_MOTION=1` | Disables spinner animation and the completion bell |
+| `CODETHON_SCREEN_READER=1` | Plain type-named event lines, no box drawing, milestone-only updates, no bell/spinner |
+| `CODETHON_NOTIFY=0` | Disables the completion bell |
+| `CODETHON_PROMPT_CACHE=0` | Disables Anthropic prompt-cache breakpoints |
+| `--tui` / `--no-tui` | Accepted for script compatibility; both are no-ops (output is always scrollback) |
+
+Legacy variables `CODETHON_FULLSCREEN`, `CODETHON_TUI`, `CODETHON_THEME`, and
+`CODETHON_COMMAND_WORKSPACE` have no effect (the fullscreen/workspace surfaces
+they gated were removed); setting them is harmless but ignored.
 
 ## License
 

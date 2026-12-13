@@ -151,7 +151,9 @@ export function resultBox(content: string): void {
 }
 
 export const logger = {
-  debug: (msg: string) => log('debug', msg),
+  // Debug level is opt-in via --debug / CODETHON_DEBUG=1 (#109);
+  // previously --debug advertised verbosity but nothing consumed it.
+  debug: (msg: string) => { if (process.env.CODETHON_DEBUG === '1') log('debug', msg); },
   info: (msg: string) => log('info', msg),
   success: (msg: string) => log('success', msg),
   warn: (msg: string) => log('warn', msg),

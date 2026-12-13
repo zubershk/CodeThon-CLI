@@ -15,7 +15,7 @@ export function showCategorizedHelp(): void {
     { command: 'auth add', description: 'Connect a hosted provider or local model first.' },
     { command: 'init', description: 'Describe the project you want to build.' },
     { command: 'plan', description: 'Generate a roadmap and architecture before coding.' },
-    { command: 'execute "<goal>"', description: 'Run the autonomous execution workspace.' },
+    { command: 'execute "<goal>"', description: 'Run the autonomous agent loop on a goal (scrollback output).' },
   ]);
   console.log('');
 
@@ -37,9 +37,10 @@ export function showCategorizedHelp(): void {
   console.log(`    ${chalk.hex('#ffcf5c')('-o, --output')}  ${chalk.hex('#899691')('output format (text | json)')}`);
   console.log(`    ${chalk.hex('#ffcf5c')('-a, --ask')}     ${chalk.hex('#899691')('require approval for destructive operations')}`);
   console.log(`    ${chalk.hex('#ffcf5c')('-n, --dry-run')} ${chalk.hex('#899691')('show what would be done without making changes')}`);
-  console.log(`    ${chalk.hex('#ffcf5c')('--tui')}         ${chalk.hex('#899691')('use the terminal workspace when supported')}`);
-  console.log(`    ${chalk.hex('#ffcf5c')('--no-tui')}      ${chalk.hex('#899691')('force scrollback-safe line output')}`);
-  console.log(`    ${chalk.hex('#ffcf5c')('--debug')}       ${chalk.hex('#899691')('enable verbose debug output')}`);
+  console.log(`    ${chalk.hex('#ffcf5c')('-p, --print')}   ${chalk.hex('#899691')('execute/build: progress to stderr, final summary only to stdout')}`);
+  console.log(`    ${chalk.hex('#ffcf5c')('--tui')}         ${chalk.hex('#899691')('accepted for compatibility (no-op: output is always scrollback)')}`);
+  console.log(`    ${chalk.hex('#ffcf5c')('--no-tui')}      ${chalk.hex('#899691')('scrollback-safe line output (the default)')}`);
+  console.log(`    ${chalk.hex('#ffcf5c')('--debug')}       ${chalk.hex('#899691')('enable verbose debug diagnostics (stderr)')}`);
   console.log('');
   console.log(`  ${chalk.hex('#899691')('Version:')} ${CODETHON_VERSION}`);
   console.log('');

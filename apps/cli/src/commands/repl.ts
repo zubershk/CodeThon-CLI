@@ -1265,7 +1265,7 @@ export async function replCommand(ask = false, dryRun = false, sessionOptions: R
   history = historyStore.load();
   historyIdx = 0;
   if (replTrace.length === 0) {
-    pushTrace('system', 'OLED workspace started. Type / for commands or ask in plain English.');
+    pushTrace('system', 'REPL ready. Type / for commands or ask in plain English.');
     pushTrace('system', 'Use Ctrl+K for palette, Tab to complete, ↑↓ for history and suggestions.');
   }
 
