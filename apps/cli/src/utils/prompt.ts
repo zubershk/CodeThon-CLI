@@ -1,6 +1,7 @@
 import readline from 'readline';
 import inquirer from 'inquirer';
 import chalk from 'chalk';
+import { sliceByDisplayWidth, stringWidth } from '../ui/terminal-text';
 
 export class PromptCancelledError extends Error {
   constructor(message = 'Prompt cancelled') {
@@ -158,15 +159,14 @@ function compactText(value: string): string {
 }
 
 function visibleLength(value: string): number {
-  return Array.from(stripAnsi(value)).length;
+  return stringWidth(value);
 }
 
 function truncateVisible(value: string, width: number): string {
   const text = compactText(value);
-  const chars = Array.from(text);
-  if (chars.length <= width) return text;
-  if (width <= 1) return chars.slice(0, width).join('');
-  return `${chars.slice(0, Math.max(0, width - 1)).join('')}…`;
+  if (stringWidth(text) <= width) return text;
+  if (width <= 1) return sliceByDisplayWidth(text, width);
+  return `${sliceByDisplayWidth(text, width - 1)}…`;
 }
 
 function padVisible(value: string, width: number): string {

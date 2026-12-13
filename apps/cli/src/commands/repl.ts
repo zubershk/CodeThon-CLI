@@ -7,7 +7,7 @@ import { logger } from '../utils';
 import { naturalLanguageCommand } from './nl';
 import { theme } from '../ui/theme';
 import { KeyBindingManager } from '../ui/keybindings';
-import { buildPromptLayout, stripAnsi, truncateText } from '../ui/terminal-text';
+import { buildPromptLayout, padByDisplayWidth, segmentGraphemes, stringWidth, stripAnsi, truncateText } from '../ui/terminal-text';
 import { buildSuggestedActions } from '../utils/experience';
 import { getProviderDisplayName } from '../utils/provider-catalog';
 import {
@@ -124,11 +124,11 @@ const PALETTE_DESCRIPTIONS: Record<string, string> = {
 };
 
 function visibleLen(value: string): number {
-  return stripAnsi(value).length;
+  return stringWidth(value);
 }
 
 function padStyled(value: string, width: number): string {
-  return value + ' '.repeat(Math.max(0, width - visibleLen(value)));
+  return padByDisplayWidth(value, width);
 }
 
 function boxWidth(max = 118): number {
@@ -619,7 +619,7 @@ function renderInput(): void {
   const terminalWidth = process.stdout.columns || 80;
   const inputBoxWidth = boxWidth(122);
   const inputInnerWidth = inputBoxWidth - 4;
-  const layout = buildPromptLayout(inputBuffer, cursorPos, inputInnerWidth, promptWidth);
+  const layout = buildPromptLayout(inputBuffer, segmentGraphemes(inputBuffer.slice(0, cursorPos)).length, inputInnerWidth, promptWidth);
   const inputLines = layout.lines;
   const { boxWidth: sugBoxWidth, cmdWidth, descWidth } = getSuggestionMetrics();
   const visibleSugs = Math.min(suggestions.length, MAX_VISIBLE);
