@@ -1,0 +1,351 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { canonicalProjectKey } from '../utils/config';
+import { warnCorrupt, writeFileAtomic } from '../utils/file-utils';
+import { getCodeThonHome } from '../utils/home';
+import { redactValue } from '../security/redact';
+
+/**
+ * Versioned append-only session store (P2 core, issue #71).
+ *
+ * Layout under CODETHON_HOME (see utils/home.ts):
+ *   sessions/<projectHash>/<sessionId>.meta.json      {schema:1, ...}
+ *   sessions/<projectHash>/<sessionId>.events.jsonl   one JSON record/line
+ *   sessions/<projectHash>/<sessionId>.lock           transient lockfile
+ *
+ * <projectHash> is a sha256 prefix of the canonical project key
+ * (utils/config.ts), so every spelling of the same repo lands in one dir.
+ *
+ * Records are stamped schema:1 with a per-session monotonic seq assigned
+ * under lock. Appends fsync; a torn tail (crash mid-write) is terminated
+ * with a newline on the next append so the fragment quarantines as its
+ * own unreadable line instead of merging with the next record. Loading
+ * skips and counts corrupt lines (existing warnCorrupt pattern) and
+ * never throws on bad records. Payloads are deep-redacted before write.
+ *
+ * This module is the storage core only: no REPL/execute wiring yet
+ * (migration #72, usage #73, REPL resume #77, execute resume #78).
+ */
+
+export const SESSION_SCHEMA_VERSION = 1;
+
+export type SessionStatus = 'open' | 'completed' | 'failed' | 'cancelled';
+
+export interface SessionMeta {
+  schema: typeof SESSION_SCHEMA_VERSION;
+  sessionId: string;
+  projectKey: string;
+  kind: string;
+  title: string | null;
+  status: SessionStatus;
+  createdAt: string;
+  updatedAt: string;
+  lastSeq: number;
+}
+
+export interface SessionRecord {
+  schema: typeof SESSION_SCHEMA_VERSION;
+  seq: number;
+  ts: string;
+  type: string;
+  data: Record<string, unknown>;
+}
+
+export interface LoadedSession {
+  meta: SessionMeta;
+  records: SessionRecord[];
+  /** Lines skipped as unreadable/invalid (torn fragments, wrong schema). */
+  corruptLines: number;
+  /** True when the events file does not end with a newline (torn write). */
+  tornTail: boolean;
+}
+
+export interface CreateSessionOptions {
+  kind?: string;
+  title?: string;
+  status?: SessionStatus;
+}
+
+export interface SessionStoreOptions {
+  /** Lock files untouched longer than this are presumed abandoned. */
+  staleLockMs?: number;
+  /** Max wait for a contended lock before throwing. */
+  lockTimeoutMs?: number;
+}
+
+export class SessionStore {
+  readonly projectKey: string;
+  readonly projectDir: string;
+  private readonly staleLockMs: number;
+  private readonly lockTimeoutMs: number;
+
+  constructor(projectKey: string = canonicalProjectKey(), options: SessionStoreOptions = {}) {
+    this.projectKey = projectKey;
+    const hash = crypto.createHash('sha256').update(projectKey).digest('hex').slice(0, 32);
+    this.projectDir = path.join(getCodeThonHome(), 'sessions', hash);
+    this.staleLockMs = options.staleLockMs ?? 30_000;
+    this.lockTimeoutMs = options.lockTimeoutMs ?? 5_000;
+  }
+
+  createSession(options: CreateSessionOptions = {}): SessionMeta {
+    fs.mkdirSync(this.projectDir, { recursive: true });
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const sessionId = `${stamp}-${crypto.randomBytes(4).toString('hex')}`;
+      try {
+        // Exclusive-create the events file first: on collision (or a
+        // leftover from a crashed create) retry with a fresh id. A
+        // crash between this and the meta write leaves an orphan events
+        // file, which listing ignores because it keys off meta files.
+        fs.writeFileSync(this.eventsPath(sessionId), '', { encoding: 'utf-8', flag: 'wx' });
+      } catch {
+        continue;
+      }
+      const now = new Date().toISOString();
+      const meta: SessionMeta = {
+        schema: SESSION_SCHEMA_VERSION,
+        sessionId,
+        projectKey: this.projectKey,
+        kind: options.kind ?? 'session',
+        title: options.title ?? null,
+        status: options.status ?? 'open',
+        createdAt: now,
+        updatedAt: now,
+        lastSeq: 0,
+      };
+      this.writeMeta(meta);
+      return meta;
+    }
+    throw new Error('failed to allocate a unique session id');
+  }
+
+  appendRecord(sessionId: string, type: string, data: Record<string, unknown> = {}): SessionRecord {
+    return this.withLock(sessionId, () => {
+      const meta = this.readMeta(sessionId);
+      if (!meta) throw new Error(`session not found: ${sessionId}`);
+      // JSON round-trip first: validates serializability (circular data
+      // throws here, under lock, and the lock is released by withLock)
+      // and normalizes the payload before redaction.
+      const safeData = redactValue(JSON.parse(JSON.stringify(data ?? {}))) as Record<string, unknown>;
+      const eventsPath = this.eventsPath(sessionId);
+      const seq = Math.max(meta.lastSeq, this.tailSeq(eventsPath)) + 1;
+      const record: SessionRecord = {
+        schema: SESSION_SCHEMA_VERSION,
+        seq,
+        ts: new Date().toISOString(),
+        type,
+        data: safeData,
+      };
+      this.appendLine(eventsPath, JSON.stringify(record));
+      meta.lastSeq = seq;
+      meta.updatedAt = new Date().toISOString();
+      this.writeMeta(meta);
+      return record;
+    });
+  }
+
+  loadSession(sessionId: string): LoadedSession | null {
+    const meta = this.readMeta(sessionId);
+    if (!meta) return null;
+    const eventsPath = this.eventsPath(sessionId);
+    let content = '';
+    try {
+      content = fs.readFileSync(eventsPath, 'utf-8');
+    } catch {
+      content = '';
+    }
+    const tornTail = content.length > 0 && !content.endsWith('\n');
+    const records: SessionRecord[] = [];
+    let corruptLines = 0;
+    for (const line of content.split('\n')) {
+      if (!line.trim()) continue;
+      let rec: SessionRecord;
+      try {
+        rec = JSON.parse(line) as SessionRecord;
+      } catch {
+        corruptLines++;
+        continue;
+      }
+      if (!rec || rec.schema !== SESSION_SCHEMA_VERSION || typeof rec.seq !== 'number' || typeof rec.type !== 'string') {
+        corruptLines++;
+        continue;
+      }
+      records.push(rec);
+    }
+    if (corruptLines > 0) {
+      warnCorrupt(`${eventsPath} (${corruptLines} unreadable line${corruptLines === 1 ? '' : 's'} skipped)`);
+    }
+    return { meta, records, corruptLines, tornTail };
+  }
+
+  listSessions(): SessionMeta[] {
+    if (!fs.existsSync(this.projectDir)) return [];
+    const metas: SessionMeta[] = [];
+    for (const name of fs.readdirSync(this.projectDir)) {
+      if (!name.endsWith('.meta.json')) continue;
+      const sessionId = name.slice(0, -'.meta.json'.length);
+      const meta = this.readMeta(sessionId);
+      if (meta) metas.push(meta);
+    }
+    metas.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.sessionId.localeCompare(a.sessionId));
+    return metas;
+  }
+
+  /** Updates mutable meta fields only; identity/schema/seq are not patchable. */
+  updateMeta(sessionId: string, patch: Partial<Pick<SessionMeta, 'kind' | 'title' | 'status'>>): SessionMeta {
+    return this.withLock(sessionId, () => {
+      const meta = this.readMeta(sessionId);
+      if (!meta) throw new Error(`session not found: ${sessionId}`);
+      if (patch.kind !== undefined) meta.kind = patch.kind;
+      if (patch.title !== undefined) meta.title = patch.title;
+      if (patch.status !== undefined) meta.status = patch.status;
+      meta.updatedAt = new Date().toISOString();
+      this.writeMeta(meta);
+      return meta;
+    });
+  }
+
+  private metaPath(sessionId: string): string {
+    return path.join(this.projectDir, `${sessionId}.meta.json`);
+  }
+
+  private eventsPath(sessionId: string): string {
+    return path.join(this.projectDir, `${sessionId}.events.jsonl`);
+  }
+
+  private lockPath(sessionId: string): string {
+    return path.join(this.projectDir, `${sessionId}.lock`);
+  }
+
+  private readMeta(sessionId: string): SessionMeta | null {
+    const p = this.metaPath(sessionId);
+    if (!fs.existsSync(p)) return null;
+    try {
+      const meta = JSON.parse(fs.readFileSync(p, 'utf-8')) as SessionMeta;
+      if (!meta || meta.schema !== SESSION_SCHEMA_VERSION || typeof meta.sessionId !== 'string') {
+        warnCorrupt(p);
+        return null;
+      }
+      return meta;
+    } catch {
+      warnCorrupt(p);
+      return null;
+    }
+  }
+
+  private writeMeta(meta: SessionMeta): void {
+    writeFileAtomic(this.metaPath(meta.sessionId), JSON.stringify(meta, null, 2));
+  }
+
+  /** Highest seq among recent complete lines; reconciles meta after a crash between line append and meta update. */
+  private tailSeq(eventsPath: string): number {
+    let size = 0;
+    try {
+      size = fs.statSync(eventsPath).size;
+    } catch {
+      return 0;
+    }
+    if (size === 0) return 0;
+    const TAIL_BYTES = 65536;
+    const start = Math.max(0, size - TAIL_BYTES);
+    const fd = fs.openSync(eventsPath, 'r');
+    try {
+      const buf = Buffer.alloc(size - start);
+      fs.readSync(fd, buf, 0, buf.length, start);
+      const lines = buf.toString('utf-8').split('\n');
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        try {
+          const rec = JSON.parse(line) as { seq?: unknown };
+          if (typeof rec?.seq === 'number') return rec.seq;
+        } catch {
+          // Torn/fragment line: keep scanning backwards for a valid record.
+        }
+      }
+      return 0;
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  private appendLine(eventsPath: string, line: string): void {
+    // 'a+': writes still append atomically at EOF, but the fd stays
+    // readable for the torn-tail check (plain 'a' cannot be read).
+    const fd = fs.openSync(eventsPath, 'a+');
+    try {
+      const stat = fs.fstatSync(fd);
+      if (stat.size > 0) {
+        const last = Buffer.alloc(1);
+        fs.readSync(fd, last, 0, 1, stat.size - 1);
+        // Terminate a torn fragment so it quarantines as its own line
+        // instead of merging with the record being appended.
+        if (last[0] !== 0x0a) fs.writeSync(fd, '\n');
+      }
+      fs.writeSync(fd, `${line}\n`, undefined, 'utf-8');
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  private acquireLock(sessionId: string): string {
+    fs.mkdirSync(this.projectDir, { recursive: true });
+    const lockPath = this.lockPath(sessionId);
+    const token = `${process.pid}-${crypto.randomBytes(8).toString('hex')}`;
+    const deadline = Date.now() + this.lockTimeoutMs;
+    for (;;) {
+      try {
+        const fd = fs.openSync(lockPath, 'wx');
+        try {
+          fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, token, acquiredAt: new Date().toISOString() }), 'utf-8');
+        } finally {
+          fs.closeSync(fd);
+        }
+        return token;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      }
+      // Best-effort stale recovery: a lock untouched for staleLockMs is
+      // presumed abandoned by a dead holder. Re-stat right before unlink
+      // narrows the race with a waiter that just recreated it.
+      try {
+        const before = fs.statSync(lockPath);
+        if (Date.now() - before.mtimeMs > this.staleLockMs) {
+          const after = fs.statSync(lockPath);
+          if (after.mtimeMs === before.mtimeMs && after.ino === before.ino) {
+            try { fs.unlinkSync(lockPath); } catch { /* another waiter won */ }
+          }
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(`timed out waiting for session lock (${sessionId})`);
+      }
+      // Synchronous backoff: lock holds are a single append + meta write.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+  }
+
+  private releaseLock(sessionId: string, token: string): void {
+    const lockPath = this.lockPath(sessionId);
+    try {
+      const raw = JSON.parse(fs.readFileSync(lockPath, 'utf-8')) as { token?: unknown };
+      if (raw && raw.token === token) fs.unlinkSync(lockPath);
+    } catch {
+      // Lock already gone or replaced; never delete another holder's lock.
+    }
+  }
+
+  private withLock<T>(sessionId: string, fn: () => T): T {
+    const token = this.acquireLock(sessionId);
+    try {
+      return fn();
+    } finally {
+      this.releaseLock(sessionId, token);
+    }
+  }
+}
