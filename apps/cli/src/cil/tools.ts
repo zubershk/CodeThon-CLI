@@ -4,6 +4,7 @@ import { spawn } from 'child_process';
 import { sanitizeEnv } from '../utils/env';
 import { buildFileDiffApproval } from '../utils/approval';
 import { CliApprovalPort, type ApprovalPort } from '../utils/approval-port';
+import type { McpToolManager } from '../mcp/mcp-manager';
 
 /** LLM-supplied command timeouts are untrusted input: default 30s, clamp to [1s, 300s]. */
 export function clampCommandTimeout(value: unknown): number {
@@ -253,12 +254,24 @@ export class ToolExecutor {
   private dryRun: boolean;
   private todos: TodoItem[] = [];
   private readonly approvalPort: ApprovalPort;
+  private readonly mcpManager?: McpToolManager;
 
-  constructor(projectRoot: string, askMode = false, dryRun = false, approvalPort?: ApprovalPort) {
+  constructor(projectRoot: string, askMode = false, dryRun = false, approvalPort?: ApprovalPort, mcpManager?: McpToolManager) {
     this.projectRoot = path.resolve(projectRoot);
     this.askMode = askMode;
     this.dryRun = dryRun;
     this.approvalPort = approvalPort ?? new CliApprovalPort();
+    this.mcpManager = mcpManager;
+  }
+
+  /** Static tool definitions plus any live MCP tools (#122). */
+  getProviderToolDefinitions(): ProviderToolDefinition[] {
+    return [...toProviderToolDefinitions(), ...(this.mcpManager?.definitions() ?? [])];
+  }
+
+  /** Static metadata, falling back to MCP annotations (readOnlyHint) for namespaced tools. */
+  isParallelSafe(name: string): boolean {
+    return isParallelSafeTool(name) || (this.mcpManager?.isParallelSafe(name) ?? false);
   }
 
   private handlers(): Record<string, (call: ToolCall) => Promise<ToolResult>> {
@@ -282,6 +295,13 @@ export class ToolExecutor {
     try {
       const handler = this.handlers()[call.tool];
       if (!handler) {
+        // Dynamic MCP tools (#122): namespaced mcp_<server>_<tool>,
+        // dispatched through the manager (per-server permission +
+        // ApprovalPort enforced there).
+        if (this.mcpManager && call.tool.startsWith('mcp_')) {
+          const outcome = await this.mcpManager.call(call.tool, call.args ?? {}, call.id, this.abortSignal);
+          return { id: call.id, tool: call.tool, output: outcome.output, ...(outcome.error ? { error: outcome.error } : {}) };
+        }
         return { id: call.id, tool: call.tool, output: '', error: `Unknown tool: ${call.tool}` };
       }
       return await handler(call);

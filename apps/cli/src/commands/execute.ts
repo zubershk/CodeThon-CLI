@@ -15,6 +15,7 @@ import { theme } from '../ui/theme';
 import { stripAnsi, truncateText } from '../ui/terminal-text';
 import { currentDisplayMode } from '../ui/display-mode';
 import { PrintModeApprovalPort } from '../utils/approval-port';
+import { loadMcpServers } from '../mcp/mcp-config';
 
 /** Real-stdout writer captured at load, before --print/--output-json redirect wrappers patch process.stdout (#106). */
 const REAL_STDOUT_WRITE = process.stdout.write.bind(process.stdout);
@@ -181,6 +182,9 @@ async function executeLineMode(
     {
       ...runSessionOptions(resume?.store ?? runtime.sessionStore, resume?.sessionId ?? runtime.sessionId),
       approvalPort,
+      // MCP servers from user config (~/.codethon/mcp.json, #122);
+      // absent file = no MCP tools, run unaffected.
+      mcpServers: loadMcpServers(),
       onSteeringEvent: (kind, text) => {
         if (kind === 'queued') runtime.emitSteeringQueued(text);
         else runtime.emitSteeringInjected(text);
