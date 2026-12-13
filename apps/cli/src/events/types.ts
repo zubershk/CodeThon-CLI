@@ -26,6 +26,9 @@ export type RuntimeEventType =
   | 'APPROVAL_DENIED'
   | 'STEERING_QUEUED'
   | 'STEERING_INJECTED'
+  | 'SUBAGENT_STARTED'
+  | 'SUBAGENT_COMPLETED'
+  | 'SUBAGENT_FAILED'
   | 'RECEIPT_CREATED';
 
 export interface RuntimeEvent {

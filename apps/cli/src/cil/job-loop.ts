@@ -5,7 +5,7 @@ import { getDefaultModelId, getModelInfo } from '../llm/model-registry';
 import { estimateTokens } from '../llm/token-counter';
 import { ContextManager, estimateMessagesTokens } from '../context/context-manager';
 import type { ProviderType } from '../llm/providers/index';
-import { ToolExecutor } from './tools';
+import { ToolExecutor, type TaskRequest } from './tools';
 import { McpToolManager } from '../mcp/mcp-manager';
 import type { McpServerConfig } from '../mcp/mcp-config';
 import type { ToolCall, ToolResult } from './tools';
@@ -116,6 +116,14 @@ export interface JobLoopOptions {
   onSteeringEvent?: (kind: 'queued' | 'injected', text: string) => void;
   /** MCP servers to attach for this run (#122); empty/undefined = no MCP tools. */
   mcpServers?: McpServerConfig[];
+  /** Store for isolated subagent sessions (#123); absent = ephemeral child runs. */
+  subagentSessionStore?: SessionStore;
+  /** Subagent lifecycle seam (#123) → runtime events. */
+  onSubagentEvent?: (event: SubagentEvent) => void;
+  /** Internal: nesting depth (0 = top level; runners only injected at 0). */
+  subagentDepth?: number;
+  /** Internal/test: disable the `task` tool runner entirely. */
+  disableSubagents?: boolean;
   /** Totals carried over from a previous (persisted) segment of the same run; budgets and results accumulate on top. */
   initialUsage?: Partial<TurnUsage>;
 }
@@ -141,6 +149,7 @@ Available tools:
 - grep_search: Search file contents
 - web_search: Search the web for docs/examples
 - crawl_url: Fetch webpage content
+- task: Delegate a bounded sub-goal to an isolated subagent run (returns structured JSON evidence; nested task calls are refused)
 
 GUIDELINES:
 - Understand the project first, then take action
@@ -151,6 +160,17 @@ GUIDELINES:
 - NEVER write placeholder API keys like "your_api_key_here". If a project needs an API key, read it from process.env or import.meta.env.`;
 
 const MAX_PARALLEL_TOOLS = 6;
+
+/** Subagent lifecycle event (#123), emitted to the runtime journal. */
+export interface SubagentEvent {
+  kind: 'started' | 'completed' | 'failed';
+  prompt: string;
+  title?: string;
+  sessionId?: string;
+  success?: boolean;
+  summary?: string;
+  iterations?: number;
+}
 
 export interface JobBudgets {
   maxElapsedMs?: number;
@@ -383,6 +403,13 @@ export class JobLoop {
   private readonly onCheckpoint?: (state: CheckpointState) => void;
   private readonly onSteeringEvent?: (kind: 'queued' | 'injected', text: string) => void;
   private readonly mcpManager?: McpToolManager;
+  private readonly approvalPort?: ApprovalPort;
+  private readonly askMode: boolean;
+  private readonly dryRun: boolean;
+  private readonly subagentDepth: number;
+  private readonly subagentSessionStore?: SessionStore;
+  private readonly onSubagentEvent?: (event: SubagentEvent) => void;
+  private currentIteration = 0;
   private steeringQueue: string[] = [];
   private tokensUsed = 0;
   private promptTokensUsed = 0;
@@ -402,6 +429,12 @@ export class JobLoop {
     this.onCompaction = options.onCompaction;
     this.onCheckpoint = options.onCheckpoint;
     this.onSteeringEvent = options.onSteeringEvent;
+    this.approvalPort = options.approvalPort;
+    this.askMode = askMode;
+    this.dryRun = dryRun;
+    this.subagentDepth = options.subagentDepth ?? 0;
+    this.subagentSessionStore = options.subagentSessionStore;
+    this.onSubagentEvent = options.onSubagentEvent;
     const seed = options.initialUsage ?? {};
     const seedPrompt = seed.promptTokens ?? 0;
     const seedCompletion = seed.completionTokens ?? 0;
@@ -418,7 +451,12 @@ export class JobLoop {
       this.mcpManager = new McpToolManager(options.mcpServers, { approvalPort: options.approvalPort });
       void this.mcpManager.start();
     }
-    this.executor = new ToolExecutor(projectRoot, askMode, dryRun, options.approvalPort, this.mcpManager);
+    // Subagents (#123): only top-level loops inject a runner; children
+    // (depth ≥ 1) get a clear structured refusal from the executor.
+    const taskRunner = this.subagentDepth === 0 && !options.disableSubagents
+      ? (req: TaskRequest) => this.runSubagent(req)
+      : undefined;
+    this.executor = new ToolExecutor(projectRoot, askMode, dryRun, options.approvalPort, this.mcpManager, taskRunner);
     this.maxIterations = maxIterations;
 
     if (useFallback) {
@@ -456,6 +494,85 @@ export class JobLoop {
     this.steeringQueue.push(clean);
     this.onSteeringEvent?.('queued', clean);
     return true;
+  }
+
+  /**
+   * Run an isolated subagent child loop (#123): own session-store
+   * session when a store is configured, own iteration budget
+   * (default 12, hard cap 20, never beyond parent remaining),
+   * inherited ask-mode + approval port, parent-cancel propagation.
+   * MCP servers are not inherited by children (v1 documented
+   * limitation — fresh server processes per child would multiply
+   * connection cost under parallel delegation).
+   */
+  private async runSubagent(req: TaskRequest): Promise<Record<string, unknown>> {
+    const prompt = req.prompt;
+    const title = req.title?.trim() || prompt.slice(0, 60);
+    const parentRemaining = Math.max(1, this.maxIterations - this.currentIteration);
+    const requested = Number.isFinite(req.maxIterations) && (req.maxIterations as number) > 0 ? Math.floor(req.maxIterations as number) : 12;
+    const budget = Math.min(requested, 20, parentRemaining);
+
+    const store = this.subagentSessionStore;
+    let childSessionId: string | undefined;
+    if (store) {
+      try {
+        childSessionId = store.createSession({ kind: 'subagent', title }).sessionId;
+      } catch { /* ephemeral child still runs */ }
+    }
+    this.onSubagentEvent?.({ kind: 'started', prompt, title, sessionId: childSessionId });
+
+    const child = new JobLoop(this.executor.getProjectRoot(), budget, this.askMode, this.dryRun, false, {}, {
+      approvalPort: this.approvalPort,
+      subagentDepth: this.subagentDepth + 1,
+      subagentSessionStore: store,
+      onSubagentEvent: this.onSubagentEvent,
+      onCheckpoint: store && childSessionId
+        ? (state: CheckpointState) => store.appendRecord(childSessionId as string, 'checkpoint', { source: 'jobloop', ...state })
+        : undefined,
+      onUsageRecord: store && childSessionId
+        ? (usage: TurnUsage, iteration: number) => store.appendRecord(childSessionId as string, 'usage', { ...usage, iteration })
+        : undefined,
+      onCompaction: store && childSessionId
+        ? (record: CompactionRecord) => store.appendRecord(childSessionId as string, 'compaction', { ...record })
+        : undefined,
+    });
+
+    const parentSignal = this.executor.abortSignal;
+    const onAbort = (): void => { child.cancel('Parent run cancelled.'); };
+    if (parentSignal) {
+      if (parentSignal.aborted) child.cancel('Parent run cancelled.');
+      else parentSignal.addEventListener('abort', onAbort, { once: true });
+    }
+    let result: JobResult;
+    try {
+      result = await child.execute(prompt);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.onSubagentEvent?.({ kind: 'failed', prompt, title, sessionId: childSessionId, success: false, summary: message });
+      return { success: false, summary: message, sessionId: childSessionId, iterations: 0, artifacts: [], checks: [], errors: [message] };
+    } finally {
+      parentSignal?.removeEventListener('abort', onAbort);
+    }
+
+    this.onSubagentEvent?.({
+      kind: result.success ? 'completed' : 'failed',
+      prompt,
+      title,
+      sessionId: childSessionId,
+      success: result.success,
+      summary: result.summary,
+      iterations: result.iterations,
+    });
+    return {
+      success: result.success,
+      summary: result.summary,
+      sessionId: childSessionId,
+      iterations: result.iterations,
+      artifacts: result.receipt?.artifacts ?? [],
+      checks: result.receipt?.checks ?? [],
+      errors: result.errors,
+      usage: result.usage,
+    };
   }
 
   cancel(reason = 'Execution interrupted by user.'): void {
@@ -952,6 +1069,7 @@ export class JobLoop {
 
     const startIteration = resumeFrom?.iteration ?? 0;
     for (let iteration = startIteration; iteration < this.maxIterations; iteration++) {
+      this.currentIteration = iteration;
       if (this.cancelReason) {
         const summary = this.cancelReason;
         onStatus?.({

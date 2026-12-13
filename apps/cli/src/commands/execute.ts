@@ -185,6 +185,10 @@ async function executeLineMode(
       // MCP servers from user config (~/.codethon/mcp.json, #122);
       // absent file = no MCP tools, run unaffected.
       mcpServers: loadMcpServers(),
+      // Subagents (#123): child sessions live in the same store;
+      // lifecycle emits first-class journal events.
+      subagentSessionStore: resume?.store ?? runtime.sessionStore,
+      onSubagentEvent: event => runtime.emitSubagentEvent(event),
       onSteeringEvent: (kind, text) => {
         if (kind === 'queued') runtime.emitSteeringQueued(text);
         else runtime.emitSteeringInjected(text);

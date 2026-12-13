@@ -166,6 +166,15 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
       question: { type: 'string', description: 'The question to ask the user' },
     },
   },
+  {
+    name: 'task',
+    description: 'Delegate a bounded sub-goal to an isolated subagent run (own session + iteration budget). Returns structured JSON evidence {success, summary, artifacts, checks, iterations, usage, sessionId}. Nested task calls are not allowed.',
+    parameters: {
+      prompt: { type: 'string', description: 'The sub-goal for the subagent run' },
+      title: { type: 'string', description: 'Optional short title for the subagent session' },
+      maxIterations: { type: 'number', description: 'Child iteration budget (default 12, max 20)' },
+    },
+  },
 ];
 
 import { isAllowedBinary, BLOCKED_PATTERNS } from '../security/policy';
@@ -183,6 +192,7 @@ const REQUIRED_PARAMS: Record<string, string[]> = {
   edit_file: ['path', 'oldString', 'newString'],
   todo_write: ['todos'],
   ask_user: ['question'],
+  task: ['prompt'],
 };
 
 /** TOOL_DEFINITIONS shapes converted to proper JSON-Schema tool definitions for provider-native tool calling. */
@@ -218,7 +228,18 @@ const TOOL_METADATA: Record<string, { label: string; permission: ToolPermission;
   todo_write: { label: 'todo update', permission: 'write', parallelSafe: false },
   todo_read: { label: 'todo list', permission: 'read', parallelSafe: true },
   ask_user: { label: 'ask user', permission: 'interaction', parallelSafe: false },
+  task: { label: 'subagent', permission: 'interaction', parallelSafe: true },
 };
+
+/** Subagent delegation request (#123), handled by the injected runner. */
+export interface TaskRequest {
+  prompt: string;
+  title?: string;
+  maxIterations?: number;
+}
+
+/** Runs a subagent and returns structured evidence (JSON-serializable). */
+export type TaskRunner = (req: TaskRequest) => Promise<Record<string, unknown>>;
 
 /** Every registered tool: definition + label + permission + parallelism metadata. */
 export function listToolRegistrations(): ToolRegistration[] {
@@ -255,18 +276,22 @@ export class ToolExecutor {
   private todos: TodoItem[] = [];
   private readonly approvalPort: ApprovalPort;
   private readonly mcpManager?: McpToolManager;
+  private readonly taskRunner?: TaskRunner;
 
-  constructor(projectRoot: string, askMode = false, dryRun = false, approvalPort?: ApprovalPort, mcpManager?: McpToolManager) {
+  constructor(projectRoot: string, askMode = false, dryRun = false, approvalPort?: ApprovalPort, mcpManager?: McpToolManager, taskRunner?: TaskRunner) {
     this.projectRoot = path.resolve(projectRoot);
     this.askMode = askMode;
     this.dryRun = dryRun;
     this.approvalPort = approvalPort ?? new CliApprovalPort();
     this.mcpManager = mcpManager;
+    this.taskRunner = taskRunner;
   }
 
-  /** Static tool definitions plus any live MCP tools (#122). */
+  /** Static tool definitions plus any live MCP tools (#122). The `task`
+   * definition is only advertised when a subagent runner is injected (#123). */
   getProviderToolDefinitions(): ProviderToolDefinition[] {
-    return [...toProviderToolDefinitions(), ...(this.mcpManager?.definitions() ?? [])];
+    const statics = toProviderToolDefinitions().filter(d => d.name !== 'task' || !!this.taskRunner);
+    return [...statics, ...(this.mcpManager?.definitions() ?? [])];
   }
 
   /** Static metadata, falling back to MCP annotations (readOnlyHint) for namespaced tools. */
@@ -286,6 +311,7 @@ export class ToolExecutor {
       todo_write: call => this.writeTodos(call),
       todo_read: call => this.readTodos(call),
       ask_user: call => this.askUser(call),
+      task: call => this.taskTool(call),
       web_search: async call => ({ id: call.id, tool: call.tool, output: '', error: 'web_search is handled by the agent loop, not the executor' }),
       crawl_url: async call => ({ id: call.id, tool: call.tool, output: '', error: 'crawl_url is handled by the agent loop, not the executor' }),
     };
@@ -588,6 +614,36 @@ export class ToolExecutor {
       return { id: call.id, tool: call.tool, output: answer };
     } catch (e: any) {
       return { id: call.id, tool: call.tool, output: '', error: e?.name === 'PromptCancelledError' ? 'User cancelled the prompt' : (e?.message || 'Prompt failed') };
+    }
+  }
+
+  /**
+   * Subagent delegation (#123): the injected runner owns the child loop;
+   * the executor only validates + shapes the structured JSON result.
+   * Without a runner (nested child, non-loop callers) this is a clear
+   * structured refusal — never a hang.
+   */
+  private async taskTool(call: ToolCall): Promise<ToolResult> {
+    const prompt = this.stringArg(call, ['prompt']);
+    if (!prompt) {
+      return { id: call.id, tool: call.tool, output: JSON.stringify({ success: false, error: 'task requires a non-empty prompt' }) };
+    }
+    if (!this.taskRunner) {
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: JSON.stringify({ success: false, error: 'Subagent unavailable: depth limit reached (nested task calls are not allowed)' }),
+      };
+    }
+    const title = this.stringArg(call, ['title']) ?? undefined;
+    const maxIterations = this.numberArg(call, 'maxIterations', 12);
+    try {
+      const result = await this.taskRunner({ prompt, title, maxIterations });
+      let output = JSON.stringify(result);
+      if (output.length > 20_000) output = `${output.slice(0, 20_000)}…[truncated]`;
+      return { id: call.id, tool: call.tool, output };
+    } catch (e: any) {
+      return { id: call.id, tool: call.tool, output: JSON.stringify({ success: false, error: e?.message || String(e) }) };
     }
   }
 
