@@ -1,7 +1,9 @@
 import { createProvider, LLMRouter, CostTracker } from '../llm/index';
 import type { LLMProvider, LLMMessage, LLMUsage } from '../llm/index';
 import { canonicalProjectKey, getLLMConfig, validateProviderConfig } from '../utils/config';
-import { getModelInfo } from '../llm/model-registry';
+import { getDefaultModelId, getModelInfo } from '../llm/model-registry';
+import { estimateTokens } from '../llm/token-counter';
+import { ContextManager, estimateMessagesTokens } from '../context/context-manager';
 import type { ProviderType } from '../llm/providers/index';
 import { ToolExecutor, toProviderToolDefinitions, isParallelSafeTool } from './tools';
 import type { ToolCall, ToolResult } from './tools';
@@ -103,11 +105,6 @@ export interface JobBudgets {
   maxCostUsd?: number;
 }
 
-/** Rough chars→tokens estimator, used only when a provider reports no usage (the turn is then flagged estimated). */
-function estimateTokens(chars: number): number {
-  return Math.ceil(chars / 4);
-}
-
 /** Registry-priced cost for a model, or undefined when the model is unknown to the registry. */
 function registryCostUsd(providerName: string, modelId: string, inputTokens: number, outputTokens: number): number | undefined {
   const pricing = getModelInfo(providerName as ProviderType, modelId)?.pricing;
@@ -139,6 +136,7 @@ export class JobLoop {
   private completionTokensUsed = 0;
   private costUsedUsd = 0;
   private usageEstimated = false;
+  private contextManager: ContextManager | null = null;
   private ledger: ExecutionLedger | null = null;
   private injectedExecutionContext = '';
 
@@ -219,6 +217,24 @@ export class JobLoop {
     return this.provider;
   }
 
+  /** Lazily built from the same config that creates the provider; cached for the loop's lifetime. */
+  private ensureContextManager(): ContextManager {
+    if (!this.contextManager) {
+      const config = getLLMConfig();
+      this.contextManager = new ContextManager({
+        provider: config.provider as ProviderType,
+        modelId: config.model || getDefaultModelId(config.provider as ProviderType),
+        // Every JobLoop generation request sends maxTokens: 4000, so that
+        // is the response size the preflight budget must reserve.
+        outputReserveTokens: 4000,
+      });
+      if (this.contextManager.usingFallbackWindow) {
+        console.error(`[codethon] warning: model ${this.contextManager.modelId} is not in the model registry; assuming a ${this.contextManager.window.contextWindow}-token context window (set CODETHON_CONTEXT_WINDOW to override)`);
+      }
+    }
+    return this.contextManager;
+  }
+
   private async withRetry<T>(fn: () => Promise<T>, _label: string, retries = 2): Promise<T> {
     let lastError: unknown;
     for (let attempt = 0; attempt <= retries; attempt++) {
@@ -289,9 +305,9 @@ export class JobLoop {
     }
   }
 
-  private compactContext() {
+  private compactContext(force = false) {
     const totalChars = this.conversation.reduce((s, m) => s + m.content.length, 0);
-    if (this.conversation.length <= this.COMPACT_THRESHOLD && totalChars < 8000) return;
+    if (!force && this.conversation.length <= this.COMPACT_THRESHOLD && totalChars < 8000) return;
 
     const sysIdx = this.conversation.findIndex(m => m.role === 'system');
     const systemMsg = sysIdx >= 0 ? this.conversation[sysIdx] : { role: 'system' as const, content: EXECUTOR_PROMPT };
@@ -334,6 +350,7 @@ export class JobLoop {
       { role: 'assistant', content: summary },
       ...keep,
     ];
+    this.contextManager?.noteCompaction();
   }
 
   private saveCheckpoint(iteration: number): void {
@@ -429,8 +446,8 @@ export class JobLoop {
       totalTokens = generated.usage.totalTokens || promptTokens + completionTokens;
     } else {
       estimated = true;
-      completionTokens = estimateTokens(generated.content.length);
-      promptTokens = estimateTokens(this.conversation.reduce((s, m) => s + m.content.length, 0));
+      completionTokens = estimateTokens(generated.content);
+      promptTokens = this.contextManager?.estimatePromptTokens(this.conversation) ?? estimateMessagesTokens(this.conversation);
       totalTokens = promptTokens + completionTokens;
     }
     let costUsd = generated.costUsd;
@@ -447,6 +464,9 @@ export class JobLoop {
     this.tokensUsed += totalTokens;
     this.costUsedUsd += costUsd;
     if (estimated) this.usageEstimated = true;
+    if (generated.usage && !generated.usageEstimated) {
+      this.contextManager?.noteReportedUsage(generated.usage);
+    }
     if (this.onUsageRecord) {
       const turn: TurnUsage = { promptTokens, completionTokens, totalTokens, costUsd, estimated };
       try {
@@ -559,6 +579,13 @@ export class JobLoop {
           totalElapsed: Math.floor((Date.now() - this.startTime) / 1000),
         });
         return { success: false, iterations: iteration, summary: budgetExceeded, errors, elapsed: Math.floor((Date.now() - this.startTime) / 1000), usage: this.usageSnapshot() };
+      }
+
+      // Model-aware preflight (#74): compact before calling the provider
+      // when the projected prompt exceeds the active model's usable
+      // window (window minus the 4000-token response reserve).
+      if (this.ensureContextManager().needsCompaction(this.conversation)) {
+        this.compactContext(true);
       }
 
       const iterStart = Date.now();
@@ -939,8 +966,8 @@ export class JobLoop {
         { abortSignal: this.abortController?.signal },
       );
 
-      const tokensIn = result.usage?.promptTokens ?? estimateTokens(this.conversation.reduce((s, m) => s + m.content.length, 0));
-      const tokensOut = result.usage?.completionTokens ?? estimateTokens(result.response.length);
+      const tokensIn = result.usage?.promptTokens ?? estimateMessagesTokens(this.conversation);
+      const tokensOut = result.usage?.completionTokens ?? estimateTokens(result.response);
       // Price the model that actually answered, from the registry. A
       // zero cost here means a genuinely free registry model; an
       // unregistered model records 0 but flags the turn estimated.

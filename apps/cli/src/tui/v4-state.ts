@@ -3,6 +3,8 @@ import type { ExecutionContextSnapshot } from '../context/execution-context';
 import type { ExecutionReceipt } from '../cil/execution-ledger';
 import type { RuntimeEvent } from '../events/types';
 import { stripAnsi, truncateText } from '../ui/terminal-text';
+import { resolveModelWindow } from '../context/context-manager';
+import type { ProviderType } from '../llm/providers/index';
 
 export type V4Drawer = 'mission' | 'trace' | 'context' | 'diff' | 'agents' | 'palette' | null;
 
@@ -52,6 +54,8 @@ export interface V4Metrics {
   tokensOut: number;
   estimatedCostUsd: number;
   contextPercent: number;
+  /** Active model window contextPercent is computed against. */
+  contextWindow: number;
   filesModified: number;
   commandsRun: number;
   errorsFixed: number;
@@ -142,6 +146,7 @@ const STATE_STAGE: Partial<Record<AgentState, string>> = {
 
 export function createInitialV4RuntimeState(options: V4RuntimeOptions): V4RuntimeViewState {
   const now = new Date().toISOString();
+  const contextWindow = resolveModelWindow(options.provider as ProviderType, options.model).contextWindow;
   return {
     sessionId: options.sessionId,
     goal: options.goal,
@@ -167,6 +172,7 @@ export function createInitialV4RuntimeState(options: V4RuntimeOptions): V4Runtim
       tokensOut: 0,
       estimatedCostUsd: 0,
       contextPercent: 0,
+      contextWindow,
       filesModified: 0,
       commandsRun: 0,
       errorsFixed: 0,
@@ -193,6 +199,12 @@ export function createInitialV4RuntimeState(options: V4RuntimeOptions): V4Runtim
     })),
     liveModelText: '',
   };
+}
+
+function contextWindowOf(state: V4RuntimeViewState): number {
+  return state.metrics.contextWindow > 0
+    ? state.metrics.contextWindow
+    : resolveModelWindow(state.provider as ProviderType, state.model).contextWindow;
 }
 
 export function reduceV4RuntimeEvent(previous: V4RuntimeViewState, event: RuntimeEvent): V4RuntimeViewState {
@@ -252,7 +264,7 @@ export function reduceV4RuntimeEvent(previous: V4RuntimeViewState, event: Runtim
       const tokens = Math.max(1, Math.round(chars / 4));
       state.metrics.tokensOut = Math.max(state.metrics.tokensOut, tokens);
       state.metrics.estimatedCostUsd = estimateCost(state.metrics.tokensIn + state.metrics.tokensOut);
-      state.metrics.contextPercent = Math.min(100, Math.round(((state.metrics.tokensIn + state.metrics.tokensOut) / 128000) * 100));
+      state.metrics.contextPercent = Math.min(100, Math.round(((state.metrics.tokensIn + state.metrics.tokensOut) / contextWindowOf(state)) * 100));
       state.current = { ...state.current, agent: 'Planner', summary: event.message };
       updateAgent(state, 'Planner', 'thinking', `Streaming visible plan (${tokens.toLocaleString()} est. tokens)`, event.timestamp);
       break;
@@ -360,7 +372,7 @@ export function appendV4ModelToken(previous: V4RuntimeViewState, token: string):
   const tokens = Math.round(stripAnsi(state.liveModelText).length / 4);
   state.metrics.tokensOut = Math.max(state.metrics.tokensOut, tokens);
   state.metrics.estimatedCostUsd = estimateCost(state.metrics.tokensIn + state.metrics.tokensOut);
-  state.metrics.contextPercent = Math.min(100, Math.round(((state.metrics.tokensIn + state.metrics.tokensOut) / 128000) * 100));
+  state.metrics.contextPercent = Math.min(100, Math.round(((state.metrics.tokensIn + state.metrics.tokensOut) / contextWindowOf(state)) * 100));
   state.context.tokenDistribution = tokenDistribution(state);
   updateAgent(state, 'Planner', 'thinking', `Streaming visible plan (${stripAnsi(state.liveModelText).length.toLocaleString()} chars)`, new Date().toISOString());
   return state;
@@ -417,7 +429,7 @@ function addContextTarget(state: V4RuntimeViewState, event: RuntimeEvent): void 
   if (!target) return;
   state.context.files = unique([...state.context.files, target]).slice(-80);
   state.metrics.tokensIn = Math.max(state.metrics.tokensIn, state.context.files.length * 220);
-  state.metrics.contextPercent = Math.min(100, Math.round(((state.metrics.tokensIn + state.metrics.tokensOut) / 128000) * 100));
+  state.metrics.contextPercent = Math.min(100, Math.round(((state.metrics.tokensIn + state.metrics.tokensOut) / contextWindowOf(state)) * 100));
 }
 
 function upsertDiff(diffs: V4DiffSummary[], file: string, status: V4DiffSummary['status']): V4DiffSummary[] {
