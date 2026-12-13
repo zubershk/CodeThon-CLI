@@ -1,6 +1,6 @@
 import { createProvider, LLMRouter, CostTracker } from '../llm/index';
 import type { LLMProvider, LLMMessage, LLMUsage } from '../llm/index';
-import { getLLMConfig, validateProviderConfig } from '../utils/config';
+import { canonicalProjectKey, getLLMConfig, validateProviderConfig } from '../utils/config';
 import { ToolExecutor, toProviderToolDefinitions, isParallelSafeTool } from './tools';
 import type { ToolCall, ToolResult } from './tools';
 import { searchWeb, crawlUrl } from '../utils/web-search';
@@ -380,7 +380,7 @@ export class JobLoop {
 
     // Checkpoints live under the config home (per-project hashed filename),
     // never inside the project tree.
-    const projectKey = crypto.createHash('sha256').update(path.resolve(this.executor.getProjectRoot())).digest('hex').slice(0, 16);
+    const projectKey = crypto.createHash('sha256').update(canonicalProjectKey(this.executor.getProjectRoot())).digest('hex').slice(0, 16);
     this.checkpointPath = path.join(getCodeThonHome(), 'checkpoints', `execute-${projectKey}.json`);
 
     const textToolMode = this.useFallback || !this.provider?.supportsTools;
