@@ -31,6 +31,7 @@ export interface JobStatus {
   toolResult?: ToolResult;
   receipt?: ExecutionReceipt;
   evidence?: ExecutionSnapshot;
+  usage?: TurnUsage;
   elapsed?: number;
   totalElapsed?: number;
   iterElapsed?: number;
@@ -887,6 +888,7 @@ export class JobLoop {
         description: 'Text tool protocol fallback (provider model has no native tool calling)',
         done: false,
         evidence: this.executionLedger().snapshot(),
+        usage: this.usageSnapshot(),
       });
     }
 
@@ -937,6 +939,7 @@ export class JobLoop {
         description: `Iteration ${iteration + 1}/${this.maxIterations}`,
         done: false,
         evidence: this.executionLedger().snapshot(),
+        usage: this.usageSnapshot(),
         totalElapsed: Math.floor((iterStart - this.startTime) / 1000),
       });
 

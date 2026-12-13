@@ -69,6 +69,12 @@ export class AgentRuntime {
         iteration: status.iteration + 1,
         data: { evidence: status.evidence },
       });
+      if (status.usage) {
+        this.emit('MODEL_CALLED', `Model step ${status.iteration + 1}: ${status.usage.promptTokens} in · ${status.usage.completionTokens} out`, {
+          iteration: status.iteration + 1,
+          data: { usage: status.usage },
+        });
+      }
       this.saveCheckpoint('planning', { iteration: status.iteration + 1 });
       return;
     }
