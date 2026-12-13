@@ -2,6 +2,7 @@ import type { CommandResult } from '@codethon/shared-types';
 import { JobLoop } from '../cil/job-loop';
 import type { JobStatus } from '../cil/job-loop';
 import type { ToolCall, ToolResult } from '../cil/tools';
+import { listToolRegistrations } from '../cil/tools';
 import type { ExecutionReceipt, ExecutionSnapshot } from '../cil/execution-ledger';
 import { AgentRuntime } from '../runtime/agent-runtime';
 import { buildExecutionContextSnapshot, formatExecutionContextForPrompt, type ExecutionContextSnapshot } from '../context/execution-context';
@@ -15,16 +16,9 @@ import { TerminalRenderer } from '../ui/terminal-renderer';
 import { theme } from '../ui/theme';
 import { stripAnsi, truncateText, wrapText } from '../ui/terminal-text';
 
-const HUMAN_TOOL: Record<string, string> = {
-  read_file: 'read file',
-  write_file: 'write file',
-  run_command: 'command',
-  list_directory: 'project scan',
-  search_files: 'file search',
-  grep_search: 'code search',
-  web_search: 'web search',
-  crawl_url: 'web page read',
-};
+const HUMAN_TOOL: Record<string, string> = Object.fromEntries(
+  listToolRegistrations().map(reg => [reg.name, reg.label]),
+);
 
 const MIN_RENDER_WIDTH = 72;
 const MIN_RENDER_HEIGHT = 24;

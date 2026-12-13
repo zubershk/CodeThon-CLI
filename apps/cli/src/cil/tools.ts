@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { spawnSync } from 'child_process';
+import { spawn } from 'child_process';
 import { sanitizeEnv } from '../utils/env';
 import { requireApproval, showDiffAndApprove } from '../utils/approval';
 
@@ -136,6 +136,34 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
       timeout: { type: 'number', description: 'Timeout in ms (default: 30000)' },
     },
   },
+  {
+    name: 'edit_file',
+    description: 'Replace one exact unique string in an existing file. Fails if the string is not found or occurs more than once.',
+    parameters: {
+      path: { type: 'string', description: 'Relative path from project root' },
+      oldString: { type: 'string', description: 'Exact existing text to replace (must occur exactly once)' },
+      newString: { type: 'string', description: 'Replacement text' },
+    },
+  },
+  {
+    name: 'todo_write',
+    description: 'Replace the session todo list. Items: {content, status: pending|in_progress|completed}.',
+    parameters: {
+      todos: { type: 'array', description: 'Array of {content: string, status?: string}' },
+    },
+  },
+  {
+    name: 'todo_read',
+    description: 'Read the current session todo list.',
+    parameters: {},
+  },
+  {
+    name: 'ask_user',
+    description: 'Ask the user a question and wait for their answer. Interactive terminals only.',
+    parameters: {
+      question: { type: 'string', description: 'The question to ask the user' },
+    },
+  },
 ];
 
 import { isAllowedBinary, BLOCKED_PATTERNS } from '../security/policy';
@@ -150,6 +178,9 @@ const REQUIRED_PARAMS: Record<string, string[]> = {
   web_search: ['query'],
   crawl_url: ['url'],
   run_command: ['command'],
+  edit_file: ['path', 'oldString', 'newString'],
+  todo_write: ['todos'],
+  ask_user: ['question'],
 };
 
 /** TOOL_DEFINITIONS shapes converted to proper JSON-Schema tool definitions for provider-native tool calling. */
@@ -164,12 +195,62 @@ export function toProviderToolDefinitions(): ProviderToolDefinition[] {
     },
   }));
 }
+export type ToolPermission = 'read' | 'write' | 'execute' | 'network' | 'interaction';
+
+export interface ToolRegistration extends ToolDef {
+  label: string;
+  permission: ToolPermission;
+  parallelSafe: boolean;
+}
+
+const TOOL_METADATA: Record<string, { label: string; permission: ToolPermission; parallelSafe: boolean }> = {
+  read_file: { label: 'read file', permission: 'read', parallelSafe: true },
+  write_file: { label: 'write file', permission: 'write', parallelSafe: false },
+  edit_file: { label: 'edit file', permission: 'write', parallelSafe: false },
+  search_files: { label: 'file search', permission: 'read', parallelSafe: true },
+  grep_search: { label: 'code search', permission: 'read', parallelSafe: true },
+  list_directory: { label: 'project scan', permission: 'read', parallelSafe: true },
+  web_search: { label: 'web search', permission: 'network', parallelSafe: true },
+  crawl_url: { label: 'web page read', permission: 'network', parallelSafe: true },
+  run_command: { label: 'command', permission: 'execute', parallelSafe: false },
+  todo_write: { label: 'todo update', permission: 'write', parallelSafe: false },
+  todo_read: { label: 'todo list', permission: 'read', parallelSafe: true },
+  ask_user: { label: 'ask user', permission: 'interaction', parallelSafe: false },
+};
+
+/** Every registered tool: definition + label + permission + parallelism metadata. */
+export function listToolRegistrations(): ToolRegistration[] {
+  return TOOL_DEFINITIONS.map(def => ({
+    ...def,
+    ...(TOOL_METADATA[def.name] ?? { label: def.name, permission: 'read' as ToolPermission, parallelSafe: false }),
+  }));
+}
+
+export function getToolRegistration(name: string): ToolRegistration | undefined {
+  return listToolRegistrations().find(r => r.name === name);
+}
+
+export function isParallelSafeTool(name: string): boolean {
+  return TOOL_METADATA[name]?.parallelSafe ?? false;
+}
+
+export function getToolLabel(name: string): string {
+  return TOOL_METADATA[name]?.label ?? name;
+}
+
+export interface TodoItem {
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+}
 
 export class ToolExecutor {
+  /** Set by the agent loop so long-running commands can be aborted on cancel. */
+  abortSignal?: AbortSignal;
   private projectRoot: string;
   private fileHistory: Map<string, string> = new Map();
   private askMode: boolean;
   private dryRun: boolean;
+  private todos: TodoItem[] = [];
 
   constructor(projectRoot: string, askMode = false, dryRun = false) {
     this.projectRoot = path.resolve(projectRoot);
@@ -177,18 +258,30 @@ export class ToolExecutor {
     this.dryRun = dryRun;
   }
 
+  private handlers(): Record<string, (call: ToolCall) => Promise<ToolResult>> {
+    return {
+      read_file: call => this.readFile(call),
+      write_file: call => this.writeFile(call),
+      edit_file: call => this.editFile(call),
+      search_files: call => this.searchFiles(call),
+      grep_search: call => this.grepSearch(call),
+      list_directory: call => this.listDir(call),
+      run_command: call => this.runCommand(call),
+      todo_write: call => this.writeTodos(call),
+      todo_read: call => this.readTodos(call),
+      ask_user: call => this.askUser(call),
+      web_search: async call => ({ id: call.id, tool: call.tool, output: '', error: 'web_search is handled by the agent loop, not the executor' }),
+      crawl_url: async call => ({ id: call.id, tool: call.tool, output: '', error: 'crawl_url is handled by the agent loop, not the executor' }),
+    };
+  }
+
   async execute(call: ToolCall): Promise<ToolResult> {
     try {
-      switch (call.tool) {
-        case 'read_file': return await this.readFile(call);
-        case 'write_file': return await this.writeFile(call);
-        case 'search_files': return await this.searchFiles(call);
-        case 'grep_search': return await this.grepSearch(call);
-        case 'list_directory': return await this.listDir(call);
-        case 'run_command': return await this.runCommand(call);
-        default:
-          return { id: call.id, tool: call.tool, output: '', error: `Unknown tool: ${call.tool}` };
+      const handler = this.handlers()[call.tool];
+      if (!handler) {
+        return { id: call.id, tool: call.tool, output: '', error: `Unknown tool: ${call.tool}` };
       }
+      return await handler(call);
     } catch (e: any) {
       return { id: call.id, tool: call.tool, output: '', error: e.message };
     }
@@ -302,10 +395,17 @@ export class ToolExecutor {
     }
     const content = fs.readFileSync(filePath, 'utf-8');
     const lines = content.split('\n');
-    const maxLines = this.numberArg(call, 'maxLines', 200);
-    const truncated = lines.length > maxLines;
-    const display = lines.slice(0, maxLines).map((l, i) => `${(i + 1).toString().padStart(4, ' ')}| ${l}`).join('\n');
-    const note = truncated ? `\n... (${lines.length - maxLines} more lines, file has ${lines.length} total)` : '';
+    const offset = Math.max(1, Math.floor(this.numberArg(call, 'offset', 1)));
+    const limitRaw = call.args?.limit !== undefined
+      ? this.numberArg(call, 'limit', 200)
+      : this.numberArg(call, 'maxLines', 200);
+    const limit = Math.max(1, Math.floor(limitRaw));
+    const startIdx = Math.min(offset - 1, lines.length);
+    const visible = lines.slice(startIdx, startIdx + limit);
+    const endIdx = startIdx + visible.length;
+    const truncated = lines.length > endIdx;
+    const display = visible.map((l, i) => `${(startIdx + i + 1).toString().padStart(4, ' ')}| ${l}`).join('\n');
+    const note = truncated ? `\n... (${lines.length - endIdx} more lines, file has ${lines.length} total)` : '';
     return { id: call.id, tool: call.tool, output: `${requestedPath} (${lines.length} lines)\n${display}${note}` };
   }
 
@@ -358,6 +458,103 @@ export class ToolExecutor {
     }
     fs.writeFileSync(filePath, call.args.content, 'utf-8');
     return { id: call.id, tool: call.tool, output: `Wrote ${requestedPath} (${call.args.content.length} bytes)` };
+  }
+
+  private async editFile(call: ToolCall): Promise<ToolResult> {
+    const requestedPath = this.stringArg(call, ['path', 'file', 'filePath', 'filename', 'target']);
+    if (!requestedPath) {
+      return this.missingArg(call, 'target file path', '{"path":"src/index.ts","oldString":"...","newString":"..."}');
+    }
+    const oldString = typeof call.args?.oldString === 'string' ? call.args.oldString : null;
+    const newString = typeof call.args?.newString === 'string' ? call.args.newString : null;
+    if (oldString === null || oldString === '') {
+      return this.missingArg(call, 'oldString', '{"path":"src/index.ts","oldString":"exact text","newString":"replacement"}');
+    }
+    if (newString === null) {
+      return this.missingArg(call, 'newString', '{"path":"src/index.ts","oldString":"exact text","newString":"replacement"}');
+    }
+
+    const filePath = this.resolvePath(requestedPath);
+    if (!fs.existsSync(filePath)) {
+      return { id: call.id, tool: call.tool, output: '', error: `File not found: ${requestedPath}` };
+    }
+    const current = fs.readFileSync(filePath, 'utf-8');
+    const occurrences = current.split(oldString).length - 1;
+    if (occurrences === 0) {
+      return { id: call.id, tool: call.tool, output: '', error: `oldString not found in ${requestedPath}` };
+    }
+    if (occurrences > 1) {
+      return { id: call.id, tool: call.tool, output: '', error: `oldString occurs ${occurrences} times in ${requestedPath}; edit_file requires a unique match` };
+    }
+    const proposed = current.replace(oldString, newString);
+
+    if (this.dryRun) {
+      return { id: call.id, tool: call.tool, output: `[DRY RUN] Would edit ${requestedPath} (1 replacement)` };
+    }
+
+    const protectedPath = isProtectedRelPath(this.relForPolicyCheck(filePath));
+    if (protectedPath || this.askMode) {
+      const approved = await showDiffAndApprove(filePath, proposed);
+      if (!approved) {
+        return {
+          id: call.id,
+          tool: call.tool,
+          output: '',
+          error: protectedPath ? 'Edit rejected: protected path requires approval' : 'Edit rejected by user (--ask mode)',
+        };
+      }
+    }
+
+    this.fileHistory.set(filePath, current);
+    fs.writeFileSync(filePath, proposed, 'utf-8');
+    return { id: call.id, tool: call.tool, output: `Edited ${requestedPath} (1 replacement)` };
+  }
+
+  private formatTodos(): string {
+    if (this.todos.length === 0) return 'No todos.';
+    return this.todos.map(todo => {
+      const mark = todo.status === 'completed' ? '[x]' : todo.status === 'in_progress' ? '[/]' : '[ ]';
+      return `- ${mark} ${todo.content}`;
+    }).join('\n');
+  }
+
+  private async writeTodos(call: ToolCall): Promise<ToolResult> {
+    const raw = call.args?.todos;
+    if (!Array.isArray(raw)) {
+      return this.missingArg(call, 'todos array', '{"todos":[{"content":"task","status":"pending"}]}');
+    }
+    const todos: TodoItem[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const content = typeof (item as { content?: unknown }).content === 'string' ? (item as { content: string }).content : '';
+      if (!content) continue;
+      const statusRaw = (item as { status?: unknown }).status;
+      const status: TodoItem['status'] = statusRaw === 'completed' || statusRaw === 'in_progress' ? statusRaw : 'pending';
+      todos.push({ content, status });
+    }
+    this.todos = todos;
+    return { id: call.id, tool: call.tool, output: `Todos updated (${todos.length} items):\n${this.formatTodos()}` };
+  }
+
+  private async readTodos(call: ToolCall): Promise<ToolResult> {
+    return { id: call.id, tool: call.tool, output: this.formatTodos() };
+  }
+
+  private async askUser(call: ToolCall): Promise<ToolResult> {
+    const question = this.stringArg(call, ['question', 'prompt', 'message']);
+    if (!question) {
+      return this.missingArg(call, 'question string', '{"question":"Which database should I use?"}');
+    }
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      return { id: call.id, tool: call.tool, output: '', error: 'ask_user unavailable in non-interactive mode' };
+    }
+    try {
+      const { promptInput } = await import('../utils/prompt');
+      const answer = await promptInput({ message: question });
+      return { id: call.id, tool: call.tool, output: answer };
+    } catch (e: any) {
+      return { id: call.id, tool: call.tool, output: '', error: e?.name === 'PromptCancelledError' ? 'User cancelled the prompt' : (e?.message || 'Prompt failed') };
+    }
   }
 
   private async searchFiles(call: ToolCall): Promise<ToolResult> {
@@ -420,7 +617,7 @@ export class ToolExecutor {
     // Try ripgrep first
     let results = '';
     try {
-      const rgResult = spawnSync('rg', [
+      const rgResult = await this.runProcess('rg', [
         '-n', pattern,
         '--glob', include,
         '--glob', '!node_modules',
@@ -434,11 +631,8 @@ export class ToolExecutor {
         '-m', '5',
       ], {
         cwd: this.projectRoot,
-        encoding: 'utf-8',
-        maxBuffer: 1024 * 1024,
         timeout: 10000,
         shell: false,
-        env: sanitizeEnv(),
       });
       results = rgResult.stdout ?? '';
       if (rgResult.error) throw rgResult.error;
@@ -510,6 +704,40 @@ export class ToolExecutor {
     return { id: call.id, tool: call.tool, output: lines.join('\n') };
   }
 
+  /** Async child process with timeout, abort signal, sanitized env and a 1 MiB per-stream output cap. */
+  private runProcess(bin: string, args: string[], opts: { cwd?: string; timeout?: number; shell?: boolean }): Promise<{ stdout: string; stderr: string; code: number | null; error?: Error }> {
+    return new Promise(resolve => {
+      const proc = spawn(bin, args, {
+        cwd: opts.cwd ?? this.projectRoot,
+        timeout: opts.timeout,
+        shell: opts.shell ?? false,
+        env: sanitizeEnv(),
+        signal: this.abortSignal,
+        windowsHide: true,
+      });
+      let stdout = '';
+      let stderr = '';
+      let overflow = false;
+      const append = (chunk: Buffer, current: string): string => {
+        const next = current + chunk.toString('utf-8');
+        if (next.length > 1024 * 1024) {
+          overflow = true;
+          proc.kill('SIGKILL');
+        }
+        return next;
+      };
+      proc.stdout?.on('data', chunk => { stdout = append(chunk as Buffer, stdout); });
+      proc.stderr?.on('data', chunk => { stderr = append(chunk as Buffer, stderr); });
+      proc.on('error', error => resolve({ stdout, stderr, code: null, error }));
+      proc.on('close', code => resolve({
+        stdout,
+        stderr,
+        code,
+        ...(overflow ? { error: new Error('Output exceeded 1MB buffer') } : {}),
+      }));
+    });
+  }
+
   private async runCommand(call: ToolCall): Promise<ToolResult> {
     const cmd = this.stringArg(call, ['command', 'cmd']);
     if (!cmd) {
@@ -550,19 +778,16 @@ export class ToolExecutor {
     const args = parts.slice(1);
 
     try {
-      const result = spawnSync(spawnBin, args, {
+      const result = await this.runProcess(spawnBin, args, {
         cwd: this.projectRoot,
         timeout,
-        encoding: 'utf-8',
-        maxBuffer: 1024 * 1024,
         shell: needsShell,
-        env: sanitizeEnv(),
       });
 
       if (result.error) throw result.error;
-      if (result.status !== 0) {
+      if (result.code !== 0) {
         const stderr = result.stderr?.trim() || result.stdout?.trim() || '';
-        return { id: call.id, tool: call.tool, output: stderr, error: `Exit code: ${result.status}` };
+        return { id: call.id, tool: call.tool, output: stderr, error: `Exit code: ${result.code}` };
       }
       return { id: call.id, tool: call.tool, output: result.stdout?.trim() || '(no output)' };
     } catch (e: any) {
