@@ -75,6 +75,9 @@ function loadDotenv(startDir: string): void {
   }
 }
 loadDotenv(process.cwd());
+// --debug gates the logger's debug level (and announces itself on
+// stderr so stdout contracts — json/print — are unaffected, #109).
+if (process.argv.includes('--debug')) process.env.CODETHON_DEBUG = '1';
 
 // Auto-detect repo root and restore session context
 import { getLLMConfig, getRepoRoot, validateProviderConfig } from './utils/config';
@@ -107,13 +110,13 @@ program
   .name('ct')
   .description('CodeThon CLI — AI-native execution orchestration for hackathons')
   .version(CODETHON_VERSION)
-  .option('--debug', 'enable verbose debug output')
+  .option('--debug', 'enable verbose debug diagnostics (stderr)')
   .option('-o, --output <format>', 'output format (text|json)', 'text')
   .option('-p, --print', '--print mode (execute/build): progress to stderr, final summary only to stdout')
   .option('-a, --ask', 'require approval before running commands or modifying files')
   .option('-n, --dry-run', 'show what would be done without making changes')
-  .option('--tui', 'force the terminal workspace when the terminal supports it')
-  .option('--no-tui', 'use scrollback-safe line output instead of the terminal workspace')
+  .option('--tui', 'accepted for compatibility (no-op: execute output is always scrollback)')
+  .option('--no-tui', 'scrollback-safe line output (the default, always on)')
   .option('--continue', 'resume the most recent REPL session')
   .option('--resume <session-id>', 'resume a REPL session by id')
   .option('--fork <session-id[@seq]>', 'fork a session (optionally at a message seq) and open the REPL on the fork');
@@ -551,6 +554,9 @@ program.exitOverride();
   }
 
   const { showSplash, showMiniSplash } = await import('./utils/splash');
+  if (process.env.CODETHON_DEBUG === '1') {
+    console.error('[codethon] debug mode enabled (CODETHON_DEBUG=1)');
+  }
   const outputFlag = parseOutputFlag(process.argv.slice(2));
   if (outputFlag.invalidValue !== undefined) {
     console.error(`[codethon] invalid --output value "${outputFlag.invalidValue}". Expected "text" or "json".`);
@@ -589,7 +595,7 @@ program.exitOverride();
     if (!providerCheck.ok && !suppressSplash) {
       printHero(
         'Setup required',
-        'No working AI provider is configured yet. CodeThon will guide you through setup before opening the OLED workspace.',
+        'No working AI provider is configured yet. CodeThon will guide you through setup before opening the REPL.',
         'setup',
         'First-run setup',
       );

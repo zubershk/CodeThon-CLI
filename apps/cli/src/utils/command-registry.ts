@@ -68,7 +68,7 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
     title: 'Build',
     description: 'Make changes, run tools, test, debug, and recover.',
     entries: [
-      { name: 'execute', usage: 'execute <goal>', slash: '/execute <goal>', description: 'Run the autonomous execution workspace with live trace, context, checkpoints, and receipt.', category: 'Build', requiresAI: true, requiresArg: true, aliases: ['auto'] },
+      { name: 'execute', usage: 'execute <goal>', slash: '/execute <goal>', description: 'Run the autonomous agent loop on a goal with live trace, checkpoints, and receipt.', category: 'Build', requiresAI: true, requiresArg: true, aliases: ['auto'] },
       { name: 'build', usage: 'build [goal]', slash: '/build [goal]', description: 'Generate and apply code with build-error repair.', category: 'Build', requiresAI: true },
       { name: 'debug', usage: 'debug', slash: '/debug', description: 'Collect errors and ask the AI for targeted fixes.', category: 'Build', requiresAI: true },
       { name: 'autofix', usage: 'autofix', slash: '/autofix', description: 'Run build checks and apply focused fixes.', category: 'Build', requiresAI: true },
