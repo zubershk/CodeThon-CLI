@@ -152,7 +152,7 @@ describe('openReplSession / recordReplTurn (#77)', () => {
     expect(store.loadSession(id)!.meta.status).toBe('open');
   });
 
-  it('continue picks the most recently updated repl session (ignoring other kinds)', () => {
+  it('continue picks the most recently updated repl session (ignoring other kinds)', async () => {
     makeHome();
     const store = new SessionStore('proj-repl-continue');
     const s1 = openReplSession({}, store);
@@ -160,6 +160,9 @@ describe('openReplSession / recordReplTurn (#77)', () => {
     const s2 = openReplSession({}, store);
     recordReplTurn(s2, 'newer session', 'a2');
     // Bump s1 most-recently-updated, then add an even newer non-repl session.
+    // Sleep first: updatedAt is ms-resolution and fast CI hosts can do all
+    // of the above inside a single millisecond (observed flake on main).
+    await new Promise(r => setTimeout(r, 15));
     store.appendRecord(s1.sessionId!, 'message', { role: 'user', content: 'bump' });
     const run = store.createSession({ kind: 'run', title: 'a run session' });
 
