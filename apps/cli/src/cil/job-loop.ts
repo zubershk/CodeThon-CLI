@@ -19,6 +19,7 @@ import { getCodeThonHome } from '../utils/home';
 import { redactSecrets, redactValue } from '../security/redact';
 import { buildTextToolPromptSection, parseTextToolCalls } from './text-tool-protocol';
 import { ProviderError, isAbortError } from '../llm/providers/errors';
+import { buildExecutionContextSnapshot } from '../context/execution-context';
 
 export interface JobStatus {
   iteration: number;
@@ -60,9 +61,24 @@ export interface TurnUsage {
   estimated: boolean;
 }
 
+/** Structured record of one compaction pass (persisted via onCompaction). */
+export interface CompactionRecord {
+  at: string;
+  goal: string;
+  summary: string;
+  filesWritten: string[];
+  filesRead: string[];
+  verificationCommands: Array<{ command: string; success: boolean }>;
+  failedTools: Array<{ tool: string; error: string }>;
+  todos: string[];
+  droppedMessages: number;
+}
+
 export interface JobLoopOptions {
   /** Called once per generation turn with that turn's usage (e.g. persist to the session store). */
   onUsageRecord?: (usage: TurnUsage, iteration: number) => void;
+  /** Called once per compaction pass with the structured summary (e.g. persist as a session event). */
+  onCompaction?: (record: CompactionRecord) => void;
   /** Totals carried over from a previous (persisted) segment of the same run; budgets and results accumulate on top. */
   initialUsage?: Partial<TurnUsage>;
 }
@@ -112,6 +128,202 @@ function registryCostUsd(providerName: string, modelId: string, inputTokens: num
   return (inputTokens * pricing.input + outputTokens * pricing.output) / 1_000_000;
 }
 
+interface CompactionSummaryData {
+  filesWritten: string[];
+  filesRead: string[];
+  verificationCommands: Array<{ command: string; success: boolean }>;
+  failedTools: Array<{ tool: string; error: string }>;
+  todos: string[];
+}
+
+function formatTodoLine(todo: { content: string; status: string }): string {
+  const mark = todo.status === 'completed' ? '[x]' : todo.status === 'in_progress' ? '[/]' : '[ ]';
+  return `- ${mark} ${todo.content}`;
+}
+
+/** Parse a text-mode `<TOOL_RESULT>` payload (producer format in executeOne). No TOOL_CALL scraping: typed sources only. */
+function parseToolResultPayload(content: string): { tool: string; output: string; error?: string } | null {
+  const markerIdx = Math.max(content.indexOf('TOOL_RESULT:'), content.indexOf('TOOL_ERROR:'));
+  if (markerIdx < 0) return null;
+  const after = content.slice(markerIdx);
+  const jsonStart = after.indexOf('{');
+  if (jsonStart < 0) return null;
+  const jsonText = after.slice(jsonStart).replace(/<\/TOOL_RESULT>\s*$/, '').trim();
+  try {
+    const d = JSON.parse(jsonText) as { tool?: unknown; output?: unknown; error?: unknown };
+    if (typeof d.tool !== 'string') return null;
+    return {
+      tool: d.tool,
+      output: typeof d.output === 'string' ? d.output : '',
+      error: typeof d.error === 'string' && d.error ? d.error : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** First-line "Wrote <path> (N bytes)" / "Edited <path> (...)" artifact path, when present. */
+function artifactPathFromOutput(output: string): string | null {
+  const firstLine = output.split('\n')[0]?.trim() ?? '';
+  const wrote = /^Wrote\s+(.+?)\s+\(\d+ bytes\)/.exec(firstLine);
+  if (wrote) return wrote[1].trim();
+  const edited = /^Edited\s+(.+?)\s+\(/.exec(firstLine);
+  if (edited) return edited[1].trim();
+  return null;
+}
+
+/**
+ * Structured compaction summary from typed sources: native tool calls
+ * and tool messages, text-mode TOOL_RESULT payloads (JSON-parsed, never
+ * regex-scraped), the execution ledger's artifacts/checks, and the
+ * executor's live todo list. Produces the summary text plus the
+ * structured data persisted via onCompaction.
+ */
+export function buildStructuredCompactionSummary(input: {
+  goal: string;
+  oldMessages: LLMMessage[];
+  snapshot: ExecutionSnapshot;
+  todos: Array<{ content: string; status: string }>;
+}): { text: string; data: CompactionSummaryData } {
+  const filesWritten: string[] = [];
+  const filesRead: string[] = [];
+  const toolEntries: string[] = [];
+  const toolEntryKeys = new Set<string>();
+  const failedTools: Array<{ tool: string; error: string }> = [];
+  const failedKeys = new Set<string>();
+  let parsedTodos: string[] = [];
+  const proseNotes: string[] = [];
+
+  const addFile = (list: string[], p: string): void => {
+    if (p && !list.includes(p)) list.push(p);
+  };
+  const addEntry = (tool: string, success: boolean, detail: string): void => {
+    const key = `${tool}|${success}|${detail}`;
+    if (toolEntryKeys.has(key)) return;
+    toolEntryKeys.add(key);
+    toolEntries.push(success ? `${tool} ok` : `${tool} failed: ${detail.slice(0, 80)}`);
+  };
+  const addFailure = (tool: string, error: string): void => {
+    const key = `${tool}|${error}`;
+    if (failedKeys.has(key)) return;
+    failedKeys.add(key);
+    failedTools.push({ tool, error: error.slice(0, 120) });
+  };
+  const collectTodosFromOutput = (output: string): void => {
+    const lines = output.split('\n').map(l => l.trim()).filter(l => l.startsWith('- ['));
+    if (lines.length) parsedTodos = lines;
+  };
+  const pathArgOf = (input: unknown): string | null => {
+    if (!input || typeof input !== 'object') return null;
+    const args = input as Record<string, unknown>;
+    if (typeof args.path === 'string' && args.path) return args.path;
+    if (typeof args.file_path === 'string' && args.file_path) return args.file_path;
+    return null;
+  };
+
+  const callById = new Map<string, { toolName: string; input: unknown }>();
+  for (const msg of input.oldMessages) {
+    for (const tc of msg.toolCalls ?? []) {
+      callById.set(tc.toolCallId, { toolName: tc.toolName, input: tc.input });
+    }
+  }
+
+  for (const msg of input.oldMessages) {
+    if (msg.role === 'assistant') {
+      for (const tc of msg.toolCalls ?? []) {
+        const p = pathArgOf(tc.input);
+        if (!p) continue;
+        if (tc.toolName === 'write_file' || tc.toolName === 'edit_file') addFile(filesWritten, p);
+        if (tc.toolName === 'read_file') addFile(filesRead, p);
+      }
+      if (!msg.content.startsWith('[Context compacted')) {
+        const prose = msg.content
+          .split('\n')
+          .filter(l => !l.trimStart().startsWith('TOOL_CALL:'))
+          .map(l => l.trim())
+          .filter(Boolean)
+          .join(' ');
+        if (prose) proseNotes.push(prose.slice(0, 160));
+      }
+      continue;
+    }
+    if (msg.role === 'tool') {
+      const tool = msg.toolName ?? callById.get(msg.toolCallId ?? '')?.toolName ?? 'tool';
+      const isError = msg.content.startsWith('Error:');
+      const detail = isError ? (msg.content.slice('Error:'.length).trim().split('\n')[0] ?? '') : '';
+      addEntry(tool, !isError, detail);
+      if (isError) {
+        addFailure(tool, detail);
+      } else {
+        const artifact = artifactPathFromOutput(msg.content);
+        if (artifact) addFile(filesWritten, artifact);
+        if (tool === 'read_file') {
+          const p = pathArgOf(callById.get(msg.toolCallId ?? '')?.input);
+          if (p) addFile(filesRead, p);
+        }
+        if (tool === 'todo_write' || tool === 'todo_read') collectTodosFromOutput(msg.content);
+      }
+      continue;
+    }
+    if (msg.role === 'user') {
+      if (msg.content.startsWith('<REFRESHED_CONTEXT>')) continue;
+      const payload = parseToolResultPayload(msg.content);
+      if (!payload) continue;
+      addEntry(payload.tool, !payload.error, payload.error ?? '');
+      if (payload.error) {
+        addFailure(payload.tool, payload.error);
+      } else {
+        const artifact = artifactPathFromOutput(payload.output);
+        if (artifact) addFile(filesWritten, artifact);
+        if (payload.tool === 'todo_write' || payload.tool === 'todo_read') collectTodosFromOutput(payload.output);
+      }
+    }
+  }
+
+  // Ledger evidence: authoritative for artifacts/checks (mode-agnostic);
+  // its tool entries only fill gaps the messages did not cover.
+  for (const artifact of input.snapshot.artifacts) {
+    if (!artifact.dryRun) addFile(filesWritten, artifact.path);
+  }
+  const verificationByCommand = new Map<string, boolean>();
+  for (const check of input.snapshot.checks) {
+    if (check.tool === 'run_command' && check.command) {
+      verificationByCommand.set(check.command, check.success);
+    }
+    if (!check.success) addFailure(check.tool, check.detail);
+  }
+  for (const check of input.snapshot.checks) {
+    addEntry(check.tool, check.success, check.success ? '' : check.detail.slice(0, 80));
+  }
+  const verificationCommands = [...verificationByCommand].map(([command, success]) => ({ command, success }));
+
+  const todoLines = input.todos.length > 0 ? input.todos.map(formatTodoLine) : parsedTodos;
+
+  const listLine = (label: string, items: string[]): string | null => {
+    if (!items.length) return null;
+    const shown = items.slice(0, 20).join(', ');
+    return `${label}: ${shown}${items.length > 20 ? ` (+${items.length - 20} more)` : ''}`;
+  };
+  const lines: Array<string | null> = [
+    '[Context compacted]',
+    `Goal: ${input.goal}`,
+    listLine('Files written', filesWritten),
+    listLine('Files read', filesRead),
+    verificationCommands.length
+      ? `Verification: ${verificationCommands.slice(-8).map(v => `${v.command} — ${v.success ? 'ok' : 'FAILED'}`).join('; ')}`
+      : null,
+    toolEntries.length ? `Tools: ${toolEntries.slice(-15).join('; ')}` : null,
+    todoLines.length ? `Open todos:\n${todoLines.slice(0, 20).join('\n')}` : null,
+    proseNotes.length ? `Recent notes: ${proseNotes.slice(-3).join(' | ')}` : null,
+    `Dropped ${input.oldMessages.length} earlier message(s); recent messages follow verbatim.`,
+  ];
+
+  return {
+    text: lines.filter(Boolean).join('\n'),
+    data: { filesWritten, filesRead, verificationCommands, failedTools, todos: todoLines },
+  };
+}
+
 export class JobLoop {
   private provider: LLMProvider | null = null;
   private router: LLMRouter | null = null;
@@ -131,6 +343,7 @@ export class JobLoop {
   private readonly budgets: JobBudgets;
   private readonly usageSeed: TurnUsage;
   private readonly onUsageRecord?: (usage: TurnUsage, iteration: number) => void;
+  private readonly onCompaction?: (record: CompactionRecord) => void;
   private tokensUsed = 0;
   private promptTokensUsed = 0;
   private completionTokensUsed = 0;
@@ -144,6 +357,7 @@ export class JobLoop {
     this.useFallback = useFallback;
     this.budgets = budgets;
     this.onUsageRecord = options.onUsageRecord;
+    this.onCompaction = options.onCompaction;
     const seed = options.initialUsage ?? {};
     const seedPrompt = seed.promptTokens ?? 0;
     const seedCompletion = seed.completionTokens ?? 0;
@@ -305,7 +519,7 @@ export class JobLoop {
     }
   }
 
-  private compactContext(force = false) {
+  private async compactContext(force = false): Promise<void> {
     const totalChars = this.conversation.reduce((s, m) => s + m.content.length, 0);
     if (!force && this.conversation.length <= this.COMPACT_THRESHOLD && totalChars < 8000) return;
 
@@ -321,28 +535,15 @@ export class JobLoop {
     const keep = this.conversation.slice(-8); // keep last 8 messages
     const old = this.conversation.slice(sysIdx >= 0 ? sysIdx + 1 : 0, this.conversation.length - 8);
 
-    const summaryParts: string[] = [];
-    for (const msg of old) {
-      if (msg.role === 'assistant') {
-        const tools = msg.content.match(/TOOL_CALL:.*?"tool":"(\w+)"/g);
-        if (tools) summaryParts.push(...tools.map(t => t.replace(/TOOL_CALL:.*?"tool":"(\w+)".*/, '$1')));
-      }
-      if (msg.role === 'user') {
-        // Producer format (see execute()): <TOOL_RESULT>\nTOOL_RESULT: {...}\n</TOOL_RESULT>
-        const marker = msg.content.match(/(TOOL_RESULT|TOOL_ERROR):\s*/);
-        if (marker && marker.index !== undefined) {
-          try {
-            const jsonText = msg.content.slice(marker.index + marker[0].length).replace(/<\/TOOL_RESULT>\s*$/, '').trim();
-            const d = JSON.parse(jsonText);
-            summaryParts.push(`${d.tool}${d.error ? ' failed: ' + String(d.error).slice(0, 80) : ' ok'}`);
-          } catch { /* skip */ }
-        }
-      }
-    }
-
-    const summary = summaryParts.length > 0
-      ? `[Context compacted — earlier steps: ${summaryParts.slice(0, 15).join(', ')}${summaryParts.length > 15 ? '...' : ''}]`
-      : '[Context compacted — earlier steps removed]';
+    const goalText = this.goal
+      || (userGoal ? (/Goal:\s*(.+)/s.exec(userGoal.content)?.[1]?.split('\n')[0].trim() ?? '') : '')
+      || '(unknown goal)';
+    const { text: summary, data } = buildStructuredCompactionSummary({
+      goal: goalText,
+      oldMessages: old,
+      snapshot: this.executionLedger().snapshot(),
+      todos: this.executor.getTodos().map(t => ({ content: t.content, status: t.status })),
+    });
 
     this.conversation = [
       systemMsg,
@@ -351,6 +552,56 @@ export class JobLoop {
       ...keep,
     ];
     this.contextManager?.noteCompaction();
+
+    if (this.onCompaction) {
+      try {
+        this.onCompaction({ at: new Date().toISOString(), goal: goalText, summary, ...data, droppedMessages: old.length });
+      } catch (err) {
+        console.error(`[codethon] warning: compaction record persistence failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    // Refresh pass: re-derive project state so post-compaction turns act
+    // on current disk state, not the pre-compaction snapshot. Synchronous
+    // replacement above already happened; insertion happens here.
+    const refreshed = await this.buildRefreshedContextBlock();
+    if (refreshed) {
+      const summaryIdx = this.conversation.findIndex(m => m.content.startsWith('[Context compacted'));
+      this.conversation.splice(summaryIdx >= 0 ? summaryIdx + 1 : this.conversation.length, 0, {
+        role: 'user',
+        content: refreshed,
+      });
+    }
+  }
+
+  /**
+   * Post-compaction context refresh (#75): git-changed files, package
+   * scripts, and key files re-derived from disk, plus any pinned
+   * injected instructions re-asserted verbatim (the #76 pinning seam).
+   * Returns null when there is nothing worth injecting.
+   */
+  private async buildRefreshedContextBlock(): Promise<string | null> {
+    try {
+      const snapshot = await buildExecutionContextSnapshot(this.goal, this.executor.getProjectRoot());
+      const hasPinned = this.injectedExecutionContext.trim().length > 0;
+      if (!snapshot.changedFiles.length && !snapshot.scripts.length && !snapshot.keyFiles.length && !hasPinned) {
+        return null;
+      }
+      const cap = (items: string[], n: number): string =>
+        items.slice(0, n).join(', ') + (items.length > n ? ` (+${items.length - n} more)` : '');
+      const lines: Array<string | null> = [
+        '<REFRESHED_CONTEXT>',
+        `Project state refreshed after compaction (${new Date().toISOString()}).`,
+        `Changed files: ${snapshot.changedFiles.length ? cap(snapshot.changedFiles, 20) : 'none'}`,
+        snapshot.scripts.length ? `Package scripts: ${cap(snapshot.scripts, 12)}` : null,
+        snapshot.keyFiles.length ? `Key files: ${cap(snapshot.keyFiles, 14)}` : null,
+        hasPinned ? `Pinned instructions:\n${this.injectedExecutionContext}` : null,
+        '</REFRESHED_CONTEXT>',
+      ];
+      return lines.filter(Boolean).join('\n');
+    } catch {
+      return null;
+    }
   }
 
   private saveCheckpoint(iteration: number): void {
@@ -585,7 +836,7 @@ export class JobLoop {
       // when the projected prompt exceeds the active model's usable
       // window (window minus the 4000-token response reserve).
       if (this.ensureContextManager().needsCompaction(this.conversation)) {
-        this.compactContext(true);
+        await this.compactContext(true);
       }
 
       const iterStart = Date.now();
@@ -695,7 +946,7 @@ export class JobLoop {
           role: 'user',
           content: `DONE was not accepted yet because the completion evidence is incomplete:\n${missing.map(m => `- ${m}`).join('\n')}\n\n${this.executionLedger().evidencePrompt()}\nDo the missing work (including a successful verification command where required), then output DONE: only when the evidence supports it.`,
         });
-        this.compactContext();
+        await this.compactContext();
         this.saveCheckpoint(iteration + 1);
         continue;
       }
@@ -905,7 +1156,7 @@ export class JobLoop {
       }
 
       // Compact context if it's grown too large
-      this.compactContext();
+      await this.compactContext();
       this.saveCheckpoint(iteration + 1);
     }
 
