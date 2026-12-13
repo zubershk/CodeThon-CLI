@@ -15,6 +15,7 @@ import { CODETHON_VERSION } from '../utils/version';
 import { maybeGenerateSessionTitle } from '../sessions/auto-title';
 import { discoverUserCommands, resolveUserCommandInvocation } from '../commands/markdown-commands';
 import { discoverSkills, resolveSkillInvocation } from '../skills/skills';
+import { discoverAgentPresets, parseAgentMention, parseModelRef } from '../agents/agent-presets';
 
 /**
  * ACP (Agent Client Protocol) agent over stdio (#128): NDJSON
@@ -773,6 +774,34 @@ export class AcpServer {
             promptText = skillInvocation.text;
           }
         }
+      }
+    }
+
+    // @agent mentions (#160): preset context + per-prompt model override.
+    if (promptText.trim().startsWith('@')) {
+      const mention = parseAgentMention(promptText, discoverAgentPresets({ cwd: session.cwd }));
+      if (mention && 'error' in mention) {
+        this.sessionUpdate(session.sessionId, {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: mention.error },
+        });
+        this.respond(id, { stopReason: 'end_turn' });
+        return;
+      }
+      if (mention) {
+        if (!mention.rest) {
+          this.sessionUpdate(session.sessionId, {
+            sessionUpdate: 'agent_message_chunk',
+            content: { type: 'text', text: `Usage: @${mention.preset.name} <prompt>` },
+          });
+          this.respond(id, { stopReason: 'end_turn' });
+          return;
+        }
+        promptText = mention.preset.systemPrompt
+          ? `${mention.preset.systemPrompt}\n\n---\n${mention.rest}`
+          : mention.rest;
+        const presetModel = mention.preset.model ? parseModelRef(mention.preset.model) : null;
+        if (presetModel) promptModelOverride = presetModel;
       }
     }
 

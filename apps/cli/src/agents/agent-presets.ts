@@ -146,6 +146,40 @@ export function discoverAgentPresets(options: DiscoverAgentPresetsOptions): Map<
   return presets;
 }
 
+export interface AgentMention {
+  preset: AgentPreset;
+  /** Prompt text after the `@name` token. */
+  rest: string;
+}
+
+/**
+ * Parse a leading `@preset-name rest…` mention (#160). Returns null
+ * when the text is not a mention at all; an `{error}` result when it
+ * looks like a mention but the preset is unknown (visible presets
+ * listed, hidden omitted).
+ */
+export function parseAgentMention(
+  text: string,
+  presets: Map<string, AgentPreset>,
+): AgentMention | { error: string } | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('@')) return null;
+  const spaceIdx = trimmed.indexOf(' ');
+  const name = spaceIdx >= 0 ? trimmed.slice(1, spaceIdx) : trimmed.slice(1);
+  if (!name) return null;
+  const preset = presets.get(name);
+  if (!preset) {
+    const available = [...presets.values()]
+      .filter((p) => !p.hidden)
+      .map((p) => p.name)
+      .sort();
+    return {
+      error: `Unknown agent preset "@${name}". Available: ${available.length ? available.join(', ') : '(none discovered)'}`,
+    };
+  }
+  return { preset, rest: spaceIdx >= 0 ? trimmed.slice(spaceIdx + 1).trim() : '' };
+}
+
 /** Split a `provider/model` preset value on the first slash. */
 export function parseModelRef(value: string): { provider: string; modelId: string } | null {
   const slash = value.indexOf('/');
