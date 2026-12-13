@@ -264,6 +264,7 @@ export interface LLMConfig {
   provider: ProviderType;
   apiKey?: string;
   model?: string;
+  baseURL?: string;
   temperature?: number;
   maxTokens?: number;
 }

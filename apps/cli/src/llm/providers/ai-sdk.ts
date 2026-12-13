@@ -4,20 +4,9 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LLMProvider, LLMRequest, LLMResponse, LLMStreamEvent, ProviderConfig, ProviderType, StructuredRequest, StructuredResponse, ToolCallInfo } from './index';
 import { ProviderError, isAbortError } from './errors';
-import { getDefaultModelId, getModelInfo } from '../model-registry';
+import { FALLBACK_PRICING, getDefaultModelId, getModelInfo, resolveModelInfo } from '../model-registry';
 
 type Costs = { input: number; output: number };
-
-const FALLBACK_COSTS: Record<ProviderType, Costs> = {
-  openai: { input: 3, output: 6 },
-  anthropic: { input: 3, output: 15 },
-  groq: { input: 0, output: 0 },
-  deepseek: { input: 0.14, output: 0.28 },
-  together: { input: 0.10, output: 0.10 },
-  nvidia: { input: 3, output: 6 },
-  ollama: { input: 0, output: 0 },
-  'local-server': { input: 0, output: 0 },
-};
 
 const DISPLAY_NAMES: Record<ProviderType, string> = {
   openai: 'OpenAI',
@@ -52,7 +41,35 @@ function ollamaBaseUrl(config: ProviderConfig): string {
 }
 
 function resolveCosts(provider: ProviderType, modelId: string, config: ProviderConfig): Costs {
-  return getModelInfo(provider, modelId)?.pricing || config.costPer1MTokens || FALLBACK_COSTS[provider];
+  // Registry pricing for known models; explicit per-config pricing
+  // next; registry fallback pricing for custom models (#121).
+  return getModelInfo(provider, modelId)?.pricing || config.costPer1MTokens || FALLBACK_PRICING[provider];
+}
+
+const PROVIDER_DEFAULT_BASE_URLS: Partial<Record<ProviderType, string>> = {
+  openai: 'https://api.openai.com/v1',
+  groq: 'https://api.groq.com/openai/v1',
+  deepseek: 'https://api.deepseek.com/v1',
+  together: 'https://api.together.xyz/v1',
+  nvidia: 'https://integrate.api.nvidia.com/v1',
+};
+
+/**
+ * Effective endpoint per provider (#121): user-configured `baseURL`
+ * (from LLMConfig/env) wins for every OpenAI-compatible branch —
+ * Groq/Together previously hard-coded their URLs. Anthropic keeps its
+ * conditional spread in resolveModel (SDK default when unset).
+ */
+export function providerBaseUrl(provider: ProviderType, config: ProviderConfig): string {
+  const custom = config.baseURL?.trim();
+  switch (provider) {
+    case 'ollama':
+      return ollamaBaseUrl(config);
+    case 'local-server':
+      return custom || process.env.LOCAL_LLM_URL || 'http://localhost:1234/v1';
+    default:
+      return custom || PROVIDER_DEFAULT_BASE_URLS[provider] || '';
+  }
 }
 
 function toProviderError(error: unknown, displayName: string): Error {
@@ -114,9 +131,11 @@ export class AiSdkProvider implements LLMProvider {
   constructor(config: ProviderConfig) {
     this.name = config.provider;
     this.modelId = config.modelId || getDefaultModelId(config.provider);
-    const info = getModelInfo(config.provider, this.modelId);
-    this.supportsTools = info?.supportsTools ?? false;
-    this.supportsStructuredOutputs = info?.supportsStructuredOutputs ?? false;
+    // resolveModelInfo (#121): exact registry hit, else capability
+    // fallback for custom models instead of silent false defaults.
+    const info = resolveModelInfo(config.provider, this.modelId);
+    this.supportsTools = info.supportsTools;
+    this.supportsStructuredOutputs = info.supportsStructuredOutputs ?? false;
     this.displayName = config.displayName || DISPLAY_NAMES[config.provider];
     this.defaultTemperature = config.temperature ?? 0.3;
     this.defaultMaxTokens = config.maxTokens ?? 4096;
@@ -130,7 +149,7 @@ export class AiSdkProvider implements LLMProvider {
     const apiKey = envApiKey(config.provider, config);
     switch (config.provider) {
       case 'openai': {
-        const provider = createOpenAI({ apiKey, baseURL: config.baseURL || 'https://api.openai.com/v1' });
+        const provider = createOpenAI({ apiKey, baseURL: providerBaseUrl('openai', config) });
         return provider.chat(this.modelId);
       }
       case 'anthropic': {
@@ -138,19 +157,19 @@ export class AiSdkProvider implements LLMProvider {
         return provider(this.modelId);
       }
       case 'groq':
-        return createOpenAICompatible({ name: 'groq', baseURL: 'https://api.groq.com/openai/v1', apiKey })(this.modelId);
+        return createOpenAICompatible({ name: 'groq', baseURL: providerBaseUrl('groq', config), apiKey })(this.modelId);
       case 'deepseek':
-        return createOpenAICompatible({ name: 'deepseek', baseURL: config.baseURL || 'https://api.deepseek.com/v1', apiKey })(this.modelId);
+        return createOpenAICompatible({ name: 'deepseek', baseURL: providerBaseUrl('deepseek', config), apiKey })(this.modelId);
       case 'together':
-        return createOpenAICompatible({ name: 'together', baseURL: 'https://api.together.xyz/v1', apiKey })(this.modelId);
+        return createOpenAICompatible({ name: 'together', baseURL: providerBaseUrl('together', config), apiKey })(this.modelId);
       case 'nvidia':
-        return createOpenAICompatible({ name: 'nvidia', baseURL: config.baseURL || 'https://integrate.api.nvidia.com/v1', apiKey })(this.modelId);
+        return createOpenAICompatible({ name: 'nvidia', baseURL: providerBaseUrl('nvidia', config), apiKey })(this.modelId);
       case 'ollama':
-        return createOpenAICompatible({ name: 'ollama', baseURL: ollamaBaseUrl(config), apiKey })(this.modelId);
+        return createOpenAICompatible({ name: 'ollama', baseURL: providerBaseUrl('ollama', config), apiKey })(this.modelId);
       case 'local-server':
         return createOpenAICompatible({
           name: 'local-server',
-          baseURL: config.baseURL || process.env.LOCAL_LLM_URL || 'http://localhost:1234/v1',
+          baseURL: providerBaseUrl('local-server', config),
           apiKey,
         })(this.modelId);
       default:
