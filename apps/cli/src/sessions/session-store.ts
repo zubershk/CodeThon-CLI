@@ -206,6 +206,23 @@ export class SessionStore {
     });
   }
 
+  /**
+   * Branch a session into a new session (OpenCode-style fork): records
+   * with seq <= uptoSeq (all when omitted) are copied in order and
+   * renumbered from 1 in the fork; the source is never modified.
+   */
+  forkSession(sourceSessionId: string, options: { uptoSeq?: number; title?: string } = {}): SessionMeta {
+    const loaded = this.loadSession(sourceSessionId);
+    if (!loaded) throw new Error(`session not found: ${sourceSessionId}`);
+    const meta = this.createSession({ kind: loaded.meta.kind, title: options.title ?? loaded.meta.title ?? undefined });
+    const upto = options.uptoSeq ?? Number.POSITIVE_INFINITY;
+    for (const rec of loaded.records) {
+      if (rec.seq > upto) break;
+      this.appendRecord(meta.sessionId, rec.type, rec.data);
+    }
+    return this.readMeta(meta.sessionId) ?? meta;
+  }
+
   private metaPath(sessionId: string): string {
     return path.join(this.projectDir, `${sessionId}.meta.json`);
   }

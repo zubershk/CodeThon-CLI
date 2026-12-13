@@ -91,7 +91,7 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
       { name: 'graph', usage: 'graph [dir]', slash: '/graph [dir]', description: 'Visualize repository architecture and dependencies.', category: 'Inspect' },
       { name: 'git', usage: 'git', slash: '/git', description: 'Git status, diff, branch, review, and PR helpers.', category: 'Inspect' },
       { name: 'test', usage: 'test', slash: '/test', description: 'Generate tests, inspect coverage, and run test workflows.', category: 'Inspect' },
-      { name: 'sessions', usage: 'sessions', slash: '/sessions', description: 'Open the execution session dashboard.', category: 'Inspect' },
+      { name: 'sessions', usage: 'sessions', slash: '/sessions', description: 'List persisted sessions for this project.', category: 'Inspect' },
       { name: 'inspect', usage: 'inspect [runId]', slash: '/inspect [runId]', description: 'Inspect a persisted execution journal.', category: 'Inspect' },
       { name: 'replay', usage: 'replay [runId]', slash: '/replay [runId]', description: 'Replay an execution event timeline.', category: 'Inspect' },
     ],
@@ -180,7 +180,7 @@ export function formatCliUsage(entry: CommandEntry): string {
   return `ct ${entry.usage}`;
 }
 
-const VALUE_FLAGS = new Set(['-o', '--output', '-t', '--template', '--stack', '--feature']);
+const VALUE_FLAGS = new Set(['-o', '--output', '-t', '--template', '--stack', '--feature', '--resume', '--fork']);
 
 /** Positional (non-flag) arguments from a user argv slice, skipping flags and their values. */
 export function positionalArgs(args: string[]): string[] {
