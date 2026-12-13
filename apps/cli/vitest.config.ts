@@ -27,5 +27,23 @@ export default defineConfig({
         singleFork: true,
       },
     },
+    coverage: {
+      provider: 'v8',
+      reporter: ['text-summary', 'json-summary'],
+      include: ['src/**/*.ts'],
+      // Vendor shims are thin type/adapter mirrors exercised through
+      // the real modules; counting them would distort the ratchet.
+      exclude: ['src/vendor/**'],
+      // Ratchet thresholds (#135): set just below the 2026-12 measured
+      // baseline (lines/statements 57.8, functions 63.0, branches 75.4
+      // on Windows; Linux/macOS run two extra symlink tests). Raise
+      // these as coverage grows; never lower without noting why here.
+      thresholds: {
+        lines: 55,
+        functions: 60,
+        branches: 70,
+        statements: 55,
+      },
+    },
   },
 });

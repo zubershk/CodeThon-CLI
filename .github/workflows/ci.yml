@@ -58,6 +58,24 @@ jobs:
           path: apps/cli/*.tgz
           if-no-files-found: error
 
+  coverage:
+    name: Coverage (ubuntu, Node 22)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/cli/package-lock.json
+      - name: Install (apps/cli lockfile)
+        run: npm ci --no-audit --no-fund
+      - name: Test with coverage gates
+        run: npm run test:coverage
+
   website:
     name: Website (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
