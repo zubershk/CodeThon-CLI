@@ -20,7 +20,7 @@ when the phase starts (P0 children already exist and are sub-issues of the P0 ep
 | P0 | [#3](https://github.com/zubershk/CodeThon-CLI/issues/3) | Safety & correctness stop-bleeds: hermetic tests, one policy path, secrets handling, compaction/completion/journal fixes, parseable `--output json` |
 | P1 | [#4](https://github.com/zubershk/CodeThon-CLI/issues/4) | Canonical agent runtime: provider-native tool-calling, content-part model, typed streaming/abort/retry, tool registry, single command registry, converged executors |
 | P2 | [#5](https://github.com/zubershk/CodeThon-CLI/issues/5) | Sessions & context: versioned atomic session store, resumable/forked sessions, model-aware `ContextManager`, project-instruction hierarchy, real usage accounting |
-| P3 | [#6](https://github.com/zubershk/CodeThon-CLI/issues/6) | Honest TUI: one renderer, in-TUI approvals, working-or-removed drawers, grapheme-correct layout, persistent history |
+| P3 | [#6](https://github.com/zubershk/CodeThon-CLI/issues/6) | Honest TUI: one renderer ([ADR 0001](adr/0001-single-renderer.md): scrollback presenter), in-TUI approvals, working-or-removed drawers, grapheme-correct layout, persistent history |
 | P4 | [#20](https://github.com/zubershk/CodeThon-CLI/issues/20) | Extensibility: MCP client, real subagents (`task` tool), single model registry, custom provider endpoints |
 | P5 | [#7](https://github.com/zubershk/CodeThon-CLI/issues/7) | Quality gates: CI matrix, lint/format, npm workspaces + single lockfile, version single-sourcing, behavioural e2e, path-filtered Vercel previews ([#27](https://github.com/zubershk/CodeThon-CLI/issues/27)) |
 
