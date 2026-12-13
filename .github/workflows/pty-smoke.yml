@@ -1,0 +1,36 @@
+name: PTY Smoke (manual, advisory)
+
+# Gated real-PTY smoke tests (#108). Manual-only: never a required PR
+# gate. node-pty is installed ad hoc in this job (--no-save) so the
+# default `npm ci` stays free of native build steps.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pty-smoke:
+    name: PTY smoke (ubuntu, Node 22)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/cli/package-lock.json
+      - name: Install (apps/cli lockfile)
+        run: npm ci --no-audit --no-fund
+      - name: Install node-pty (dev-only spike, not saved)
+        run: npm install --no-save node-pty
+      - name: Build CLI
+        run: npm run build
+      - name: Run gated PTY smoke tests
+        run: npx vitest run __tests__/pty-smoke.test.ts
+        env:
+          CODETHON_PTY_TESTS: '1'
