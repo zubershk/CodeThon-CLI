@@ -585,6 +585,7 @@ export class ToolExecutor {
           description: diff.description,
           details: diff.details,
           diffSummary: diff.diffSummary,
+          diff: diff.diff,
         },
         this.abortSignal,
       );
@@ -689,6 +690,7 @@ export class ToolExecutor {
           description: diff.description,
           details: diff.details,
           diffSummary: diff.diffSummary,
+          diff: diff.diff,
         },
         this.abortSignal,
       );

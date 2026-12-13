@@ -236,6 +236,10 @@ describe('ACP prompt flow with permissions (#128)', () => {
       const first = client.permissionRequests[0];
       expect(first.params.options.map((o: any) => o.optionId)).toEqual(['once', 'always', 'reject']);
       expect(first.params.toolCall.toolCallId).toBeTruthy();
+      // Structured diff payload rides the permission request (#161).
+      const diffBlock = first.params.toolCall.content?.find((c: any) => c.type === 'diff');
+      expect(diffBlock?.newText).toContain('hi');
+      expect(diffBlock?.path).toContain('out.txt');
 
       const toolCalls = client.messages.filter((m) => m.params?.update?.sessionUpdate === 'tool_call');
       expect(toolCalls.length).toBeGreaterThanOrEqual(1);

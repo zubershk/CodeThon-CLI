@@ -12,6 +12,14 @@ import { requireApproval } from './approval';
 
 export type ApprovalRisk = 'low' | 'medium' | 'high';
 
+/** Structured file diff for approvals (#161): capped old/new contents. */
+export interface StructuredDiff {
+  path: string;
+  oldText?: string;
+  newText?: string;
+  truncated?: boolean;
+}
+
 export interface ApprovalPortRequest {
   id: string;
   tool: string;
@@ -23,6 +31,8 @@ export interface ApprovalPortRequest {
   details: string;
   /** Plain-text capped diff (no ANSI) for journal/presenter rendering. */
   diffSummary?: string;
+  /** Structured diff payload (#161); contents are capped, journal carries sizes only. */
+  diff?: StructuredDiff;
 }
 
 export interface ApprovalPort {

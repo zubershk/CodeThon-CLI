@@ -575,8 +575,22 @@ export class AcpServer {
             kind: kindForPermission(req.permission),
             status: 'pending',
             ...(req.targetPath ? { locations: [{ path: req.targetPath }] } : {}),
-            ...(req.diffSummary
-              ? { content: [{ type: 'content', content: { type: 'text', text: req.diffSummary } }] }
+            ...(req.diff || req.diffSummary
+              ? {
+                  content: [
+                    ...(req.diff
+                      ? [
+                          {
+                            type: 'diff',
+                            path: req.diff.path,
+                            ...(req.diff.oldText !== undefined ? { oldText: req.diff.oldText } : {}),
+                            ...(req.diff.newText !== undefined ? { newText: req.diff.newText } : {}),
+                          },
+                        ]
+                      : []),
+                    ...(req.diffSummary ? [{ type: 'content', content: { type: 'text', text: req.diffSummary } }] : []),
+                  ],
+                }
               : {}),
           },
           options: PERMISSION_OPTIONS,
