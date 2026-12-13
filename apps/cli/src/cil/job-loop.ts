@@ -8,6 +8,8 @@ import type { ProviderType } from '../llm/providers/index';
 import { ToolExecutor, type TaskRequest } from './tools';
 import { McpToolManager } from '../mcp/mcp-manager';
 import type { McpServerConfig } from '../mcp/mcp-config';
+import { discoverAgentPresets, parseModelRef, type AgentPreset } from '../agents/agent-presets';
+import { CliApprovalPort } from '../utils/approval-port';
 import type { ToolCall, ToolResult } from './tools';
 import { searchWeb, crawlUrl } from '../utils/web-search';
 import { ProjectAnalyzer } from '../agents/project-analyzer';
@@ -124,6 +126,8 @@ export interface JobLoopOptions {
   subagentDepth?: number;
   /** Internal/test: disable the `task` tool runner entirely. */
   disableSubagents?: boolean;
+  /** Injectable markdown agent presets (#150); absent = discover from disk per run. */
+  agentPresets?: Map<string, AgentPreset>;
   /** Per-run provider/model override (#128 ACP session model selection). */
   modelOverride?: { provider: string; modelId: string };
   /** Totals carried over from a previous (persisted) segment of the same run; budgets and results accumulate on top. */
@@ -426,6 +430,8 @@ export class JobLoop {
   private readonly subagentSessionStore?: SessionStore;
   private readonly onSubagentEvent?: (event: SubagentEvent) => void;
   private readonly modelOverride?: { provider: string; modelId: string };
+  private readonly injectedAgentPresets?: Map<string, AgentPreset>;
+  private discoveredPresets?: Map<string, AgentPreset>;
   private currentIteration = 0;
   private steeringQueue: string[] = [];
   private tokensUsed = 0;
@@ -461,6 +467,7 @@ export class JobLoop {
     this.subagentSessionStore = options.subagentSessionStore;
     this.onSubagentEvent = options.onSubagentEvent;
     this.modelOverride = options.modelOverride;
+    this.injectedAgentPresets = options.agentPresets;
     const seed = options.initialUsage ?? {};
     const seedPrompt = seed.promptTokens ?? 0;
     const seedCompletion = seed.completionTokens ?? 0;
@@ -530,14 +537,74 @@ export class JobLoop {
    * limitation — fresh server processes per child would multiply
    * connection cost under parallel delegation).
    */
+  private agentPresets(): Map<string, AgentPreset> {
+    if (this.injectedAgentPresets) return this.injectedAgentPresets;
+    if (!this.discoveredPresets) {
+      this.discoveredPresets = discoverAgentPresets({ cwd: this.executor.getProjectRoot() });
+    }
+    return this.discoveredPresets;
+  }
+
   private async runSubagent(req: TaskRequest): Promise<Record<string, unknown>> {
     const prompt = req.prompt;
     const title = req.title?.trim() || prompt.slice(0, 60);
+
+    // Markdown agent presets (#150): resolve before any session/event
+    // is created so refusals leave no trace sessions behind.
+    let preset: AgentPreset | undefined;
+    if (req.agent) {
+      const presets = this.agentPresets();
+      preset = presets.get(req.agent);
+      if (!preset) {
+        const available = [...presets.values()]
+          .filter((p) => !p.hidden)
+          .map((p) => p.name)
+          .sort();
+        return {
+          success: false,
+          error: `Unknown agent preset "${req.agent}". Available: ${available.length ? available.join(', ') : '(none discovered)'}`,
+          iterations: 0,
+          artifacts: [],
+          checks: [],
+          errors: [`Unknown agent preset: ${req.agent}`],
+        };
+      }
+      if (preset.permission === 'deny') {
+        return {
+          success: false,
+          error: `Agent preset "${preset.name}" has permission deny; delegation refused`,
+          iterations: 0,
+          artifacts: [],
+          checks: [],
+          errors: [`Agent preset refused (deny): ${preset.name}`],
+        };
+      }
+      if (preset.permission === 'ask') {
+        const port = this.approvalPort ?? new CliApprovalPort();
+        const approved = await port.request({
+          id: `preset-${preset.name}-${Date.now()}`,
+          tool: 'task',
+          permission: 'interaction',
+          risk: 'medium',
+          description: `Launch agent preset ${preset.name}`,
+          details: prompt.slice(0, 200),
+        });
+        if (!approved) {
+          return {
+            success: false,
+            error: `Agent preset "${preset.name}" launch rejected by user`,
+            iterations: 0,
+            artifacts: [],
+            checks: [],
+            errors: [`Agent preset launch rejected: ${preset.name}`],
+          };
+        }
+      }
+    }
+
     const parentRemaining = Math.max(1, this.maxIterations - this.currentIteration);
-    const requested =
-      Number.isFinite(req.maxIterations) && (req.maxIterations as number) > 0
-        ? Math.floor(req.maxIterations as number)
-        : 12;
+    const requestedRaw = req.maxIterations ?? preset?.maxIterations ?? 12;
+    const requested = Number.isFinite(requestedRaw) && requestedRaw > 0 ? Math.floor(requestedRaw) : 12;
     const budget = Math.min(requested, 20, parentRemaining);
 
     const store = this.subagentSessionStore;
@@ -563,6 +630,7 @@ export class JobLoop {
         subagentDepth: this.subagentDepth + 1,
         subagentSessionStore: store,
         onSubagentEvent: this.onSubagentEvent,
+        modelOverride: preset?.model ? (parseModelRef(preset.model) ?? this.modelOverride) : this.modelOverride,
         onCheckpoint:
           store && childSessionId
             ? (state: CheckpointState) =>
@@ -579,6 +647,10 @@ export class JobLoop {
             : undefined,
       },
     );
+
+    if (preset?.systemPrompt) {
+      child.setExecutionContext(preset.systemPrompt);
+    }
 
     const parentSignal = this.executor.abortSignal;
     const onAbort = (): void => {
