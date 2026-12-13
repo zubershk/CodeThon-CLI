@@ -14,7 +14,9 @@ export function redactSecrets(text: string): string {
   out = out.replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|nvapi-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{8,}|xox[baprs]-[A-Za-z0-9-]{8,})\b/g, '[REDACTED]');
   out = out.replace(/(\b(?:api[_-]?key|secret|token|password|passwd|credential|authorization|auth[_-]?token)\b\s*[:=]\s*)"[^"]*"/gi, '$1"[REDACTED]"');
   out = out.replace(/(\b(?:api[_-]?key|secret|token|password|passwd|credential|authorization|auth[_-]?token)\b\s*[:=]\s*)[^\s"',]+/gi, '$1[REDACTED]');
-  out = out.replace(/(\w+:\/\/)[^/@\s:]+:[^/@\s]+@/g, '$1[REDACTED]@');
+  // Bounded quantifiers: unbounded [^/\s:]+ backtracks quadratically on
+  // long word-char runs with no :// (e.g. a 1MB file of 'a's).
+  out = out.replace(/([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^/@\s:]{1,64}:[^/@\s]{1,128}@/g, '$1[REDACTED]@');
   return out;
 }
 
