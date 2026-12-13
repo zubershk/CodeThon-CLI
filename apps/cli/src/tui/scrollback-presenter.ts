@@ -5,6 +5,7 @@ import { stageForEvent } from '../ui/supernova';
 import { stripAnsi, truncateText } from '../ui/terminal-text';
 import { theme } from '../ui/theme';
 import type { ApprovalPortRequest } from '../utils/approval-port';
+import { resolveDisplayMode, type DisplayMode } from '../ui/display-mode';
 
 /**
  * Scrollback presenter (P3-02, ADR 0001): the single run renderer.
@@ -24,10 +25,12 @@ export interface DisplayContext {
   rows: number;
   isTTY: boolean;
   env: NodeJS.ProcessEnv;
+  /** Resolved display mode (color/motion/surface); computed from env+isTTY when omitted. */
+  mode?: DisplayMode;
 }
 
 export function resolveDisplayContext(overrides: Partial<DisplayContext> = {}): DisplayContext {
-  return {
+  const base: DisplayContext = {
     stdin: process.stdin,
     stdout: process.stdout,
     columns: process.stdout.columns ?? 80,
@@ -36,6 +39,10 @@ export function resolveDisplayContext(overrides: Partial<DisplayContext> = {}): 
     env: process.env,
     ...overrides,
   };
+  if (!base.mode) {
+    base.mode = resolveDisplayMode(base.env, { isTTY: base.isTTY });
+  }
+  return base;
 }
 
 /**
@@ -72,10 +79,28 @@ export interface ExecuteStartInfo {
 
 export class ScrollbackPresenter {
   private tokenBuffer = '';
+  private readonly mode: DisplayMode;
 
-  constructor(private readonly ctx: DisplayContext) {}
+  constructor(private readonly ctx: DisplayContext) {
+    this.mode = ctx.mode ?? resolveDisplayMode(ctx.env, { isTTY: ctx.isTTY });
+  }
 
   renderStart(info: ExecuteStartInfo): void {
+    if (this.mode.surface === 'screen-reader') {
+      const lines = [
+        '',
+        'CodeThon Auto Runtime',
+        `Goal: ${truncateText(info.goal, 100)}`,
+        `Model: ${info.model}`,
+        `Session: ${info.sessionId}`,
+        `Journal: ${info.journalPath}`,
+        `Approvals: ${info.askMode ? 'on' : 'off'}`,
+        `Dry run: ${info.dryRun ? 'on' : 'off'}`,
+        '',
+      ];
+      this.writeBlock(lines.join('\n') + '\n');
+      return;
+    }
     const border = theme.style('│', 'border');
     const row = (label: string, value: string): string =>
       `  ${border} ${theme.style(label.padEnd(10), 'textDim')}${value}`;
@@ -98,9 +123,10 @@ export class ScrollbackPresenter {
     this.writeLine(this.formatEventLine(event, startMs));
   }
 
-  /** Buffer generation tokens; flush each completed (scrubbed) line as it completes. */
+  /** Buffer generation tokens; flush each completed (scrubbed) line as it completes. Screen-reader mode buffers to milestones (#105). */
   writeToken(text: string): void {
     this.tokenBuffer += text;
+    if (this.mode.surface === 'screen-reader') return;
     let idx = this.tokenBuffer.indexOf('\n');
     while (idx >= 0) {
       const line = this.tokenBuffer.slice(0, idx);
@@ -123,7 +149,7 @@ export class ScrollbackPresenter {
       `  ◆ Approval needed — ${req.tool} (${req.risk})`,
       req.targetPath ? `  ${truncateText(req.targetPath, 100)}` : null,
       req.command ? `  $ ${truncateText(req.command, 100)}` : null,
-      ...(req.diffSummary ? req.diffSummary.split('\n').slice(0, 30).map(l => `  │ ${l}`) : []),
+      ...(req.diffSummary ? req.diffSummary.split('\n').slice(0, 30).map(l => this.mode.surface === 'screen-reader' ? `  ${l}` : `  │ ${l}`) : []),
       '  [y] approve · anything else rejects',
     ];
     this.writeBlock(lines.filter(Boolean).join('\n') + '\n');
@@ -177,6 +203,11 @@ export class ScrollbackPresenter {
 
   /** Same line format the legacy line mode used (supernova renderRuntimeEventLine), as a pure string. */
   formatEventLine(event: RuntimeEvent, startMs: number): string {
+    if (this.mode.surface === 'screen-reader') {
+      const stage = stageForEvent(event);
+      const type = event.type.toLowerCase().replace(/_/g, ' ');
+      return `  ${stage} ${type}: ${truncateText(event.message, 120)}`;
+    }
     const elapsed = Math.max(0, Math.floor((Date.parse(event.timestamp) - startMs) / 1000));
     const time = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`;
     const stage = stageForEvent(event).padEnd(8);
@@ -190,10 +221,14 @@ export class ScrollbackPresenter {
   }
 
   private writeLine(line: string): void {
-    this.ctx.stdout.write(line + '\n');
+    this.writeRaw(line + '\n');
   }
 
   private writeBlock(text: string): void {
-    this.ctx.stdout.write(text.endsWith('\n') ? text : text + '\n');
+    this.writeRaw(text.endsWith('\n') ? text : text + '\n');
+  }
+
+  private writeRaw(text: string): void {
+    this.ctx.stdout.write(this.mode.color ? text : stripAnsi(text));
   }
 }

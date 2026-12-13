@@ -1,7 +1,25 @@
 import ora from 'ora';
 import chalk from 'chalk';
+import { stripAnsi } from '../ui/terminal-text';
+import { currentDisplayMode } from '../ui/display-mode';
 
 export function createSpinner(text: string) {
+  // Reduced-motion / dumb / CI / screen-reader (#105): no animated
+  // frames and no cursor manipulation — the spinner degrades to plain
+  // textual status lines emitted at succeed/fail/info milestones.
+  const mode = currentDisplayMode();
+  if (!mode.motion) {
+    const plain = (msg?: string) => stripAnsi(msg || text);
+    return {
+      start: () => undefined as never,
+      succeed: (msg?: string) => { console.log(`  ◆ ${plain(msg)}`); },
+      fail: (msg?: string) => { console.log(`  ■ ${plain(msg)}`); },
+      info: (msg: string) => { console.log(`  ▶ ${plain(msg)}`); },
+      update: (_msg: string) => { /* milestone-only in degraded mode */ },
+      stop: () => { /* no-op */ },
+    };
+  }
+
   const spinner = ora({
     text: `${chalk.hex('#74d7ff')('\u25C6')}  ${text}`,
     color: 'cyan',

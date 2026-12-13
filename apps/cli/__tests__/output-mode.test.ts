@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseOutputFlag, withHumanOutputToStderr } from '../src/utils/output-mode';
+import { hasPrintFlag, parseOutputFlag, withHumanOutputToStderr } from '../src/utils/output-mode';
 
 describe('parseOutputFlag', () => {
   it('defaults to text with no flag', () => {
@@ -32,6 +32,21 @@ describe('parseOutputFlag', () => {
 
   it('stops scanning at --', () => {
     expect(parseOutputFlag(['status', '--', '-o', 'json']).mode).toBe('text');
+  });
+});
+
+describe('hasPrintFlag (#106)', () => {
+  it('detects -p/--print before and after the subcommand', () => {
+    expect(hasPrintFlag(['--print', 'execute', 'x'])).toBe(true);
+    expect(hasPrintFlag(['execute', '--print', 'x'])).toBe(true);
+    expect(hasPrintFlag(['-p', 'execute', 'x'])).toBe(true);
+    expect(hasPrintFlag(['execute', 'x'])).toBe(false);
+    expect(hasPrintFlag([])).toBe(false);
+  });
+
+  it('ignores -p belonging to a wrapped run command or after --', () => {
+    expect(hasPrintFlag(['run', 'ls', '-p'])).toBe(false);
+    expect(hasPrintFlag(['execute', '--', '--print'])).toBe(false);
   });
 });
 

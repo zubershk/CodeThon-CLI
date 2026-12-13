@@ -1,3 +1,5 @@
+import { currentDisplayMode } from './display-mode';
+
 export interface RGB {
   r: number;
   g: number;
@@ -51,41 +53,56 @@ export class Theme {
     return this.current;
   }
 
+  /**
+   * Color emission honors the resolved display mode (#105): under
+   * NO_COLOR / TERM=dumb / non-TTY / screen-reader the code emitters
+   * return '' and style()/gradient() degrade to raw text, so captures
+   * contain zero ESC sequences. Re-resolved per call so env changes
+   * (and tests) take effect without caching.
+   */
+  colorEnabled(): boolean {
+    return currentDisplayMode().color;
+  }
+
   rgb(color: RGB): string {
+    if (!this.colorEnabled()) return '';
     return `\x1b[38;2;${color.r};${color.g};${color.b}m`;
   }
 
   bgRgb(color: RGB): string {
+    if (!this.colorEnabled()) return '';
     return `\x1b[48;2;${color.r};${color.g};${color.b}m`;
   }
 
   reset(): string {
-    return '\x1b[0m';
+    return this.colorEnabled() ? '\x1b[0m' : '';
   }
 
   bold(): string {
-    return '\x1b[1m';
+    return this.colorEnabled() ? '\x1b[1m' : '';
   }
 
   dim(): string {
-    return '\x1b[2m';
+    return this.colorEnabled() ? '\x1b[2m' : '';
   }
 
   italic(): string {
-    return '\x1b[3m';
+    return this.colorEnabled() ? '\x1b[3m' : '';
   }
 
   underline(): string {
-    return '\x1b[4m';
+    return this.colorEnabled() ? '\x1b[4m' : '';
   }
 
   style(text: string, color: keyof ThemeColors, ...modifiers: Array<'bold' | 'dim' | 'italic' | 'underline'>): string {
+    if (!this.colorEnabled()) return text;
     const colorCode = this.rgb(this.current[color]);
     const modCodes = modifiers.map(m => this[m]()).join('');
     return `${colorCode}${modCodes}${text}${this.reset()}`;
   }
 
   gradient(text: string, startColor: RGB, endColor: RGB): string {
+    if (!this.colorEnabled()) return text;
     let result = '';
     for (let i = 0; i < text.length; i++) {
       const t = text.length > 1 ? i / (text.length - 1) : 0;

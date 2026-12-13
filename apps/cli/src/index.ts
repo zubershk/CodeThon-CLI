@@ -55,7 +55,8 @@ import {
 } from './commands';
 import { logger } from './utils';
 import { GracefulShutdown } from './features/recovery';
-import { parseOutputFlag, withHumanOutputToStderr } from './utils/output-mode';
+import { hasPrintFlag, parseOutputFlag, withHumanOutputToStderr } from './utils/output-mode';
+import { resolveDisplayMode } from './ui/display-mode';
 
 
 import fs from 'fs';
@@ -108,6 +109,7 @@ program
   .version(CODETHON_VERSION)
   .option('--debug', 'enable verbose debug output')
   .option('-o, --output <format>', 'output format (text|json)', 'text')
+  .option('-p, --print', '--print mode (execute/build): progress to stderr, final summary only to stdout')
   .option('-a, --ask', 'require approval before running commands or modifying files')
   .option('-n, --dry-run', 'show what would be done without making changes')
   .option('--tui', 'force the terminal workspace when the terminal supports it')
@@ -116,7 +118,7 @@ program
   .option('--resume <session-id>', 'resume a REPL session by id')
   .option('--fork <session-id[@seq]>', 'fork a session (optionally at a message seq) and open the REPL on the fork');
 
-async function ensureAiReady(commandName: string, output: string): Promise<{ success: boolean; message: string } | null> {
+async function ensureAiReady(commandName: string, output: string, isPrint = false): Promise<{ success: boolean; message: string } | null> {
   const check = validateProviderConfig();
   if (check.ok) return null;
 
@@ -129,7 +131,8 @@ async function ensureAiReady(commandName: string, output: string): Promise<{ suc
     { command: 'onboard', description: 'Run the full guided setup flow.' },
   ]);
 
-  if (!process.stdout.isTTY || !process.stdin.isTTY || output === 'json') {
+  // --print is non-interactive (#106): never prompt for setup, fail fast.
+  if (!process.stdout.isTTY || !process.stdin.isTTY || output === 'json' || isPrint) {
     return { success: false, message: check.message };
   }
 
@@ -156,11 +159,14 @@ async function ensureAiReady(commandName: string, output: string): Promise<{ suc
 function runHandler<T extends { success: boolean; message: string }>(fn: () => Promise<T>, options?: { requiresAI?: boolean; commandName?: string }): void {
   const output = program.getOptionValue('output') as string;
   const isJson = output === 'json';
+  // --print (#106): scanned from raw argv so the flag works before or
+  // after the subcommand, like --output.
+  const isPrint = hasPrintFlag(process.argv.slice(2)) && !isJson;
   const commandName = options?.commandName || currentCommandLabel();
   const startedAt = Date.now();
   const execute = async (): Promise<T> => {
     if (options?.requiresAI) {
-      const preflight = await ensureAiReady(commandName || 'This command', output);
+      const preflight = await ensureAiReady(commandName || 'This command', output, isPrint);
       if (preflight) {
         return preflight as T;
       }
@@ -168,13 +174,13 @@ function runHandler<T extends { success: boolean; message: string }>(fn: () => P
     return fn();
   };
   Promise.resolve()
-    .then(async () => (isJson ? withHumanOutputToStderr(execute) : execute()))
+    .then(async () => ((isJson || isPrint) ? withHumanOutputToStderr(execute) : execute()))
     .then(async result => {
     if (isJson) {
       const error = (result as { error?: string }).error ?? (result.success ? undefined : result.message);
       console.log(JSON.stringify(error === undefined ? result : { ...result, error }, null, 2));
     }
-    if (!isJson) {
+    if (!isJson && !isPrint) {
       const durationMs = Date.now() - startedAt;
       const took = durationMs < 1000 ? `${durationMs}ms` : `${(durationMs / 1000).toFixed(1)}s`;
       logger.info(`◆ ${commandName} · ${took} · ${result.success ? 'complete' : 'failed'}`);
@@ -185,6 +191,12 @@ function runHandler<T extends { success: boolean; message: string }>(fn: () => P
     if (isJson) {
       process.stderr.write(`■ ${message}\n`);
       console.log(JSON.stringify({ success: false, error: message }, null, 2));
+      process.exitCode = 1;
+      return;
+    }
+    if (isPrint) {
+      // Keep stdout clean even on failure (#106).
+      process.stderr.write(`■ ${message}\n`);
       process.exitCode = 1;
       return;
     }
@@ -336,7 +348,7 @@ program
   .action((goal?: string) => runHandler(() => {
     const ask = program.getOptionValue('ask') as boolean;
     const dryRun = program.getOptionValue('dryRun') as boolean;
-    return buildCommand(goal, ask, dryRun);
+    return buildCommand(goal, ask, dryRun, { printMode: hasPrintFlag(process.argv.slice(2)) });
   }, { requiresAI: true, commandName: 'ct build' }));
 
 program
@@ -358,7 +370,7 @@ program
     const dryRun = program.getOptionValue('dryRun') as boolean;
     const tui = program.getOptionValue('tui') !== false;
     const resume = opts?.resume === true ? {} : opts?.resume ? { sessionId: opts.resume } : undefined;
-    return executeCommand(goal.join(' '), ask, dryRun, tui, resume);
+    return executeCommand(goal.join(' '), ask, dryRun, tui, resume, { printMode: hasPrintFlag(process.argv.slice(2)) });
   }, { requiresAI: true, commandName: 'ct execute' }));
 
 program
@@ -371,7 +383,7 @@ program
     const dryRun = program.getOptionValue('dryRun') as boolean;
     const tui = program.getOptionValue('tui') !== false;
     const resume = opts?.resume === true ? {} : opts?.resume ? { sessionId: opts.resume } : undefined;
-    return executeCommand(goal.join(' '), ask, dryRun, tui, resume);
+    return executeCommand(goal.join(' '), ask, dryRun, tui, resume, { printMode: hasPrintFlag(process.argv.slice(2)) });
   }, { requiresAI: true, commandName: 'ct execute' }));
 
 program
@@ -541,6 +553,24 @@ program.exitOverride();
     return;
   }
   const isJsonOutput = outputFlag.mode === 'json';
+  const printFlag = hasPrintFlag(process.argv.slice(2));
+  if (printFlag && isJsonOutput) {
+    console.error('[codethon] --print cannot be combined with --output json. Pass one or the other.');
+    process.exitCode = 1;
+    return;
+  }
+  if (printFlag) {
+    const printCommand = firstPositionalArg(process.argv.slice(2));
+    if (printCommand !== 'execute' && printCommand !== 'auto' && printCommand !== 'build') {
+      console.error(`[codethon] --print is only supported for "ct execute" and "ct build"${printCommand ? ` (got "ct ${printCommand}")` : ''}. Remove --print or use a supported command.`);
+      process.exitCode = 1;
+      return;
+    }
+  }
+  // Splash/hero are box-art surfaces: suppressed in --print (clean
+  // stdout) and screen-reader mode (#105/#106).
+  const displayMode = resolveDisplayMode(process.env, { isTTY: Boolean(process.stdout.isTTY) });
+  const suppressSplash = printFlag || displayMode.surface === 'screen-reader';
   const firstArg = process.argv[2];
   const hasCommandValue = process.argv.slice(3).some(arg => !arg.startsWith('-'));
   const llm = getLLMConfig();
@@ -550,8 +580,8 @@ program.exitOverride();
   // open the workspace — unless they asked for --version/--help instead).
   const userArgv = process.argv.slice(2);
   if (firstPositionalArg(userArgv) === undefined && !hasCliFlag(userArgv, '--version', '-V', '--help', '-h')) {
-    process.stdout.write(showSplash());
-    if (!providerCheck.ok) {
+    if (!suppressSplash) process.stdout.write(showSplash());
+    if (!providerCheck.ok && !suppressSplash) {
       printHero(
         'Setup required',
         'No working AI provider is configured yet. CodeThon will guide you through setup before opening the OLED workspace.',
@@ -586,7 +616,7 @@ program.exitOverride();
 
   // Show help
   if (firstArg === '--help' || firstArg === '-h' || firstArg === 'help' || firstArg === 'commands' || firstArg === '?') {
-    process.stdout.write(showSplash());
+    if (!suppressSplash) process.stdout.write(showSplash());
     const { showCategorizedHelp } = await import('./utils/help');
     showCategorizedHelp();
     return;
@@ -596,7 +626,7 @@ program.exitOverride();
   if ((firstArg === 'execute' && !hasCommandValue) || (firstArg === 'run' && !hasCommandValue)) {
     // Let Commander print the usage error directly. A "Running..." banner before a missing-arg
     // error makes the CLI feel broken.
-  } else if (!isJsonOutput && (firstArg === 'execute' || firstArg === 'build' || firstArg === 'plan' || firstArg === 'init' || firstArg === 'model')) {
+  } else if (!suppressSplash && !isJsonOutput && (firstArg === 'execute' || firstArg === 'build' || firstArg === 'plan' || firstArg === 'init' || firstArg === 'model')) {
     process.stdout.write(showMiniSplash());
     if (firstArg !== 'init') {
       printHero(
