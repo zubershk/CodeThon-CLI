@@ -81,7 +81,6 @@ import { migrateLegacyStores } from './sessions/legacy-migration';
 import { printActionHints, printHero } from './utils/experience';
 import { commandLabelFromArgv, findScopedCommandSuggestions, firstPositionalArg, formatCliUsage, hasCliFlag } from './utils/command-registry';
 import { theme } from './ui/theme';
-import { renderCommandWorkspaceSummary, shouldRenderCommandWorkspace } from './tui/ink-command-workspace';
 const repoRoot = getRepoRoot();
 if (repoRoot) {
   // One-time (idempotent) import of legacy journals/checkpoints/project
@@ -158,7 +157,6 @@ async function ensureAiReady(commandName: string, output: string): Promise<{ suc
 function runHandler<T extends { success: boolean; message: string }>(fn: () => Promise<T>, options?: { requiresAI?: boolean; commandName?: string }): void {
   const output = program.getOptionValue('output') as string;
   const isJson = output === 'json';
-  const tuiEnabled = program.getOptionValue('tui') !== false;
   const commandName = options?.commandName || currentCommandLabel();
   const startedAt = Date.now();
   const execute = async (): Promise<T> => {
@@ -177,16 +175,10 @@ function runHandler<T extends { success: boolean; message: string }>(fn: () => P
       const error = (result as { error?: string }).error ?? (result.success ? undefined : result.message);
       console.log(JSON.stringify(error === undefined ? result : { ...result, error }, null, 2));
     }
-    if (shouldRenderCommandWorkspace(commandName, output, tuiEnabled)) {
-      const llm = getLLMConfig();
-      await renderCommandWorkspaceSummary({
-        command: commandName,
-        result,
-        durationMs: Date.now() - startedAt,
-        provider: llm.provider,
-        model: llm.model || 'not set',
-        cwd: process.cwd(),
-      });
+    if (!isJson) {
+      const durationMs = Date.now() - startedAt;
+      const took = durationMs < 1000 ? `${durationMs}ms` : `${(durationMs / 1000).toFixed(1)}s`;
+      logger.info(`◆ ${commandName} · ${took} · ${result.success ? 'complete' : 'failed'}`);
     }
     if (!result.success) process.exitCode = 1;
   }).catch(error => {
