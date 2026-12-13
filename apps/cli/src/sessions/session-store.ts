@@ -420,7 +420,11 @@ function acquireLockFile(lockPath: string, staleLockMs: number, lockTimeoutMs: n
       }
       return token;
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      // Windows surfaces lock contention as EPERM (not EEXIST) while the
+      // holder's create fd is still open - treat it as contention, same
+      // as POSIX EEXIST (observed flaking the project-lock race on Node 20).
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'EEXIST' && code !== 'EPERM') throw err;
     }
     // Best-effort stale recovery: a lock untouched for staleLockMs is
     // presumed abandoned by a dead holder. Re-stat right before unlink
