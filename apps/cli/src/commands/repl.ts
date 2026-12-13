@@ -230,7 +230,7 @@ export interface OpenReplSession {
 
 let replSessionState: OpenReplSession | null = null;
 
-/** Parse a fork spec: `<session-id>` or `<session-id>@<seq>` (fork-at-message, OpenCode-style). */
+/** Parse a fork spec: `<session-id>` or `<session-id>@<seq>` (fork-at-message). */
 export function parseForkSpec(spec: string): { sessionId: string; uptoSeq?: number } {
   const at = spec.lastIndexOf('@');
   if (at > 0) {
