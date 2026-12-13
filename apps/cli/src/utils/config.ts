@@ -1,7 +1,6 @@
 import Conf from 'conf';
 import fs from 'fs';
 import path from 'path';
-import { spawnSync } from 'child_process';
 import type { ProviderType } from '../llm/providers/index';
 import { getOnboardingState } from '../features/onboarding';
 import { getCodeThonHome } from './home';
@@ -87,9 +86,15 @@ function loadSessions(): SessionMap {
     // discard every repo->project mapping without a trace.
     const backupPath = `${sessionFile}.corrupt`;
     if (!fs.existsSync(backupPath)) {
-      try { fs.copyFileSync(sessionFile, backupPath); } catch { /* ignore */ }
+      try {
+        fs.copyFileSync(sessionFile, backupPath);
+      } catch {
+        /* ignore */
+      }
     }
-    console.error(`[codethon] warning: corrupt sessions file at ${sessionFile}; backing up to ${backupPath} and starting empty`);
+    console.error(
+      `[codethon] warning: corrupt sessions file at ${sessionFile}; backing up to ${backupPath} and starting empty`,
+    );
     return {};
   }
   // Compat shim: legacy entries were keyed by raw unresolved paths.
@@ -114,7 +119,11 @@ function saveSessions(sessions: SessionMap): void {
 
 function realpathOrResolved(p: string): string {
   const resolved = path.resolve(p);
-  try { return fs.realpathSync(resolved); } catch { return resolved; }
+  try {
+    return fs.realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
 }
 
 /**
@@ -209,9 +218,7 @@ export function getLLMConfig(): LLMConfig {
     if (oaiKey.startsWith('nvapi-')) apiKey = oaiKey;
   }
   const baseEnvKey = PROVIDER_BASE_URL_ENV[config.provider];
-  const envBaseURL = (baseEnvKey ? process.env[baseEnvKey] : undefined)
-    || process.env.CODETHON_BASE_URL
-    || undefined;
+  const envBaseURL = (baseEnvKey ? process.env[baseEnvKey] : undefined) || process.env.CODETHON_BASE_URL || undefined;
   return { ...config, apiKey: apiKey || config.apiKey, baseURL: envBaseURL || config.baseURL };
 }
 
@@ -224,9 +231,7 @@ export function validateProviderConfig(): { ok: true } | { ok: false; message: s
     const envKey = ENV_KEY_MAP[config.provider] || 'API_KEY';
     const onboarding = getOnboardingState();
     const looksPreviouslyConfigured =
-      onboarding.completed &&
-      onboarding.provider === config.provider &&
-      onboarding.apiKeySet;
+      onboarding.completed && onboarding.provider === config.provider && onboarding.apiKeySet;
 
     return {
       ok: false,
@@ -255,7 +260,11 @@ export function getConfigPath(): string {
 export function resetConfig(): void {
   getStore().clear();
   const onboardingPath = path.join(getCodeThonHome(), 'onboarding.json');
-  try { if (fs.existsSync(onboardingPath)) fs.unlinkSync(onboardingPath); } catch { /* ignore */ }
+  try {
+    if (fs.existsSync(onboardingPath)) fs.unlinkSync(onboardingPath);
+  } catch {
+    /* ignore */
+  }
   // Don't clear sessions, just the global config
 }
 

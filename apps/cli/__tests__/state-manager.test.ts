@@ -6,7 +6,11 @@ import fs from 'fs';
 
 function cleanupAll() {
   const dir = getProjectsDir();
-  try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* */ }
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch {
+    /* */
+  }
   setCurrentProjectId(null);
 }
 

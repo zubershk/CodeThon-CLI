@@ -17,7 +17,10 @@ beforeAll(() => {
   projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codethon-flags-'));
   fs.writeFileSync(
     path.join(projectDir, 'package.json'),
-    JSON.stringify({ name: 'flags-fixture', scripts: { build: `node -e "require('fs').writeFileSync('marker.txt','ran')"` } }),
+    JSON.stringify({
+      name: 'flags-fixture',
+      scripts: { build: `node -e "require('fs').writeFileSync('marker.txt','ran')"` },
+    }),
     'utf-8',
   );
 });
@@ -42,7 +45,9 @@ describe('clampCommandTimeout', () => {
 
 describe('approval fail-closed', () => {
   it.skipIf(interactive)('requireApproval denies without a terminal instead of hanging', async () => {
-    await expect(requireApproval({ type: 'command', description: 'echo hi', details: 'test', risk: 'low' })).resolves.toBe(false);
+    await expect(
+      requireApproval({ type: 'command', description: 'echo hi', details: 'test', risk: 'low' }),
+    ).resolves.toBe(false);
   });
 
   it.skipIf(interactive)('askYesNo answers no without a terminal instead of hanging on EOF', async () => {
@@ -75,7 +80,7 @@ describe('BuildEngine.autoFix flags', () => {
   it('--dry-run runs no build commands and writes nothing', async () => {
     const tokens: string[] = [];
     const engine = new BuildEngine(projectDir, false, true);
-    const result = await engine.autoFix(token => tokens.push(token));
+    const result = await engine.autoFix((token) => tokens.push(token));
     expect(result.filesFixed).toBe(0);
     expect(tokens.join('')).toContain('[DRY RUN]');
     expect(fs.existsSync(path.join(projectDir, 'marker.txt'))).toBe(false);

@@ -1,0 +1,16 @@
+# Prettier (endOfLine: lf) is the formatting gate (#136): Windows
+# checkouts with core.autocrlf would otherwise produce CRLF working
+# copies that fail format:check everywhere. Pin LF for text files.
+*.ts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.txt text eol=lf
+*.ps1 text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf

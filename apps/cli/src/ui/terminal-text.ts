@@ -18,51 +18,50 @@ export function stripAnsi(text: string): string {
 
 const ANSI_SEGMENT_RE = /(\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~]))/g;
 
-const segmenter: Intl.Segmenter | null = typeof Intl !== 'undefined' && 'Segmenter' in Intl
-  ? new Intl.Segmenter('en', { granularity: 'grapheme' })
-  : null;
+const segmenter: Intl.Segmenter | null =
+  typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('en', { granularity: 'grapheme' }) : null;
 
 /** Split into grapheme clusters (never splits surrogate pairs, ZWJ sequences, flags, or combining sequences). */
 export function segmentGraphemes(text: string): string[] {
   if (!segmenter) return Array.from(text);
-  return Array.from(segmenter.segment(text), s => s.segment);
+  return Array.from(segmenter.segment(text), (s) => s.segment);
 }
 
 const WIDE_RANGES: Array<[number, number]> = [
-  [0x1100, 0x115F],
-  [0x2329, 0x232A],
-  [0x2E80, 0x303E],
-  [0x3041, 0x33FF],
-  [0x3400, 0x4DBF],
-  [0x4E00, 0x9FFF],
-  [0xA000, 0xA4CF],
-  [0xAC00, 0xD7A3],
-  [0xF900, 0xFAFF],
-  [0xFE10, 0xFE19],
-  [0xFE30, 0xFE52],
-  [0xFE54, 0xFE66],
-  [0xFE68, 0xFE6B],
-  [0xFF00, 0xFF60],
-  [0xFFE0, 0xFFE6],
-  [0x16FE0, 0x16FE4F],
-  [0x17000, 0x187F7],
-  [0x18800, 0x18CD5],
-  [0x1B000, 0x1B2FB],
-  [0x1F004, 0x1F004],
-  [0x1F0CF, 0x1F0CF],
-  [0x1F18E, 0x1F18E],
-  [0x1F191, 0x1F19A],
-  [0x1F200, 0x1F202],
-  [0x1F210, 0x1F23B],
-  [0x1F240, 0x1F248],
-  [0x1F250, 0x1F251],
-  [0x1F260, 0x1F265],
-  [0x1F300, 0x1F64F],
-  [0x1F680, 0x1F6FF],
-  [0x1F900, 0x1F9FF],
-  [0x1FA70, 0x1FAFF],
-  [0x20000, 0x2FFFD],
-  [0x30000, 0x3FFFD],
+  [0x1100, 0x115f],
+  [0x2329, 0x232a],
+  [0x2e80, 0x303e],
+  [0x3041, 0x33ff],
+  [0x3400, 0x4dbf],
+  [0x4e00, 0x9fff],
+  [0xa000, 0xa4cf],
+  [0xac00, 0xd7a3],
+  [0xf900, 0xfaff],
+  [0xfe10, 0xfe19],
+  [0xfe30, 0xfe52],
+  [0xfe54, 0xfe66],
+  [0xfe68, 0xfe6b],
+  [0xff00, 0xff60],
+  [0xffe0, 0xffe6],
+  [0x16fe0, 0x16fe4f],
+  [0x17000, 0x187f7],
+  [0x18800, 0x18cd5],
+  [0x1b000, 0x1b2fb],
+  [0x1f004, 0x1f004],
+  [0x1f0cf, 0x1f0cf],
+  [0x1f18e, 0x1f18e],
+  [0x1f191, 0x1f19a],
+  [0x1f200, 0x1f202],
+  [0x1f210, 0x1f23b],
+  [0x1f240, 0x1f248],
+  [0x1f250, 0x1f251],
+  [0x1f260, 0x1f265],
+  [0x1f300, 0x1f64f],
+  [0x1f680, 0x1f6ff],
+  [0x1f900, 0x1f9ff],
+  [0x1fa70, 0x1faff],
+  [0x20000, 0x2fffd],
+  [0x30000, 0x3fffd],
 ];
 
 const EXTENDED_PICTOGRAPHIC_RE = /\p{Extended_Pictographic}/u;
@@ -70,11 +69,11 @@ const EXTENDED_PICTOGRAPHIC_RE = /\p{Extended_Pictographic}/u;
 export function graphemeWidth(grapheme: string): number {
   if (!grapheme) return 0;
   if (grapheme === '\t') return 1;
-  const codePoints = Array.from(grapheme, ch => ch.codePointAt(0) ?? 0);
-  if (codePoints.length > 0 && codePoints.every(cp => cp < 32 || (cp >= 0x7f && cp < 0xa0))) return 0;
+  const codePoints = Array.from(grapheme, (ch) => ch.codePointAt(0) ?? 0);
+  if (codePoints.length > 0 && codePoints.every((cp) => cp < 32 || (cp >= 0x7f && cp < 0xa0))) return 0;
   if (grapheme.includes('\uFE0F')) return 2;
   if (EXTENDED_PICTOGRAPHIC_RE.test(grapheme)) return 2;
-  if (codePoints.some(cp => WIDE_RANGES.some(([lo, hi]) => cp >= lo && cp <= hi))) return 2;
+  if (codePoints.some((cp) => WIDE_RANGES.some(([lo, hi]) => cp >= lo && cp <= hi))) return 2;
   return 1;
 }
 
@@ -84,7 +83,7 @@ function isAnsiSegment(segment: string): boolean {
 
 /** Grapheme segments with ANSI sequences kept as separate zero-width segments. */
 function graphemeSegmentsWithAnsi(text: string): string[] {
-  const parts = text.split(ANSI_SEGMENT_RE).filter(part => part.length > 0);
+  const parts = text.split(ANSI_SEGMENT_RE).filter((part) => part.length > 0);
   const out: string[] = [];
   for (const part of parts) {
     if (isAnsiSegment(part)) out.push(part);
@@ -193,7 +192,12 @@ export interface PromptLayout {
  * index (not a UTF-16 code-unit index); callers with code-unit cursors
  * convert via segmentGraphemes(input.slice(0, cursor)).length.
  */
-export function buildPromptLayout(input: string, cursorPos: number, terminalWidth: number, promptWidth: number): PromptLayout {
+export function buildPromptLayout(
+  input: string,
+  cursorPos: number,
+  terminalWidth: number,
+  promptWidth: number,
+): PromptLayout {
   const safeWidth = Math.max(8, terminalWidth);
   const graphemes = segmentGraphemes(input);
   const lines: string[] = [];

@@ -40,7 +40,11 @@ afterEach(() => {
   if (suiteHome === undefined) delete process.env.CODETHON_HOME;
   else process.env.CODETHON_HOME = suiteHome;
   for (const d of tempDirs.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 });
 
@@ -78,7 +82,11 @@ describe('canonicalProjectKey (#70)', () => {
       expect(getSessionProjectId(link)).toBe('p-sym');
       expect(canonicalProjectKey(link)).toBe(canonicalProjectKey(real));
     } finally {
-      try { fs.unlinkSync(link); } catch { /* ignore */ }
+      try {
+        fs.unlinkSync(link);
+      } catch {
+        /* ignore */
+      }
     }
   });
 

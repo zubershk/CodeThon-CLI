@@ -21,13 +21,10 @@ export async function launchCommand(): Promise<CommandResult> {
   try {
     let full = '';
 
-    await agent.runStream(
-      `Project: ${project.idea}\nStack: ${project.stack}`,
-      (token) => {
-        full += token;
-        stream.write(token);
-      }
-    );
+    await agent.runStream(`Project: ${project.idea}\nStack: ${project.stack}`, (token) => {
+      full += token;
+      stream.write(token);
+    });
     stream.end();
 
     process.stdout.write('\n');

@@ -12,27 +12,27 @@ import {
 
 describe('command registry completeness', () => {
   it('includes auth remove and logout (previously collapsed by name dedupe)', () => {
-    const usages = COMMAND_ENTRIES.map(e => e.usage);
+    const usages = COMMAND_ENTRIES.map((e) => e.usage);
     expect(usages).toContain('auth remove [provider]');
     expect(usages).toContain('auth logout');
-    expect(UNIQUE_COMMANDS.map(e => e.usage)).toContain('auth remove [provider]');
-    expect(UNIQUE_COMMANDS.map(e => e.usage)).toContain('auth logout');
+    expect(UNIQUE_COMMANDS.map((e) => e.usage)).toContain('auth remove [provider]');
+    expect(UNIQUE_COMMANDS.map((e) => e.usage)).toContain('auth logout');
   });
 
   it('has no duplicate name+usage entries and every entry is complete', () => {
-    const keys = COMMAND_ENTRIES.map(e => `${e.name}:${e.usage}`);
+    const keys = COMMAND_ENTRIES.map((e) => `${e.name}:${e.usage}`);
     expect(new Set(keys).size).toBe(keys.length);
     for (const entry of COMMAND_ENTRIES) {
       expect(entry.usage.length).toBeGreaterThan(0);
       expect(entry.slash.length).toBeGreaterThan(0);
       expect(entry.description.length).toBeGreaterThan(0);
-      expect(COMMAND_CATEGORIES.some(c => c.name === entry.category)).toBe(true);
+      expect(COMMAND_CATEGORIES.some((c) => c.name === entry.category)).toBe(true);
     }
   });
 
   it('surfaces auth subcommands in suggestions', () => {
     const suggestions = findScopedCommandSuggestions('auth', 'cli');
-    const usages = suggestions.map(e => e.usage);
+    const usages = suggestions.map((e) => e.usage);
     expect(usages).toContain('auth remove [provider]');
     expect(usages).toContain('auth logout');
   });

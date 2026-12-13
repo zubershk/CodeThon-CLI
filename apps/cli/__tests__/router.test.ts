@@ -46,7 +46,7 @@ beforeEach(() => {
 describe('orderCandidates', () => {
   it('puts strategy preferredModels first, then the rest in rank order', () => {
     const ordered = orderCandidates(MODELS, 'code-generation');
-    expect(ordered.map(m => m.modelId)).toEqual([
+    expect(ordered.map((m) => m.modelId)).toEqual([
       'gpt-4o',
       'claude-3-5-sonnet-20241022',
       'deepseek-chat',
@@ -104,9 +104,15 @@ describe('callWithFallback', () => {
   });
 
   it('aborts promptly when the parent signal fires', async () => {
-    mockState.behaviors.set('gpt-4o', (req: { abortSignal?: AbortSignal }) => new Promise((_, reject) => {
-      req.abortSignal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
-    }));
+    mockState.behaviors.set(
+      'gpt-4o',
+      (req: { abortSignal?: AbortSignal }) =>
+        new Promise((_, reject) => {
+          req.abortSignal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), {
+            once: true,
+          });
+        }),
+    );
     const router = new LLMRouter();
     const controller = new AbortController();
 

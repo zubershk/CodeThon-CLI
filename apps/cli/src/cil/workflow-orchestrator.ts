@@ -13,17 +13,53 @@ const PHASE_TRANSITIONS: Record<SprintPhase, SprintPhase[]> = {
 
 const PHASE_STEPS: Record<SprintPhase, WorkflowStep[]> = {
   ideation: [
-    { command: 'init', label: 'Initialize', description: 'Define your project idea and stack', agent: 'system', status: 'current' },
-    { command: 'roadmap', label: 'Create Roadmap', description: 'Generate milestones and tasks', agent: 'pm', status: 'pending' },
+    {
+      command: 'init',
+      label: 'Initialize',
+      description: 'Define your project idea and stack',
+      agent: 'system',
+      status: 'current',
+    },
+    {
+      command: 'roadmap',
+      label: 'Create Roadmap',
+      description: 'Generate milestones and tasks',
+      agent: 'pm',
+      status: 'pending',
+    },
   ],
   planning: [
     { command: 'roadmap', label: 'Roadmap', description: 'Your project roadmap', agent: 'pm', status: 'done' },
-    { command: 'architect', label: 'Design Architecture', description: 'Plan your tech stack and structure', agent: 'architect', status: 'current' },
-    { command: 'scaffold', label: 'Scaffold Project', description: 'Generate starter code', agent: 'builder', status: 'pending' },
+    {
+      command: 'architect',
+      label: 'Design Architecture',
+      description: 'Plan your tech stack and structure',
+      agent: 'architect',
+      status: 'current',
+    },
+    {
+      command: 'scaffold',
+      label: 'Scaffold Project',
+      description: 'Generate starter code',
+      agent: 'builder',
+      status: 'pending',
+    },
   ],
   building: [
-    { command: 'architect', label: 'Architecture', description: 'Your architecture is ready', agent: 'architect', status: 'done' },
-    { command: 'scaffold', label: 'Scaffolding', description: 'Project structure created', agent: 'builder', status: 'done' },
+    {
+      command: 'architect',
+      label: 'Architecture',
+      description: 'Your architecture is ready',
+      agent: 'architect',
+      status: 'done',
+    },
+    {
+      command: 'scaffold',
+      label: 'Scaffolding',
+      description: 'Project structure created',
+      agent: 'builder',
+      status: 'done',
+    },
     { command: 'debug', label: 'Debug', description: 'Fix issues as they arise', agent: 'debug', status: 'current' },
   ],
   debugging: [
@@ -32,13 +68,31 @@ const PHASE_STEPS: Record<SprintPhase, WorkflowStep[]> = {
   ],
   deploying: [
     { command: 'deploy', label: 'Deploy', description: 'Application deployed', agent: 'devops', status: 'done' },
-    { command: 'readme', label: 'Write README', description: 'Document your project', agent: 'launch', status: 'current' },
-    { command: 'launch', label: 'Launch Assets', description: 'Generate submission content', agent: 'launch', status: 'pending' },
+    {
+      command: 'readme',
+      label: 'Write README',
+      description: 'Document your project',
+      agent: 'launch',
+      status: 'current',
+    },
+    {
+      command: 'launch',
+      label: 'Launch Assets',
+      description: 'Generate submission content',
+      agent: 'launch',
+      status: 'pending',
+    },
   ],
   launching: [
     { command: 'readme', label: 'README', description: 'Documentation ready', agent: 'launch', status: 'done' },
     { command: 'launch', label: 'Launch', description: 'Generate launch assets', agent: 'launch', status: 'done' },
-    { command: 'startup', label: 'Startup Mode', description: 'Evaluate business potential', agent: 'startup', status: 'pending' },
+    {
+      command: 'startup',
+      label: 'Startup Mode',
+      description: 'Evaluate business potential',
+      agent: 'startup',
+      status: 'pending',
+    },
   ],
   done: [],
 };
@@ -62,7 +116,6 @@ export class WorkflowOrchestrator {
 
     const phase = project.sprintPhase;
     const steps = PHASE_STEPS[phase] || [];
-    const doneSteps = steps.filter((s) => s.status === 'done').length;
     const totalSteps = steps.length;
     const currentIndex = steps.findIndex((s) => s.status === 'current');
 
@@ -145,8 +198,6 @@ export class WorkflowOrchestrator {
       learn: 'Learn more about the tools you are using',
     };
 
-    return next
-      .map((cmd) => reasons[cmd] || `Run ${cmd} to continue`)
-      .join('. ');
+    return next.map((cmd) => reasons[cmd] || `Run ${cmd} to continue`).join('. ');
   }
 }

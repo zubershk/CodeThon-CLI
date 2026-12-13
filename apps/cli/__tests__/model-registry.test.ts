@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { MODEL_REGISTRY, getDefaultModelId, getModelInfo, listModels, supportsNativeTools } from '../src/llm/model-registry';
+import { MODEL_REGISTRY, getDefaultModelId, getModelInfo, supportsNativeTools } from '../src/llm/model-registry';
 import { createProvider } from '../src/llm/providers/index';
 import { rankModelsByUseCase, type DetectedModel } from '../src/llm/auto-detect';
 import { AVAILABLE_MODELS } from '../src/vendor/shared-types/index';
 
 describe('MODEL_REGISTRY', () => {
   it('has no duplicate provider+model entries', () => {
-    const keys = MODEL_REGISTRY.map(m => `${m.provider}:${m.modelId}`);
+    const keys = MODEL_REGISTRY.map((m) => `${m.provider}:${m.modelId}`);
     expect(new Set(keys).size).toBe(keys.length);
   });
 
@@ -43,9 +43,9 @@ describe('MODEL_REGISTRY', () => {
 
   it('derived AVAILABLE_MODELS (shared-types) mirrors the registry', () => {
     expect(AVAILABLE_MODELS).toHaveLength(MODEL_REGISTRY.length);
-    const gpt4o = AVAILABLE_MODELS.find(m => m.id === 'gpt-4o');
+    const gpt4o = AVAILABLE_MODELS.find((m) => m.id === 'gpt-4o');
     expect(gpt4o?.pricing).toBe('$2.5/$10');
-    expect(AVAILABLE_MODELS.find(m => m.id === 'deepseek-ai/deepseek-v4-flash')?.pricing).toBe('Free');
+    expect(AVAILABLE_MODELS.find((m) => m.id === 'deepseek-ai/deepseek-v4-flash')?.pricing).toBe('Free');
   });
 });
 

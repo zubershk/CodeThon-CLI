@@ -6,11 +6,14 @@ import { executeCommand } from '../runtime';
 import { createSpinner, logger } from '../utils';
 import { ensureDir, writeFile } from '../utils/file-utils';
 import { TEMPLATES } from '../templates/templates';
-import type { Template } from '../templates/templates';
 import { promptSelect } from '../utils/prompt';
 import { requireApproval } from '../utils/approval';
 
-export async function scaffoldCommand(targetDir?: string, templateNameArg?: string, options: { askMode?: boolean; dryRun?: boolean } = {}): Promise<CommandResult> {
+export async function scaffoldCommand(
+  targetDir?: string,
+  templateNameArg?: string,
+  options: { askMode?: boolean; dryRun?: boolean } = {},
+): Promise<CommandResult> {
   logger.section('CodeThon CLI — Project Scaffold');
 
   const state = new StateManager();
@@ -24,11 +27,11 @@ export async function scaffoldCommand(targetDir?: string, templateNameArg?: stri
   if (!templateName) {
     templateName = await promptSelect({
       message: 'Choose a project template:',
-      choices: TEMPLATES.map(t => ({ name: `  ${t.name} — ${t.description}`, value: t.name })),
+      choices: TEMPLATES.map((t) => ({ name: `  ${t.name} — ${t.description}`, value: t.name })),
     });
   }
 
-  const template = TEMPLATES.find(t => t.name === templateName)!;
+  const template = TEMPLATES.find((t) => t.name === templateName)!;
   const dir = targetDir || process.cwd();
   const projectDir = path.join(dir, project.name?.toLowerCase().replace(/\s+/g, '-') || 'codethon-project');
 
@@ -41,9 +44,15 @@ export async function scaffoldCommand(targetDir?: string, templateNameArg?: stri
 
   const templateFiles = Object.keys(template.files);
   if (options.dryRun) {
-    logger.info(`[DRY RUN] Would scaffold ${template.name} at ${projectDir} (${templateFiles.length} files) and run: ${template.installCmd}`);
+    logger.info(
+      `[DRY RUN] Would scaffold ${template.name} at ${projectDir} (${templateFiles.length} files) and run: ${template.installCmd}`,
+    );
     for (const filePath of templateFiles) logger.info(`  ${filePath}`);
-    return { success: true, message: `[DRY RUN] Would scaffold at ${projectDir}`, data: { dryRun: true, path: projectDir, template: template.name, files: templateFiles } };
+    return {
+      success: true,
+      message: `[DRY RUN] Would scaffold at ${projectDir}`,
+      data: { dryRun: true, path: projectDir, template: template.name, files: templateFiles },
+    };
   }
   if (options.askMode) {
     const approved = await requireApproval({
@@ -90,7 +99,11 @@ export async function scaffoldCommand(targetDir?: string, templateNameArg?: stri
 
     state.updateProject({ sprintPhase: 'building' });
 
-    return { success: true, message: `Project scaffolded at ${projectDir}`, data: { path: projectDir, template: template.name } };
+    return {
+      success: true,
+      message: `Project scaffolded at ${projectDir}`,
+      data: { path: projectDir, template: template.name },
+    };
   } catch (error) {
     spinner.fail('Failed to scaffold project');
     logger.error(`Error: ${error instanceof Error ? error.message : 'Unknown error'}`);

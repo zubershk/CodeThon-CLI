@@ -23,7 +23,7 @@ export async function readmeCommand(askMode = false, dryRun = false): Promise<Co
   try {
     const details = await agent.runStream(
       'readme',
-      token => stream.write(token),
+      (token) => stream.write(token),
       `Project: ${project.idea}\nStack: ${project.stack}`,
     );
     stream.end();

@@ -39,7 +39,11 @@ afterEach(() => {
   if (suiteHome === undefined) delete process.env.CODETHON_HOME;
   else process.env.CODETHON_HOME = suiteHome;
   for (const d of tempDirs.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 });
 
@@ -66,8 +70,8 @@ describe('SessionStore core (#71)', () => {
 
     const loaded = store.loadSession(meta.sessionId);
     expect(loaded).not.toBeNull();
-    expect(loaded!.records.map(r => r.seq)).toEqual([1, 2]);
-    expect(loaded!.records.map(r => r.schema)).toEqual([1, 1]);
+    expect(loaded!.records.map((r) => r.seq)).toEqual([1, 2]);
+    expect(loaded!.records.map((r) => r.schema)).toEqual([1, 1]);
     expect(loaded!.meta.lastSeq).toBe(2);
     expect(loaded!.corruptLines).toBe(0);
     expect(loaded!.tornTail).toBe(false);
@@ -88,7 +92,7 @@ describe('SessionStore core (#71)', () => {
     const loaded = second.loadSession(meta.sessionId);
     expect(loaded!.records).toHaveLength(2);
     expect((loaded!.records[0].data as { content: string }).content).toBe('remember this');
-    expect(second.listSessions().map(m => m.sessionId)).toEqual([meta.sessionId]);
+    expect(second.listSessions().map((m) => m.sessionId)).toEqual([meta.sessionId]);
   });
 
   it('namespaces sessions per project key', () => {
@@ -99,8 +103,8 @@ describe('SessionStore core (#71)', () => {
     const mb = b.createSession({ kind: 'repl' });
 
     expect(a.projectDir).not.toBe(b.projectDir);
-    expect(a.listSessions().map(m => m.sessionId)).toEqual([ma.sessionId]);
-    expect(b.listSessions().map(m => m.sessionId)).toEqual([mb.sessionId]);
+    expect(a.listSessions().map((m) => m.sessionId)).toEqual([ma.sessionId]);
+    expect(b.listSessions().map((m) => m.sessionId)).toEqual([mb.sessionId]);
     expect(a.loadSession(mb.sessionId)).toBeNull();
   });
 
@@ -115,7 +119,7 @@ describe('SessionStore core (#71)', () => {
     fs.appendFileSync(eventsFile(store, meta.sessionId), '{"schema":1,"seq":3,"type":"mess', 'utf-8');
 
     const torn = store.loadSession(meta.sessionId);
-    expect(torn!.records.map(r => (r.data as { content: string }).content)).toEqual(['one', 'two']);
+    expect(torn!.records.map((r) => (r.data as { content: string }).content)).toEqual(['one', 'two']);
     expect(torn!.corruptLines).toBe(1);
     expect(torn!.tornTail).toBe(true);
 
@@ -123,8 +127,8 @@ describe('SessionStore core (#71)', () => {
     expect(r3.seq).toBe(3);
 
     const recovered = store.loadSession(meta.sessionId);
-    expect(recovered!.records.map(r => (r.data as { content: string }).content)).toEqual(['one', 'two', 'three']);
-    expect(recovered!.records.map(r => r.seq)).toEqual([1, 2, 3]);
+    expect(recovered!.records.map((r) => (r.data as { content: string }).content)).toEqual(['one', 'two', 'three']);
+    expect(recovered!.records.map((r) => r.seq)).toEqual([1, 2, 3]);
     expect(recovered!.corruptLines).toBe(1);
     expect(recovered!.tornTail).toBe(false);
   });
@@ -137,7 +141,13 @@ describe('SessionStore core (#71)', () => {
     store.appendRecord(meta.sessionId, 'message', { content: 'b' });
 
     const [l1, l2] = fs.readFileSync(eventsFile(store, meta.sessionId), 'utf-8').trim().split('\n');
-    const wrongSchema = JSON.stringify({ schema: 2, seq: 3, ts: '2026-01-01T00:00:00.000Z', type: 'message', data: {} });
+    const wrongSchema = JSON.stringify({
+      schema: 2,
+      seq: 3,
+      ts: '2026-01-01T00:00:00.000Z',
+      type: 'message',
+      data: {},
+    });
     const missingSeq = JSON.stringify({ schema: 1, ts: '2026-01-01T00:00:00.000Z', type: 'message', data: {} });
     fs.writeFileSync(
       eventsFile(store, meta.sessionId),
@@ -146,7 +156,7 @@ describe('SessionStore core (#71)', () => {
     );
 
     const loaded = store.loadSession(meta.sessionId);
-    expect(loaded!.records.map(r => (r.data as { content: string }).content)).toEqual(['a', 'b']);
+    expect(loaded!.records.map((r) => (r.data as { content: string }).content)).toEqual(['a', 'b']);
     expect(loaded!.corruptLines).toBe(3);
     expect(loaded!.tornTail).toBe(false);
   });
@@ -158,7 +168,7 @@ describe('SessionStore core (#71)', () => {
     const bad = store.createSession({ title: 'bad' });
     fs.writeFileSync(path.join(store.projectDir, `${bad.sessionId}.meta.json`), '{corrupt', 'utf-8');
 
-    expect(store.listSessions().map(m => m.sessionId)).toEqual([good.sessionId]);
+    expect(store.listSessions().map((m) => m.sessionId)).toEqual([good.sessionId]);
     expect(store.loadSession(bad.sessionId)).toBeNull();
     expect(store.loadSession('does-not-exist')).toBeNull();
     expect(() => store.appendRecord('does-not-exist', 'message', {})).toThrow(/not found/);
@@ -171,7 +181,11 @@ describe('SessionStore core (#71)', () => {
     store.appendRecord(meta.sessionId, 'message', { content: 'first' });
 
     const lockPath = path.join(store.projectDir, `${meta.sessionId}.lock`);
-    fs.writeFileSync(lockPath, JSON.stringify({ pid: 999999, token: 'foreign', acquiredAt: new Date().toISOString() }), 'utf-8');
+    fs.writeFileSync(
+      lockPath,
+      JSON.stringify({ pid: 999999, token: 'foreign', acquiredAt: new Date().toISOString() }),
+      'utf-8',
+    );
     expect(() => store.appendRecord(meta.sessionId, 'message', { content: 'blocked' })).toThrow(/timed out.*lock/i);
     // A timed-out waiter never deletes the holder's lock.
     expect(fs.existsSync(lockPath)).toBe(true);
@@ -222,7 +236,7 @@ describe('SessionStore core (#71)', () => {
       expect(store.projectKey).toBe(fs.realpathSync(repo));
       const meta = store.createSession({ kind: 'repl' });
       const viaExplicit = new SessionStore(canonicalProjectKey(repo));
-      expect(viaExplicit.listSessions().map(m => m.sessionId)).toContain(meta.sessionId);
+      expect(viaExplicit.listSessions().map((m) => m.sessionId)).toContain(meta.sessionId);
     } finally {
       process.chdir(suiteCwd);
     }
@@ -241,38 +255,49 @@ describe('SessionStore core (#71)', () => {
     }
     const storeUrl = pathToFileURL(path.join(process.cwd(), 'src', 'sessions', 'session-store.ts')).href;
     const scriptPath = path.join(home, 'writer.ts');
-    fs.writeFileSync(scriptPath, [
-      `import { SessionStore } from '${storeUrl}';`,
-      'const home = process.argv[2];',
-      'const key = process.argv[3];',
-      'const sessionId = process.argv[4];',
-      'const prefix = process.argv[5];',
-      "const count = Number(process.argv[6] || '20');",
-      'process.env.CODETHON_HOME = home;',
-      'const store = new SessionStore(key);',
-      "for (let i = 0; i < count; i++) store.appendRecord(sessionId, 'message', { content: prefix + '-' + i });",
-      '',
-    ].join('\n'), 'utf-8');
+    fs.writeFileSync(
+      scriptPath,
+      [
+        `import { SessionStore } from '${storeUrl}';`,
+        'const home = process.argv[2];',
+        'const key = process.argv[3];',
+        'const sessionId = process.argv[4];',
+        'const prefix = process.argv[5];',
+        "const count = Number(process.argv[6] || '20');",
+        'process.env.CODETHON_HOME = home;',
+        'const store = new SessionStore(key);',
+        "for (let i = 0; i < count; i++) store.appendRecord(sessionId, 'message', { content: prefix + '-' + i });",
+        '',
+      ].join('\n'),
+      'utf-8',
+    );
 
-    const runWriter = (prefix: string) => new Promise<void>((resolve, reject) => {
-      const child = spawn(process.execPath, [viteNodeEntry, scriptPath, home, key, meta.sessionId, prefix, '20'], {
-        env: { ...process.env, CODETHON_HOME: home },
+    const runWriter = (prefix: string) =>
+      new Promise<void>((resolve, reject) => {
+        const child = spawn(process.execPath, [viteNodeEntry, scriptPath, home, key, meta.sessionId, prefix, '20'], {
+          env: { ...process.env, CODETHON_HOME: home },
+        });
+        let stderr = '';
+        child.stderr?.on('data', (d) => {
+          stderr += String(d);
+        });
+        child.stdout?.on('data', () => {
+          /* drain */
+        });
+        child.on('error', reject);
+        child.on('close', (code) =>
+          code === 0 ? resolve() : reject(new Error(`writer ${prefix} exited ${code}: ${stderr.slice(-600)}`)),
+        );
       });
-      let stderr = '';
-      child.stderr?.on('data', d => { stderr += String(d); });
-      child.stdout?.on('data', () => { /* drain */ });
-      child.on('error', reject);
-      child.on('close', code => (code === 0 ? resolve() : reject(new Error(`writer ${prefix} exited ${code}: ${stderr.slice(-600)}`))));
-    });
 
     await Promise.all([runWriter('A'), runWriter('B')]);
 
     const loaded = store.loadSession(meta.sessionId);
     expect(loaded!.corruptLines).toBe(0);
     expect(loaded!.records).toHaveLength(40);
-    const seqs = loaded!.records.map(r => r.seq).sort((a, b) => a - b);
+    const seqs = loaded!.records.map((r) => r.seq).sort((a, b) => a - b);
     expect(seqs).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
-    const contents = new Set(loaded!.records.map(r => (r.data as { content: string }).content));
+    const contents = new Set(loaded!.records.map((r) => (r.data as { content: string }).content));
     expect(contents.size).toBe(40);
     for (let i = 0; i < 20; i++) {
       expect(contents.has(`A-${i}`)).toBe(true);
@@ -296,8 +321,8 @@ describe('SessionStore.forkSession (#77)', () => {
     expect(fork.kind).toBe('repl');
     expect(fork.title).toBe('original title');
     const forkLoaded = store.loadSession(fork.sessionId)!;
-    expect(forkLoaded.records.map(r => r.type)).toEqual(['message', 'message', 'usage']);
-    expect(forkLoaded.records.map(r => r.seq)).toEqual([1, 2, 3]);
+    expect(forkLoaded.records.map((r) => r.type)).toEqual(['message', 'message', 'usage']);
+    expect(forkLoaded.records.map((r) => r.seq)).toEqual([1, 2, 3]);
 
     // Writes to the fork do not leak into the source.
     store.appendRecord(fork.sessionId, 'message', { role: 'user', content: 'fork only' });
@@ -315,7 +340,7 @@ describe('SessionStore.forkSession (#77)', () => {
 
     const partial = store.forkSession(src.sessionId, { uptoSeq: 2 });
     const partialLoaded = store.loadSession(partial.sessionId)!;
-    expect(partialLoaded.records.map(r => (r.data as { content: string }).content)).toEqual(['m1', 'm2']);
+    expect(partialLoaded.records.map((r) => (r.data as { content: string }).content)).toEqual(['m1', 'm2']);
 
     const clamped = store.forkSession(src.sessionId, { uptoSeq: 999 });
     expect(store.loadSession(clamped.sessionId)!.records).toHaveLength(4);
@@ -358,7 +383,12 @@ describe('SessionStore prune + health (#79)', () => {
 
     const real = store.pruneSessions();
     expect(real.removed).toEqual([old.sessionId]);
-    expect(store.listSessions().map(m => m.sessionId).sort()).toEqual([openOld.sessionId, recent.sessionId].sort());
+    expect(
+      store
+        .listSessions()
+        .map((m) => m.sessionId)
+        .sort(),
+    ).toEqual([openOld.sessionId, recent.sessionId].sort());
     expect(fs.existsSync(path.join(store.projectDir, `${old.sessionId}.meta.json`))).toBe(false);
   });
 
@@ -375,7 +405,12 @@ describe('SessionStore prune + health (#79)', () => {
 
     const report = store.pruneSessions({ maxAgeMs: 365 * 24 * 60 * 60 * 1000, maxCount: 3 });
     expect(report.removed).toEqual([ids[0], ids[1]]);
-    expect(store.listSessions().map(m => m.sessionId).sort()).toEqual([ids[2], ids[3], ids[4]].sort());
+    expect(
+      store
+        .listSessions()
+        .map((m) => m.sessionId)
+        .sort(),
+    ).toEqual([ids[2], ids[3], ids[4]].sort());
   });
 
   it('summarizeStoreHealth counts corrupt meta/lines, torn tails, stale locks, migration, and prune candidates', () => {
@@ -388,7 +423,11 @@ describe('SessionStore prune + health (#79)', () => {
 
     const torn = store.createSession({ kind: 'repl' });
     store.appendRecord(torn.sessionId, 'message', { role: 'user', content: 'live' });
-    fs.appendFileSync(path.join(store.projectDir, `${torn.sessionId}.events.jsonl`), '{"schema":1,"seq":99,"type":"mess', 'utf-8');
+    fs.appendFileSync(
+      path.join(store.projectDir, `${torn.sessionId}.events.jsonl`),
+      '{"schema":1,"seq":99,"type":"mess',
+      'utf-8',
+    );
 
     fs.writeFileSync(path.join(store.projectDir, 'bad-meta.meta.json'), '{bad', 'utf-8');
     const lockPath = path.join(store.projectDir, 'orphan.lock');

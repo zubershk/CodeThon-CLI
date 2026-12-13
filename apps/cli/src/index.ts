@@ -27,19 +27,15 @@ import {
   buildCommand,
   autofixCommand,
   runCommand,
-  naturalLanguageCommand,
   executeCommand,
   doctorCommand,
   explainCommand,
   summarizeCommand,
   recoverCommand,
-  gitCommand,
   gitCommandWithFlags,
   testGenCommandWithFlags,
   checkpointCommandWithFlags,
-  testGenCommand,
   profileCommand,
-  checkpointCommand,
   sessionsCliCommand,
   approvalsCommand,
   inspectCommand,
@@ -58,7 +54,6 @@ import { logger } from './utils';
 import { GracefulShutdown } from './features/recovery';
 import { hasPrintFlag, parseOutputFlag, withHumanOutputToStderr } from './utils/output-mode';
 import { resolveDisplayMode } from './ui/display-mode';
-
 
 import fs from 'fs';
 import path from 'path';
@@ -84,7 +79,13 @@ if (process.argv.includes('--debug')) process.env.CODETHON_DEBUG = '1';
 import { getLLMConfig, getRepoRoot, validateProviderConfig } from './utils/config';
 import { migrateLegacyStores } from './sessions/legacy-migration';
 import { printActionHints, printHero } from './utils/experience';
-import { commandLabelFromArgv, findScopedCommandSuggestions, firstPositionalArg, formatCliUsage, hasCliFlag } from './utils/command-registry';
+import {
+  commandLabelFromArgv,
+  findScopedCommandSuggestions,
+  firstPositionalArg,
+  formatCliUsage,
+  hasCliFlag,
+} from './utils/command-registry';
 const repoRoot = getRepoRoot();
 if (repoRoot) {
   // One-time (idempotent) import of legacy journals/checkpoints/project
@@ -93,10 +94,14 @@ if (repoRoot) {
   try {
     const report = migrateLegacyStores({ projectKey: repoRoot });
     if (report.recordsAppended > 0 || report.quarantined.length > 0) {
-      console.error(`[codethon] migrated ${report.recordsAppended} legacy record(s) into the session store${report.quarantined.length ? ` (${report.quarantined.length} quarantined)` : ''}`);
+      console.error(
+        `[codethon] migrated ${report.recordsAppended} legacy record(s) into the session store${report.quarantined.length ? ` (${report.quarantined.length} quarantined)` : ''}`,
+      );
     }
   } catch (err) {
-    console.error(`[codethon] warning: legacy session migration skipped: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(
+      `[codethon] warning: legacy session migration skipped: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 }
 
@@ -122,7 +127,11 @@ program
   .option('--resume <session-id>', 'resume a REPL session by id')
   .option('--fork <session-id[@seq]>', 'fork a session (optionally at a message seq) and open the REPL on the fork');
 
-async function ensureAiReady(commandName: string, output: string, isPrint = false): Promise<{ success: boolean; message: string } | null> {
+async function ensureAiReady(
+  commandName: string,
+  output: string,
+  isPrint = false,
+): Promise<{ success: boolean; message: string } | null> {
   const check = validateProviderConfig();
   if (check.ok) return null;
 
@@ -160,7 +169,10 @@ async function ensureAiReady(commandName: string, output: string, isPrint = fals
   return null;
 }
 
-function runHandler<T extends { success: boolean; message: string }>(fn: () => Promise<T>, options?: { requiresAI?: boolean; commandName?: string }): void {
+function runHandler<T extends { success: boolean; message: string }>(
+  fn: () => Promise<T>,
+  options?: { requiresAI?: boolean; commandName?: string },
+): void {
   const output = program.getOptionValue('output') as string;
   const isJson = output === 'json';
   // --print (#106): scanned from raw argv so the flag works before or
@@ -178,40 +190,41 @@ function runHandler<T extends { success: boolean; message: string }>(fn: () => P
     return fn();
   };
   Promise.resolve()
-    .then(async () => ((isJson || isPrint) ? withHumanOutputToStderr(execute) : execute()))
-    .then(async result => {
-    if (isJson) {
-      const error = (result as { error?: string }).error ?? (result.success ? undefined : result.message);
-      console.log(JSON.stringify(error === undefined ? result : { ...result, error }, null, 2));
-    }
-    if (!isJson && !isPrint) {
-      const durationMs = Date.now() - startedAt;
-      const took = durationMs < 1000 ? `${durationMs}ms` : `${(durationMs / 1000).toFixed(1)}s`;
-      logger.info(`◆ ${commandName} · ${took} · ${result.success ? 'complete' : 'failed'}`);
-    }
-    if (!result.success) process.exitCode = 1;
-  }).catch(error => {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    if (isJson) {
-      process.stderr.write(`■ ${message}\n`);
-      console.log(JSON.stringify({ success: false, error: message }, null, 2));
+    .then(async () => (isJson || isPrint ? withHumanOutputToStderr(execute) : execute()))
+    .then(async (result) => {
+      if (isJson) {
+        const error = (result as { error?: string }).error ?? (result.success ? undefined : result.message);
+        console.log(JSON.stringify(error === undefined ? result : { ...result, error }, null, 2));
+      }
+      if (!isJson && !isPrint) {
+        const durationMs = Date.now() - startedAt;
+        const took = durationMs < 1000 ? `${durationMs}ms` : `${(durationMs / 1000).toFixed(1)}s`;
+        logger.info(`◆ ${commandName} · ${took} · ${result.success ? 'complete' : 'failed'}`);
+      }
+      if (!result.success) process.exitCode = 1;
+    })
+    .catch((error) => {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      if (isJson) {
+        process.stderr.write(`■ ${message}\n`);
+        console.log(JSON.stringify({ success: false, error: message }, null, 2));
+        process.exitCode = 1;
+        return;
+      }
+      if (isPrint) {
+        // Keep stdout clean even on failure (#106).
+        process.stderr.write(`■ ${message}\n`);
+        process.exitCode = 1;
+        return;
+      }
+      if (error instanceof PromptCancelledError) {
+        logger.warn('Cancelled.');
+        process.exitCode = 1;
+        return;
+      }
+      logger.error(`Error: ${message}`);
       process.exitCode = 1;
-      return;
-    }
-    if (isPrint) {
-      // Keep stdout clean even on failure (#106).
-      process.stderr.write(`■ ${message}\n`);
-      process.exitCode = 1;
-      return;
-    }
-    if (error instanceof PromptCancelledError) {
-      logger.warn('Cancelled.');
-      process.exitCode = 1;
-      return;
-    }
-    logger.error(`Error: ${message}`);
-    process.exitCode = 1;
-  });
+    });
 }
 
 function currentCommandLabel(): string {
@@ -266,20 +279,27 @@ program
   .description('Scaffold a starter project')
   .argument('[directory]', 'target directory')
   .option('-t, --template <name>', 'template name (non-interactive)')
-  .action((dir?: string, opts?: { template?: string }) => runHandler(() => {
-    const askMode = program.getOptionValue('ask') as boolean;
-    const dryRun = program.getOptionValue('dryRun') as boolean;
-    return scaffoldCommand(dir, opts?.template, { askMode, dryRun });
-  }));
+  .action((dir?: string, opts?: { template?: string }) =>
+    runHandler(() => {
+      const askMode = program.getOptionValue('ask') as boolean;
+      const dryRun = program.getOptionValue('dryRun') as boolean;
+      return scaffoldCommand(dir, opts?.template, { askMode, dryRun });
+    }),
+  );
 
 program
   .command('debug')
   .description('Analyze errors and get fixes')
-  .action(() => runHandler(() => {
-    const ask = program.getOptionValue('ask') as boolean;
-    const dryRun = program.getOptionValue('dryRun') as boolean;
-    return debugCommand(undefined, ask, dryRun);
-  }, { requiresAI: true, commandName: 'ct debug' }));
+  .action(() =>
+    runHandler(
+      () => {
+        const ask = program.getOptionValue('ask') as boolean;
+        const dryRun = program.getOptionValue('dryRun') as boolean;
+        return debugCommand(undefined, ask, dryRun);
+      },
+      { requiresAI: true, commandName: 'ct debug' },
+    ),
+  );
 
 program
   .command('emergency')
@@ -289,20 +309,30 @@ program
 program
   .command('deploy')
   .description('Get deployment guidance')
-  .action(() => runHandler(() => {
-    const askMode = program.getOptionValue('ask') as boolean;
-    const dryRun = program.getOptionValue('dryRun') as boolean;
-    return deployCommand(askMode, dryRun);
-  }, { requiresAI: true, commandName: 'ct deploy' }));
+  .action(() =>
+    runHandler(
+      () => {
+        const askMode = program.getOptionValue('ask') as boolean;
+        const dryRun = program.getOptionValue('dryRun') as boolean;
+        return deployCommand(askMode, dryRun);
+      },
+      { requiresAI: true, commandName: 'ct deploy' },
+    ),
+  );
 
 program
   .command('readme')
   .description('Generate README for your project')
-  .action(() => runHandler(() => {
-    const askMode = program.getOptionValue('ask') as boolean;
-    const dryRun = program.getOptionValue('dryRun') as boolean;
-    return readmeCommand(askMode, dryRun);
-  }, { requiresAI: true, commandName: 'ct readme' }));
+  .action(() =>
+    runHandler(
+      () => {
+        const askMode = program.getOptionValue('ask') as boolean;
+        const dryRun = program.getOptionValue('dryRun') as boolean;
+        return readmeCommand(askMode, dryRun);
+      },
+      { requiresAI: true, commandName: 'ct readme' },
+    ),
+  );
 
 program
   .command('launch')
@@ -337,7 +367,7 @@ program
 program
   .command('clear')
   .description('Clear the terminal')
-  .action(() => runHandler(() => clearCommand().then(r => ({ ...r, success: true })))) ;
+  .action(() => runHandler(() => clearCommand().then((r) => ({ ...r, success: true }))));
 
 program
   .command('analyze')
@@ -349,56 +379,82 @@ program
   .command('build')
   .description('Autonomous build agent — generates code, writes files, fixes errors')
   .argument('[goal]', 'build goal (e.g. "add auth" or "fix the login page")')
-  .action((goal?: string) => runHandler(() => {
-    const ask = program.getOptionValue('ask') as boolean;
-    const dryRun = program.getOptionValue('dryRun') as boolean;
-    return buildCommand(goal, ask, dryRun, { printMode: hasPrintFlag(process.argv.slice(2)) });
-  }, { requiresAI: true, commandName: 'ct build' }));
+  .action((goal?: string) =>
+    runHandler(
+      () => {
+        const ask = program.getOptionValue('ask') as boolean;
+        const dryRun = program.getOptionValue('dryRun') as boolean;
+        return buildCommand(goal, ask, dryRun, { printMode: hasPrintFlag(process.argv.slice(2)) });
+      },
+      { requiresAI: true, commandName: 'ct build' },
+    ),
+  );
 
 program
   .command('autofix')
   .description('Auto-detect build errors and fix them in project files')
-  .action(() => runHandler(() => {
-    const ask = program.getOptionValue('ask') as boolean;
-    const dryRun = program.getOptionValue('dryRun') as boolean;
-    return autofixCommand(ask, dryRun);
-  }, { requiresAI: true, commandName: 'ct autofix' }));
+  .action(() =>
+    runHandler(
+      () => {
+        const ask = program.getOptionValue('ask') as boolean;
+        const dryRun = program.getOptionValue('dryRun') as boolean;
+        return autofixCommand(ask, dryRun);
+      },
+      { requiresAI: true, commandName: 'ct autofix' },
+    ),
+  );
 
 program
   .command('execute')
   .description('Autonomous execution agent — loops, plans, researches, builds, fixes until goal is met')
   .argument('[goal...]', 'what to build or accomplish')
   .option('--resume [session-id]', 'resume a resumable execution session (latest when no id given)')
-  .action((goal: string[], opts?: { resume?: string | boolean }) => runHandler(() => {
-    const ask = program.getOptionValue('ask') as boolean;
-    const dryRun = program.getOptionValue('dryRun') as boolean;
-    const tui = program.getOptionValue('tui') !== false;
-    const resume = opts?.resume === true ? {} : opts?.resume ? { sessionId: opts.resume } : undefined;
-    return executeCommand(goal.join(' '), ask, dryRun, tui, resume, { printMode: hasPrintFlag(process.argv.slice(2)) });
-  }, { requiresAI: true, commandName: 'ct execute' }));
+  .action((goal: string[], opts?: { resume?: string | boolean }) =>
+    runHandler(
+      () => {
+        const ask = program.getOptionValue('ask') as boolean;
+        const dryRun = program.getOptionValue('dryRun') as boolean;
+        const tui = program.getOptionValue('tui') !== false;
+        const resume = opts?.resume === true ? {} : opts?.resume ? { sessionId: opts.resume } : undefined;
+        return executeCommand(goal.join(' '), ask, dryRun, tui, resume, {
+          printMode: hasPrintFlag(process.argv.slice(2)),
+        });
+      },
+      { requiresAI: true, commandName: 'ct execute' },
+    ),
+  );
 
 program
   .command('auto', { hidden: true })
   .description('Compatibility alias for execute')
   .argument('[goal...]', 'what to build or accomplish')
   .option('--resume [session-id]', 'resume a resumable execution session (latest when no id given)')
-  .action((goal: string[], opts?: { resume?: string | boolean }) => runHandler(() => {
-    const ask = program.getOptionValue('ask') as boolean;
-    const dryRun = program.getOptionValue('dryRun') as boolean;
-    const tui = program.getOptionValue('tui') !== false;
-    const resume = opts?.resume === true ? {} : opts?.resume ? { sessionId: opts.resume } : undefined;
-    return executeCommand(goal.join(' '), ask, dryRun, tui, resume, { printMode: hasPrintFlag(process.argv.slice(2)) });
-  }, { requiresAI: true, commandName: 'ct execute' }));
+  .action((goal: string[], opts?: { resume?: string | boolean }) =>
+    runHandler(
+      () => {
+        const ask = program.getOptionValue('ask') as boolean;
+        const dryRun = program.getOptionValue('dryRun') as boolean;
+        const tui = program.getOptionValue('tui') !== false;
+        const resume = opts?.resume === true ? {} : opts?.resume ? { sessionId: opts.resume } : undefined;
+        return executeCommand(goal.join(' '), ask, dryRun, tui, resume, {
+          printMode: hasPrintFlag(process.argv.slice(2)),
+        });
+      },
+      { requiresAI: true, commandName: 'ct execute' },
+    ),
+  );
 
 program
   .command('run')
   .description('Run a command with live terminal output')
   .argument('[cmd...]', 'command to execute')
-  .action((cmd: string[]) => runHandler(() => {
-    const askMode = program.getOptionValue('ask') as boolean;
-    const dryRun = program.getOptionValue('dryRun') as boolean;
-    return runCommand(cmd, askMode, dryRun);
-  }));
+  .action((cmd: string[]) =>
+    runHandler(() => {
+      const askMode = program.getOptionValue('ask') as boolean;
+      const dryRun = program.getOptionValue('dryRun') as boolean;
+      return runCommand(cmd, askMode, dryRun);
+    }),
+  );
 
 program
   .command('doctor')
@@ -426,22 +482,26 @@ program
   .description('Git integration — status, diff, commit suggestions, review, PR')
   .argument('[subcommand]', 'status|diff|suggest|review|pr|branch')
   .argument('[args...]', 'additional arguments')
-  .action((subcommand?: string, extras?: string[]) => runHandler(() => {
-    const askMode = program.getOptionValue('ask') as boolean;
-    const dryRun = program.getOptionValue('dryRun') as boolean;
-    return gitCommandWithFlags([subcommand || '', ...(extras || [])], { askMode, dryRun });
-  }));
+  .action((subcommand?: string, extras?: string[]) =>
+    runHandler(() => {
+      const askMode = program.getOptionValue('ask') as boolean;
+      const dryRun = program.getOptionValue('dryRun') as boolean;
+      return gitCommandWithFlags([subcommand || '', ...(extras || [])], { askMode, dryRun });
+    }),
+  );
 
 program
   .command('test')
   .description('Test agent — generate tests, analyze coverage, mutation testing')
   .argument('[subcommand]', 'status|generate|generate-all|coverage|mutate')
   .argument('[args...]', 'file path or directory')
-  .action((subcommand?: string, extras?: string[]) => runHandler(() => {
-    const askMode = program.getOptionValue('ask') as boolean;
-    const dryRun = program.getOptionValue('dryRun') as boolean;
-    return testGenCommandWithFlags([subcommand || '', ...(extras || [])], { askMode, dryRun });
-  }));
+  .action((subcommand?: string, extras?: string[]) =>
+    runHandler(() => {
+      const askMode = program.getOptionValue('ask') as boolean;
+      const dryRun = program.getOptionValue('dryRun') as boolean;
+      return testGenCommandWithFlags([subcommand || '', ...(extras || [])], { askMode, dryRun });
+    }),
+  );
 
 program
   .command('profile')
@@ -470,11 +530,13 @@ program
   .description('Recovery points — save and restore project state snapshots')
   .argument('[subcommand]', 'list|save|restore')
   .argument('[args...]', 'description or restore ID')
-  .action((subcommand?: string, extras?: string[]) => runHandler(() => {
-    const askMode = program.getOptionValue('ask') as boolean;
-    const dryRun = program.getOptionValue('dryRun') as boolean;
-    return checkpointCommandWithFlags([subcommand || '', ...(extras || [])], { askMode, dryRun });
-  }));
+  .action((subcommand?: string, extras?: string[]) =>
+    runHandler(() => {
+      const askMode = program.getOptionValue('ask') as boolean;
+      const dryRun = program.getOptionValue('dryRun') as boolean;
+      return checkpointCommandWithFlags([subcommand || '', ...(extras || [])], { askMode, dryRun });
+    }),
+  );
 
 program
   .command('inspect')
@@ -490,8 +552,16 @@ program
   .option('--export', 'export a session transcript (session id as positional argument)')
   .option('--format <format>', 'export format (md|json)', 'md')
   .option('--out <file>', 'write the export to a file instead of stdout')
-  .action((args: string[], opts?: { prune?: boolean; export?: boolean; format?: string; out?: string }) => runHandler(() =>
-    sessionsCliCommand(args || [], { prune: opts?.prune === true, export: opts?.export === true, format: opts?.format, out: opts?.out })));
+  .action((args: string[], opts?: { prune?: boolean; export?: boolean; format?: string; out?: string }) =>
+    runHandler(() =>
+      sessionsCliCommand(args || [], {
+        prune: opts?.prune === true,
+        export: opts?.export === true,
+        format: opts?.format,
+        out: opts?.out,
+      }),
+    ),
+  );
 
 program
   .command('approvals')
@@ -580,7 +650,9 @@ program.exitOverride();
   if (printFlag) {
     const printCommand = firstPositionalArg(process.argv.slice(2));
     if (printCommand !== 'execute' && printCommand !== 'auto' && printCommand !== 'build') {
-      console.error(`[codethon] --print is only supported for "ct execute" and "ct build"${printCommand ? ` (got "ct ${printCommand}")` : ''}. Remove --print or use a supported command.`);
+      console.error(
+        `[codethon] --print is only supported for "ct execute" and "ct build"${printCommand ? ` (got "ct ${printCommand}")` : ''}. Remove --print or use a supported command.`,
+      );
       process.exitCode = 1;
       return;
     }
@@ -590,7 +662,7 @@ program.exitOverride();
   const displayMode = resolveDisplayMode(process.env, { isTTY: Boolean(process.stdout.isTTY) });
   const suppressSplash = printFlag || displayMode.surface === 'screen-reader';
   const firstArg = process.argv[2];
-  const hasCommandValue = process.argv.slice(3).some(arg => !arg.startsWith('-'));
+  const hasCommandValue = process.argv.slice(3).some((arg) => !arg.startsWith('-'));
   const llm = getLLMConfig();
   const providerCheck = validateProviderConfig();
 
@@ -633,7 +705,13 @@ program.exitOverride();
   }
 
   // Show help
-  if (firstArg === '--help' || firstArg === '-h' || firstArg === 'help' || firstArg === 'commands' || firstArg === '?') {
+  if (
+    firstArg === '--help' ||
+    firstArg === '-h' ||
+    firstArg === 'help' ||
+    firstArg === 'commands' ||
+    firstArg === '?'
+  ) {
     if (!suppressSplash) process.stdout.write(showSplash());
     const { showCategorizedHelp } = await import('./utils/help');
     showCategorizedHelp();
@@ -644,7 +722,15 @@ program.exitOverride();
   if ((firstArg === 'execute' && !hasCommandValue) || (firstArg === 'run' && !hasCommandValue)) {
     // Let Commander print the usage error directly. A "Running..." banner before a missing-arg
     // error makes the CLI feel broken.
-  } else if (!suppressSplash && !isJsonOutput && (firstArg === 'execute' || firstArg === 'build' || firstArg === 'plan' || firstArg === 'init' || firstArg === 'model')) {
+  } else if (
+    !suppressSplash &&
+    !isJsonOutput &&
+    (firstArg === 'execute' ||
+      firstArg === 'build' ||
+      firstArg === 'plan' ||
+      firstArg === 'init' ||
+      firstArg === 'model')
+  ) {
     process.stdout.write(showMiniSplash());
     if (firstArg !== 'init') {
       printHero(
@@ -670,11 +756,12 @@ program.exitOverride();
 
     if (!isKnown && !isAuthSub) {
       console.log('');
-      logger.error(`Unknown command: ${chalk.hex('#f7fff9').bold(firstArg)}${process.argv.slice(3).length > 0 ? ' ' + process.argv.slice(3).join(' ') : ''}`);
+      logger.error(
+        `Unknown command: ${chalk.hex('#f7fff9').bold(firstArg)}${process.argv.slice(3).length > 0 ? ' ' + process.argv.slice(3).join(' ') : ''}`,
+      );
       console.log('');
       logger.info(chalk.hex('#899691')('Did you mean:'));
-      const suggestions = findScopedCommandSuggestions(firstArg, 'cli')
-        .slice(0, 5);
+      const suggestions = findScopedCommandSuggestions(firstArg, 'cli').slice(0, 5);
       for (const s of suggestions) {
         logger.info(`  ${chalk.hex('#74d7ff')(formatCliUsage(s))} ${chalk.hex('#899691')(s.description)}`);
       }
@@ -686,7 +773,10 @@ program.exitOverride();
         logger.info(`  ${chalk.hex('#74d7ff')('ct execute "<goal>"')}`);
       }
       console.log('');
-      logger.info(chalk.hex('#899691')('Run') + ` ${chalk.hex('#74d7ff')('ct help')} ${chalk.hex('#899691')('to see all commands.')}`);
+      logger.info(
+        chalk.hex('#899691')('Run') +
+          ` ${chalk.hex('#74d7ff')('ct help')} ${chalk.hex('#899691')('to see all commands.')}`,
+      );
       process.exitCode = 1;
       return;
     }

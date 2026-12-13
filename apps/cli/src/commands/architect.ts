@@ -25,7 +25,7 @@ export async function architectCommand(): Promise<CommandResult> {
       (token) => {
         fullOutput += token;
         stream.write(token);
-      }
+      },
     );
     stream.end();
 

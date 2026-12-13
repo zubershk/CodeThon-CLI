@@ -108,7 +108,12 @@ export class FakeTerminal {
     const keypresses: CapturedKeypress[] = [];
     const lines: string[] = [];
     this.stdin.on('keypress', (sequence: string, key: readline.Key) => {
-      keypresses.push({ sequence: sequence ?? '', name: key?.name, ctrl: key?.ctrl === true, meta: key?.meta === true });
+      keypresses.push({
+        sequence: sequence ?? '',
+        name: key?.name,
+        ctrl: key?.ctrl === true,
+        meta: key?.meta === true,
+      });
     });
     rl.on('line', (line: string) => lines.push(line));
     return { rl, keypresses, lines, close: () => rl.close() };
@@ -117,7 +122,7 @@ export class FakeTerminal {
 
 /** Let queued stream/readline work run. */
 export function tick(times = 2): Promise<void> {
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     let remaining = times;
     const step = () => {
       remaining--;

@@ -3,7 +3,14 @@ import path from 'path';
 
 export interface PerformanceFinding {
   severity: 'critical' | 'high' | 'medium' | 'low' | 'info';
-  category: 'n-plus-one' | 'unoptimized-render' | 'memory-leak' | 'dead-code' | 'bundle-size' | 'inefficient-query' | 'unused-dependency';
+  category:
+    | 'n-plus-one'
+    | 'unoptimized-render'
+    | 'memory-leak'
+    | 'dead-code'
+    | 'bundle-size'
+    | 'inefficient-query'
+    | 'unused-dependency';
   file: string;
   line?: number;
   message: string;
@@ -12,7 +19,15 @@ export interface PerformanceFinding {
 
 export interface CodeSmellFinding {
   severity: 'critical' | 'high' | 'medium' | 'low' | 'info';
-  category: 'long-function' | 'duplicate-code' | 'high-complexity' | 'god-object' | 'feature-envy' | 'deep-nesting' | 'magic-number' | 'todo-comment';
+  category:
+    | 'long-function'
+    | 'duplicate-code'
+    | 'high-complexity'
+    | 'god-object'
+    | 'feature-envy'
+    | 'deep-nesting'
+    | 'magic-number'
+    | 'todo-comment';
   file: string;
   line: number;
   message: string;
@@ -36,8 +51,12 @@ export class ProfilerAgent {
     const files = this.getSourceFiles();
     const maxFiles = 200;
 
-    progress.onProgress?.(`Discovered ${files.length} source file${files.length === 1 ? '' : 's'} across ${this.getSourceRoots().length} source root${this.getSourceRoots().length === 1 ? '' : 's'}`);
-    progress.onProgress?.(`Scanning up to ${Math.min(files.length, maxFiles)} files for performance and maintainability issues`);
+    progress.onProgress?.(
+      `Discovered ${files.length} source file${files.length === 1 ? '' : 's'} across ${this.getSourceRoots().length} source root${this.getSourceRoots().length === 1 ? '' : 's'}`,
+    );
+    progress.onProgress?.(
+      `Scanning up to ${Math.min(files.length, maxFiles)} files for performance and maintainability issues`,
+    );
 
     for (const [index, file] of files.slice(0, maxFiles).entries()) {
       try {
@@ -45,7 +64,9 @@ export class ProfilerAgent {
         const content = fs.readFileSync(file, 'utf-8');
         findings.push(...this.checkFile(findings.length, file, content));
         findings.push(...this.checkCodeSmells(file, content));
-      } catch { /* skip unreadable files */ }
+      } catch {
+        /* skip unreadable files */
+      }
     }
 
     progress.onProgress?.('Checking package dependencies for unused or heavy libraries');
@@ -68,7 +89,7 @@ export class ProfilerAgent {
     ];
     for (const pattern of nPlusOnePatterns) {
       const matches = content.matchAll(pattern);
-      for (const match of matches) {
+      for (const _match of matches) {
         findings.push({
           severity: 'high',
           category: 'n-plus-one',
@@ -152,7 +173,9 @@ export class ProfilerAgent {
       const line = lines[i];
 
       // Detect function start
-      const funcMatch = line.match(/(?:export\s+)?(?:async\s+)?function\s+(\w+)|(\w+)\s*=\s*(?:async\s+)?\([^)]*\)\s*=>\s*{/);
+      const funcMatch = line.match(
+        /(?:export\s+)?(?:async\s+)?function\s+(\w+)|(\w+)\s*=\s*(?:async\s+)?\([^)]*\)\s*=>\s*{/,
+      );
       if (funcMatch && !inFunction) {
         inFunction = true;
         funcName = funcMatch[1] || funcMatch[2] || 'anonymous';
@@ -267,16 +290,24 @@ export class ProfilerAgent {
       const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
       const allDeps = { ...pkg.dependencies, ...pkg.devDependencies };
       const sourceFiles = this.getSourceFiles();
-      const allSourceCode = sourceFiles.map(f => {
-        try { return fs.readFileSync(f, 'utf-8'); } catch { return ''; }
-      }).join('\n');
+      const allSourceCode = sourceFiles
+        .map((f) => {
+          try {
+            return fs.readFileSync(f, 'utf-8');
+          } catch {
+            return '';
+          }
+        })
+        .join('\n');
 
       for (const [dep] of Object.entries(allDeps)) {
         const depName = dep as string;
-        const importPattern = new RegExp(`(from ['"\`]${depName}|require\\(['"\`]${depName}|import\\s+['"\`]${depName})`);
+        const importPattern = new RegExp(
+          `(from ['"\`]${depName}|require\\(['"\`]${depName}|import\\s+['"\`]${depName})`,
+        );
         if (!importPattern.test(allSourceCode)) {
           const configFiles = ['next.config', 'vite.config', 'webpack.config', 'tailwind.config', '.eslintrc'];
-          const isConfigDep = configFiles.some(cf => depName.includes(cf.replace('.config', '')));
+          const isConfigDep = configFiles.some((cf) => depName.includes(cf.replace('.config', '')));
           if (!isConfigDep && !['typescript', '@types/node', '@types/react'].includes(depName)) {
             findings.push({
               severity: 'low',
@@ -288,7 +319,9 @@ export class ProfilerAgent {
           }
         }
       }
-    } catch { /* skip */ }
+    } catch {
+      /* skip */
+    }
   }
 
   private checkBundleSize(findings: PerformanceFinding[]): void {
@@ -307,35 +340,27 @@ export class ProfilerAgent {
             category: 'bundle-size',
             file: 'package.json',
             message: `"${dep}" is heavy. Consider a lighter alternative.`,
-            suggestion: dep === 'moment'
-              ? 'Replace with date-fns or dayjs (90% smaller).'
-              : dep === 'lodash'
-                ? 'Import only specific functions: import debounce from "lodash/debounce".'
-                : dep === 'jquery'
-                  ? 'Modern vanilla JS APIs (querySelector, fetch) make jQuery unnecessary.'
-                  : `Consider if "${dep}" is needed.`,
+            suggestion:
+              dep === 'moment'
+                ? 'Replace with date-fns or dayjs (90% smaller).'
+                : dep === 'lodash'
+                  ? 'Import only specific functions: import debounce from "lodash/debounce".'
+                  : dep === 'jquery'
+                    ? 'Modern vanilla JS APIs (querySelector, fetch) make jQuery unnecessary.'
+                    : `Consider if "${dep}" is needed.`,
           });
         }
       }
-    } catch { /* skip */ }
+    } catch {
+      /* skip */
+    }
   }
 
   private getSourceRoots(): string[] {
-    const candidates = [
-      'src',
-      'app',
-      'pages',
-      'components',
-      'lib',
-      'server',
-      'apps',
-      'packages',
-      'services',
-      'libs',
-    ];
+    const candidates = ['src', 'app', 'pages', 'components', 'lib', 'server', 'apps', 'packages', 'services', 'libs'];
     const roots = candidates
-      .map(candidate => path.join(this.projectRoot, candidate))
-      .filter(candidate => {
+      .map((candidate) => path.join(this.projectRoot, candidate))
+      .filter((candidate) => {
         try {
           return fs.existsSync(candidate) && fs.statSync(candidate).isDirectory();
         } catch {
@@ -358,9 +383,24 @@ export class ProfilerAgent {
   private walkDir(dir: string): string[] {
     const files: string[] = [];
     const skipDirs = new Set([
-      'node_modules', '.git', 'dist', 'build', 'out', '.next', '.nuxt',
-      'coverage', '.turbo', '.nx', '.cache', '.venv', 'venv', '__pycache__',
-      '__tests__', 'tests', 'test', 'vendor',
+      'node_modules',
+      '.git',
+      'dist',
+      'build',
+      'out',
+      '.next',
+      '.nuxt',
+      'coverage',
+      '.turbo',
+      '.nx',
+      '.cache',
+      '.venv',
+      'venv',
+      '__pycache__',
+      '__tests__',
+      'tests',
+      'test',
+      'vendor',
     ]);
     try {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -373,7 +413,9 @@ export class ProfilerAgent {
           files.push(fullPath);
         }
       }
-    } catch { /* skip */ }
+    } catch {
+      /* skip */
+    }
     return files;
   }
 
@@ -381,9 +423,7 @@ export class ProfilerAgent {
     if (findings.length === 0) return 'No issues found.';
 
     const severityOrder = ['critical', 'high', 'medium', 'low', 'info'];
-    const sorted = [...findings].sort(
-      (a, b) => severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity)
-    );
+    const sorted = [...findings].sort((a, b) => severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity));
 
     const lines: string[] = [];
     lines.push(`Found ${findings.length} issue${findings.length !== 1 ? 's' : ''}:`);

@@ -47,7 +47,7 @@ export interface LLMResponse {
   finishReason?: string;
 }
 
-export interface StructuredRequest<T = unknown> extends LLMRequest {
+export interface StructuredRequest extends LLMRequest {
   schema: Record<string, unknown>;
   schemaName?: string;
 }
@@ -71,7 +71,7 @@ export interface LLMProvider {
   generate(request: LLMRequest): Promise<LLMResponse>;
   stream?(request: LLMRequest): AsyncIterable<string>;
   streamEvents?(request: LLMRequest): AsyncIterable<LLMStreamEvent>;
-  generateObject?<T = unknown>(request: StructuredRequest<T>): Promise<StructuredResponse<T>>;
+  generateObject?<T = unknown>(request: StructuredRequest): Promise<StructuredResponse<T>>;
   countTokens(text: string): number;
   getCost(inputTokens: number, outputTokens: number): number;
 }
@@ -79,14 +79,7 @@ export interface LLMProvider {
 export { ProviderError, isAbortError } from './errors';
 
 export type ProviderType =
-  | 'openai'
-  | 'anthropic'
-  | 'groq'
-  | 'deepseek'
-  | 'together'
-  | 'ollama'
-  | 'local-server'
-  | 'nvidia';
+  'openai' | 'anthropic' | 'groq' | 'deepseek' | 'together' | 'ollama' | 'local-server' | 'nvidia';
 
 export interface ProviderConfig {
   provider: ProviderType;

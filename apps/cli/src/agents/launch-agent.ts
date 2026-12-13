@@ -6,7 +6,10 @@ export class LaunchAgent extends BaseAgent {
     super(LAUNCH_AGENT_PROMPT);
   }
 
-  async run(mode: 'readme' | 'launch' | 'startup', userInput?: string): Promise<import('@codethon/shared-types').AgentOutput> {
+  async run(
+    mode: 'readme' | 'launch' | 'startup',
+    userInput?: string,
+  ): Promise<import('@codethon/shared-types').AgentOutput> {
     return super.run(mode, userInput);
   }
 }

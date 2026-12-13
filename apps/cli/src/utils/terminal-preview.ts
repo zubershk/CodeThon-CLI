@@ -5,11 +5,50 @@ import { sanitizeEnv, resolveBin } from './env';
 import { BLOCKED_PATTERNS } from '../security/policy';
 
 const ALLOWED_COMMANDS = [
-  'npm', 'pnpm', 'yarn', 'git', 'node', 'npx', 'next', 'vite', 'tsc', 'eslint', 'prettier',
-  'find', 'ls', 'dir', 'cat', 'type', 'echo', 'python', 'python3', 'pip', 'pip3',
-  'powershell', 'pwsh', 'cmd', 'code', 'docker', 'docker-compose',
-  'gh', 'tar', 'unzip', 'gzip', 'mkdir', 'cp', 'mv', 'cd', 'touch', 'pwd', 'date', 'whoami',
-  'nslookup', 'ping', 'tracert', 'ipconfig', 'systeminfo',
+  'npm',
+  'pnpm',
+  'yarn',
+  'git',
+  'node',
+  'npx',
+  'next',
+  'vite',
+  'tsc',
+  'eslint',
+  'prettier',
+  'find',
+  'ls',
+  'dir',
+  'cat',
+  'type',
+  'echo',
+  'python',
+  'python3',
+  'pip',
+  'pip3',
+  'powershell',
+  'pwsh',
+  'cmd',
+  'code',
+  'docker',
+  'docker-compose',
+  'gh',
+  'tar',
+  'unzip',
+  'gzip',
+  'mkdir',
+  'cp',
+  'mv',
+  'cd',
+  'touch',
+  'pwd',
+  'date',
+  'whoami',
+  'nslookup',
+  'ping',
+  'tracert',
+  'ipconfig',
+  'systeminfo',
 ];
 
 export interface PreviewResult {
@@ -27,7 +66,7 @@ export class TerminalPreview {
     command: string,
     cwd: string,
     onLine?: (line: string, stream: 'stdout' | 'stderr') => void,
-    timeoutMs = 60000
+    timeoutMs = 60000,
   ): Promise<PreviewResult> {
     this.abortController = new AbortController();
     this.lines = [];
@@ -61,7 +100,12 @@ export class TerminalPreview {
         if (!resolved) {
           resolved = true;
           proc.kill('SIGTERM');
-          resolve({ success: false, stdout, stderr: stderr + '\n[TIMEOUT] Command exceeded ' + timeoutMs + 'ms', exitCode: null });
+          resolve({
+            success: false,
+            stdout,
+            stderr: stderr + '\n[TIMEOUT] Command exceeded ' + timeoutMs + 'ms',
+            exitCode: null,
+          });
         }
       }, timeoutMs);
 

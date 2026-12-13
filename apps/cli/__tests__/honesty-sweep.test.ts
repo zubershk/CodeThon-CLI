@@ -17,7 +17,9 @@ const readRepo = (rel: string) => fs.readFileSync(path.join(repoRoot, rel), 'utf
 function captureConsoleLog(fn: () => void): string {
   const lines: string[] = [];
   const original = console.log;
-  console.log = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+  console.log = (...args: unknown[]) => {
+    lines.push(args.map(String).join(' '));
+  };
   try {
     fn();
   } finally {

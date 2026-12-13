@@ -10,7 +10,7 @@ const mockState = vi.hoisted(() => ({
   make503: (() => new Error('unconfigured')) as () => Error,
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,
@@ -39,7 +39,10 @@ vi.mock('../src/llm/index', () => ({
           yield { type: 'text', text: 'partial-' };
           throw mockState.make503();
         }
-        yield { type: 'text', text: 'TOOL_CALL: {"id":"1","tool":"write_file","args":{"path":"dup.txt","content":"dup content"}}' };
+        yield {
+          type: 'text',
+          text: 'TOOL_CALL: {"id":"1","tool":"write_file","args":{"path":"dup.txt","content":"dup content"}}',
+        };
         yield { type: 'finish', finishReason: 'stop' };
         return;
       }
@@ -49,7 +52,9 @@ vi.mock('../src/llm/index', () => ({
           reject(new DOMException('aborted', 'AbortError'));
           return;
         }
-        req.abortSignal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+        req.abortSignal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), {
+          once: true,
+        });
       });
     },
     stream: async function* () {
@@ -94,13 +99,13 @@ describe('JobLoop abort', () => {
 
     const result = await loop.execute(
       'build something',
-      status => {
+      (status) => {
         if (status.phase === 'plan' && !status.done && !cancelled) {
           cancelled = true;
           loop.cancel('user cancelled the run');
         }
       },
-      token => tokens.push(token),
+      (token) => tokens.push(token),
     );
 
     expect(result.success).toBe(false);
@@ -116,7 +121,7 @@ describe('JobLoop retry buffering', () => {
     const tokens: string[] = [];
     const loop = new JobLoop(testDir, 5);
 
-    const result = await loop.execute('make a txt file named dup.txt', undefined, token => tokens.push(token));
+    const result = await loop.execute('make a txt file named dup.txt', undefined, (token) => tokens.push(token));
 
     expect(result.success).toBe(true);
     expect(mockState.streamAttempts).toBe(2);

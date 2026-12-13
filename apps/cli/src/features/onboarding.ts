@@ -20,7 +20,9 @@ function load(): OnboardingState {
     if (fs.existsSync(statePath)) {
       return JSON.parse(fs.readFileSync(statePath, 'utf-8'));
     }
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
   return {
     completed: false,
     provider: '',

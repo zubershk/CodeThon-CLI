@@ -31,13 +31,18 @@ describe('Supernova surfaces', () => {
     ];
     const events: RuntimeEvent[][] = [
       [
-        { id: '1', runId: 'one', type: 'FILE_UPDATED', timestamp: runs[0].startedAt, message: 'file', target: 'auth.ts' },
+        {
+          id: '1',
+          runId: 'one',
+          type: 'FILE_UPDATED',
+          timestamp: runs[0].startedAt,
+          message: 'file',
+          target: 'auth.ts',
+        },
         { id: '2', runId: 'one', type: 'COMMAND_EXECUTED', timestamp: runs[0].startedAt, message: 'test' },
         { id: '3', runId: 'one', type: 'CHECKPOINT_CREATED', timestamp: runs[0].startedAt, message: 'checkpoint' },
       ],
-      [
-        { id: '4', runId: 'two', type: 'COMMAND_FAILED', timestamp: runs[1].startedAt, message: 'test failed' },
-      ],
+      [{ id: '4', runId: 'two', type: 'COMMAND_FAILED', timestamp: runs[1].startedAt, message: 'test failed' }],
     ];
 
     const summary = computeAnalytics(runs, events);
@@ -56,10 +61,13 @@ describe('Supernova surfaces', () => {
       fs.mkdirSync(path.join(root, 'app', 'api', 'users'), { recursive: true });
       fs.mkdirSync(path.join(root, 'components'), { recursive: true });
       fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
-      fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({
-        dependencies: { next: 'latest', react: 'latest' },
-        devDependencies: { typescript: 'latest' },
-      }));
+      fs.writeFileSync(
+        path.join(root, 'package.json'),
+        JSON.stringify({
+          dependencies: { next: 'latest', react: 'latest' },
+          devDependencies: { typescript: 'latest' },
+        }),
+      );
       fs.writeFileSync(path.join(root, 'app', 'page.tsx'), 'export default function Page() { return null; }');
       fs.writeFileSync(path.join(root, 'app', 'api', 'users', 'route.ts'), 'export function GET() {}');
       fs.writeFileSync(path.join(root, 'components', 'Card.tsx'), 'export function Card() { return null; }');

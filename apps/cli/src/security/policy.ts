@@ -5,26 +5,75 @@ import net from 'net';
 // Used by executor.ts (runtime), tools.ts (agent), and terminal-preview.ts.
 
 export const ALLOWED_BINS = new Set([
-  'npm', 'npx', 'node', 'git', 'pnpm', 'yarn',
-  'next', 'vite', 'tsc', 'prettier',
-  'find', 'ls', 'dir', 'cat', 'type', 'echo',
-  'mkdir', 'cp', 'mv', 'touch', 'pwd', 'date', 'whoami',
-  'gh', 'tar', 'unzip', 'gzip',
+  'npm',
+  'npx',
+  'node',
+  'git',
+  'pnpm',
+  'yarn',
+  'next',
+  'vite',
+  'tsc',
+  'prettier',
+  'find',
+  'ls',
+  'dir',
+  'cat',
+  'type',
+  'echo',
+  'mkdir',
+  'cp',
+  'mv',
+  'touch',
+  'pwd',
+  'date',
+  'whoami',
+  'gh',
+  'tar',
+  'unzip',
+  'gzip',
 ]);
 
 export const ALLOWED_COMMANDS = [
-  'npm', 'pnpm', 'yarn', 'bun',
+  'npm',
+  'pnpm',
+  'yarn',
+  'bun',
   'git',
-  'node', 'npx', 'tsx',
-  'next', 'vite', 'astro', 'nuxt', 'svelte',
-  'tsc', 'prettier',
-  'vitest', 'jest',
-  'tailwindcss', 'postcss',
-  'prisma', 'drizzle',
-  'supabase', 'vercel',
-  'cat', 'ls', 'dir', 'find', 'grep', 'type',
-  'echo', 'mkdir', 'cp', 'mv', 'touch', 'pwd', 'date', 'whoami',
-  'code', 'gh',
+  'node',
+  'npx',
+  'tsx',
+  'next',
+  'vite',
+  'astro',
+  'nuxt',
+  'svelte',
+  'tsc',
+  'prettier',
+  'vitest',
+  'jest',
+  'tailwindcss',
+  'postcss',
+  'prisma',
+  'drizzle',
+  'supabase',
+  'vercel',
+  'cat',
+  'ls',
+  'dir',
+  'find',
+  'grep',
+  'type',
+  'echo',
+  'mkdir',
+  'cp',
+  'mv',
+  'touch',
+  'pwd',
+  'date',
+  'whoami',
+  'code',
+  'gh',
 ];
 
 export const BLOCKED_PATTERNS = [
@@ -69,13 +118,7 @@ export function isAllowedCommand(command: string): { allowed: boolean; reason?: 
 }
 
 function normalizeHostname(hostname: string): string {
-  return hostname
-    .trim()
-    .toLowerCase()
-    .replace(/^\[/, '')
-    .replace(/\]$/, '')
-    .replace(/\.$/, '')
-    .split('%')[0];
+  return hostname.trim().toLowerCase().replace(/^\[/, '').replace(/\]$/, '').replace(/\.$/, '').split('%')[0];
 }
 
 function isPrivateIPv4(hostname: string): boolean {

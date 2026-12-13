@@ -2,11 +2,13 @@ import readline from 'readline';
 import type { CommandResult } from '@codethon/shared-types';
 import { JobLoop } from '../cil/job-loop';
 import type { CheckpointState, CompactionRecord, JobStatus, ResumeFromCheckpoint, TurnUsage } from '../cil/job-loop';
-import type { ToolCall, ToolResult } from '../cil/tools';
-import { listToolRegistrations } from '../cil/tools';
 import type { ExecutionReceipt } from '../cil/execution-ledger';
 import { AgentRuntime } from '../runtime/agent-runtime';
-import { buildExecutionContextSnapshot, formatExecutionContextForPrompt, type ExecutionContextSnapshot } from '../context/execution-context';
+import {
+  buildExecutionContextSnapshot,
+  formatExecutionContextForPrompt,
+  type ExecutionContextSnapshot,
+} from '../context/execution-context';
 import { SessionStore } from '../sessions/session-store';
 import { ScrollbackPresenter, resolveDisplayContext, scrubToolMarkup } from '../tui/scrollback-presenter';
 import { canonicalProjectKey, getLLMConfig } from '../utils/config';
@@ -26,10 +28,6 @@ export interface ExecuteCommandOptions {
   writeStdout?: (text: string) => void;
 }
 
-const HUMAN_TOOL: Record<string, string> = Object.fromEntries(
-  listToolRegistrations().map(reg => [reg.name, reg.label]),
-);
-
 interface ExecuteResumeContext {
   from: ResumeFromCheckpoint;
   store: SessionStore;
@@ -39,8 +37,10 @@ interface ExecuteResumeContext {
 /** JobLoop persistence wiring: checkpoint/usage/compaction events into the run's store session (#78). */
 function runSessionOptions(store: SessionStore, sessionId: string) {
   return {
-    onCheckpoint: (state: CheckpointState) => store.appendRecord(sessionId, 'checkpoint', { source: 'jobloop', ...state }),
-    onUsageRecord: (usage: TurnUsage, iteration: number) => store.appendRecord(sessionId, 'usage', { ...usage, iteration }),
+    onCheckpoint: (state: CheckpointState) =>
+      store.appendRecord(sessionId, 'checkpoint', { source: 'jobloop', ...state }),
+    onUsageRecord: (usage: TurnUsage, iteration: number) =>
+      store.appendRecord(sessionId, 'usage', { ...usage, iteration }),
     onCompaction: (record: CompactionRecord) => store.appendRecord(sessionId, 'compaction', { ...record }),
   };
 }
@@ -78,21 +78,15 @@ function resolveExecuteResume(store: SessionStore, sessionId?: string): ExecuteR
 }
 
 function markRunSession(store: SessionStore, sessionId: string, success: boolean): void {
-  try { store.updateMeta(sessionId, { status: success ? 'completed' : 'failed' }); } catch { /* best effort */ }
+  try {
+    store.updateMeta(sessionId, { status: success ? 'completed' : 'failed' });
+  } catch {
+    /* best effort */
+  }
 }
 
-const MIN_RENDER_WIDTH = 72;
-const MIN_RENDER_HEIGHT = 24;
-const MAX_ACTIVITY_LINES = 6;
 const MAX_PREVIEW_CHARS = 6000;
 const INTERRUPT_DEBOUNCE_MS = 750;
-
-type PreviewMode = 'assistant' | 'message';
-type AgentRole = 'Planner' | 'Scout' | 'Research' | 'Builder' | 'Verifier' | 'Recovery';
-type AgentEventState = 'active' | 'queued' | 'success' | 'warn' | 'muted';
-type DashboardTone = 'active' | 'queued' | 'success' | 'warn' | 'idle' | 'muted';
-
-const AGENT_ROLES: AgentRole[] = ['Planner', 'Scout', 'Research', 'Builder', 'Verifier'];
 
 function fmtTime(seconds?: number): string {
   if (seconds == null) return '';
@@ -126,7 +120,13 @@ export function formatPrintSummary(
   return lines.join('\n') + '\n';
 }
 
-function notifyExecutionResult(result: { success: boolean; iterations: number; elapsed: number; summary: string; receipt?: ExecutionReceipt }): void {
+function notifyExecutionResult(result: {
+  success: boolean;
+  iterations: number;
+  elapsed: number;
+  summary: string;
+  receipt?: ExecutionReceipt;
+}): void {
   ringTerminal();
   const status = result.success ? 'Execution complete' : 'Execution incomplete';
   const detail = `${result.iterations} step${result.iterations === 1 ? '' : 's'} · ${fmtTime(result.elapsed) || '0s'}`;
@@ -134,8 +134,8 @@ function notifyExecutionResult(result: { success: boolean; iterations: number; e
   if (result.success) {
     logger.success(`${status} · ${detail}`);
     const delivered = result.receipt?.artifacts
-      .filter(artifact => !artifact.dryRun)
-      .map(artifact => formatPath(artifact.path, 40))
+      .filter((artifact) => !artifact.dryRun)
+      .map((artifact) => formatPath(artifact.path, 40))
       .slice(0, 4);
     if (delivered && delivered.length > 0) {
       logger.info(`Delivered: ${delivered.join(', ')}`);
@@ -150,9 +150,7 @@ function formatPath(value: string | null, width = 72): string {
   if (!value) return '';
   const normalized = value.replace(/\\/g, '/');
   const cwd = process.cwd().replace(/\\/g, '/');
-  const relative = normalized.startsWith(cwd)
-    ? normalized.slice(cwd.length).replace(/^\/+/, '')
-    : normalized;
+  const relative = normalized.startsWith(cwd) ? normalized.slice(cwd.length).replace(/^\/+/, '') : normalized;
   return truncateText(relative || '.', width);
 }
 
@@ -166,7 +164,9 @@ async function executeLineMode(
   resume?: ExecuteResumeContext,
   presenter: ScrollbackPresenter = new ScrollbackPresenter(resolveDisplayContext()),
   printMode = false,
-  writeStdout: (text: string) => void = text => { REAL_STDOUT_WRITE(text); },
+  writeStdout: (text: string) => void = (text) => {
+    REAL_STDOUT_WRITE(text);
+  },
 ): Promise<CommandResult> {
   const maxIterations = 40;
   const runtime = new AgentRuntime({ cwd: process.cwd(), command: 'execute', goal });
@@ -176,17 +176,24 @@ async function executeLineMode(
   // prompt (deny always wins); "always" answers persist allow rules.
   // Print mode bypasses rules entirely — its fail-closed deny is absolute.
   const ruleStore = new ApprovalRuleStore();
-  runtime.onApprovalRemembered = req => { ruleStore.rememberApproval(req); };
+  runtime.onApprovalRemembered = (req) => {
+    ruleStore.rememberApproval(req);
+  };
   const approvalPort = printMode
     ? new PrintModeApprovalPort({
-      onRequest: req => runtime.emitApprovalRequested(req),
-      onResolved: (req, granted, cancelled) => runtime.emitApprovalResolved(req, granted, cancelled),
-    })
+        onRequest: (req) => runtime.emitApprovalRequested(req),
+        onResolved: (req, granted, cancelled) => runtime.emitApprovalResolved(req, granted, cancelled),
+      })
     : new PolicyApprovalPort(runtime.approvalPort, ruleStore, {
-      onRuleDecision: (req, decision, rule) => runtime.emitApprovalRuleResolved(req, decision === 'allow', rule.id),
-    });
+        onRuleDecision: (req, decision, rule) => runtime.emitApprovalRuleResolved(req, decision === 'allow', rule.id),
+      });
   const loop = new JobLoop(
-    process.cwd(), maxIterations, askMode, dryRun, false, {},
+    process.cwd(),
+    maxIterations,
+    askMode,
+    dryRun,
+    false,
+    {},
     {
       ...runSessionOptions(resume?.store ?? runtime.sessionStore, resume?.sessionId ?? runtime.sessionId),
       approvalPort,
@@ -196,7 +203,7 @@ async function executeLineMode(
       // Subagents (#123): child sessions live in the same store;
       // lifecycle emits first-class journal events.
       subagentSessionStore: resume?.store ?? runtime.sessionStore,
-      onSubagentEvent: event => runtime.emitSubagentEvent(event),
+      onSubagentEvent: (event) => runtime.emitSubagentEvent(event),
       onSteeringEvent: (kind, text) => {
         if (kind === 'queued') runtime.emitSteeringQueued(text);
         else runtime.emitSteeringInjected(text);
@@ -226,7 +233,9 @@ async function executeLineMode(
       interruptCount = 1;
       loop.cancel('Execution interrupted by user.');
       runtime.cancel('Execution interrupted by user.');
-      process.stderr.write('\nExecution interrupted. Waiting for the current step to stop. Press Ctrl+C again if it is stuck.\n');
+      process.stderr.write(
+        '\nExecution interrupted. Waiting for the current step to stop. Press Ctrl+C again if it is stuck.\n',
+      );
       return;
     }
 
@@ -251,7 +260,7 @@ async function executeLineMode(
     dryRun,
   });
 
-  const unsubscribe = runtime.bus.subscribe(event => presenter.renderEvent(event, startMs));
+  const unsubscribe = runtime.bus.subscribe((event) => presenter.renderEvent(event, startMs));
   runtime.start();
   runtime.contextBuilt(contextSnapshot);
 
@@ -260,7 +269,8 @@ async function executeLineMode(
   runtime.attachPresenter(presenter);
   // No stdin arbiter in --print mode: print runs are non-interactive
   // (approvals deny, steering input is not consumed).
-  const inputReader = process.stdin.isTTY && !printMode ? readline.createInterface({ input: process.stdin, terminal: false }) : null;
+  const inputReader =
+    process.stdin.isTTY && !printMode ? readline.createInterface({ input: process.stdin, terminal: false }) : null;
   if (inputReader) {
     runtime.attachInputArbiter();
     inputReader.on('line', (line: string) => {
@@ -346,9 +356,11 @@ export async function executeCommand(
     const store = new SessionStore(canonicalProjectKey(process.cwd()));
     const resolved = resolveExecuteResume(store, resume.sessionId);
     if (!resolved) {
-      return fail(resume.sessionId
-        ? `No resumable checkpoint for session ${resume.sessionId} (missing or already completed).`
-        : 'No resumable execution session found. Run a new execution first.');
+      return fail(
+        resume.sessionId
+          ? `No resumable checkpoint for session ${resume.sessionId} (missing or already completed).`
+          : 'No resumable execution session found. Run a new execution first.',
+      );
     }
     resumeContext = resolved;
     if (!goal) goal = JobLoop.loadStoredCheckpoint(store, resolved.sessionId)?.goal ?? '';
@@ -357,13 +369,14 @@ export async function executeCommand(
     }
   }
   if (!goal) {
-    process.stderr.write(`${theme.style('Error: No goal specified.', 'error')} Usage: /execute <goal> inside ct, or ct execute <goal> from your shell\n`);
+    process.stderr.write(
+      `${theme.style('Error: No goal specified.', 'error')} Usage: /execute <goal> inside ct, or ct execute <goal> from your shell\n`,
+    );
     return { success: false, message: 'No goal specified' };
   }
 
   const config = getLLMConfig();
   const modelLabel = config.model?.split('/').pop() || config.model || 'unknown';
-  const providerLabel = config.provider || 'unknown';
   const contextSnapshot = await buildExecutionContextSnapshot(goal, process.cwd());
   const promptContext = formatExecutionContextForPrompt(contextSnapshot);
 
@@ -371,15 +384,25 @@ export async function executeCommand(
   // never touches the piped-stdout contract, even without the CLI-level
   // redirect wrapper.
   const presenter = printMode
-    ? new ScrollbackPresenter(resolveDisplayContext({
-      stdout: process.stderr as unknown as NodeJS.WriteStream,
-      columns: process.stderr.columns ?? process.stdout.columns ?? 80,
-      isTTY: Boolean(process.stderr.isTTY),
-    }))
+    ? new ScrollbackPresenter(
+        resolveDisplayContext({
+          stdout: process.stderr as unknown as NodeJS.WriteStream,
+          columns: process.stderr.columns ?? process.stdout.columns ?? 80,
+          isTTY: Boolean(process.stderr.isTTY),
+        }),
+      )
     : undefined;
 
   return executeLineMode(
-    goal, askMode, dryRun, modelLabel, contextSnapshot, promptContext, resumeContext,
-    presenter, printMode, options?.writeStdout,
+    goal,
+    askMode,
+    dryRun,
+    modelLabel,
+    contextSnapshot,
+    promptContext,
+    resumeContext,
+    presenter,
+    printMode,
+    options?.writeStdout,
   );
 }

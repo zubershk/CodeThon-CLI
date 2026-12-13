@@ -8,7 +8,13 @@ export function getProjectDir(projectId: string): string {
   return path.join(getProjectsDir(), projectId);
 }
 
-export function createProject(idea: string, stack: string, timeline: string, experienceLevel: string, model?: string): ProjectState {
+export function createProject(
+  idea: string,
+  stack: string,
+  timeline: string,
+  experienceLevel: string,
+  model?: string,
+): ProjectState {
   const id = uuid();
   const now = new Date().toISOString();
   const project: ProjectState = {

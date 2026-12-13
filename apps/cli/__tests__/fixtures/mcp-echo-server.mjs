@@ -41,11 +41,15 @@ function send(obj) {
   process.stdout.write(JSON.stringify(obj) + '\n');
 }
 
-rl.on('line', line => {
+rl.on('line', (line) => {
   let msg;
-  try { msg = JSON.parse(line); } catch { return; }
+  try {
+    msg = JSON.parse(line);
+  } catch {
+    return;
+  }
   const { id, method, params } = msg;
-  const reply = result => send({ jsonrpc: '2.0', id, result });
+  const reply = (result) => send({ jsonrpc: '2.0', id, result });
   switch (method) {
     case 'initialize':
       reply({
@@ -62,7 +66,10 @@ rl.on('line', line => {
       if (name === 'die') {
         process.exit(3);
       } else if (name === 'echo') {
-        reply({ content: [{ type: 'text', text: String(args?.text ?? '') }], structuredContent: { echo: args?.text ?? '' } });
+        reply({
+          content: [{ type: 'text', text: String(args?.text ?? '') }],
+          structuredContent: { echo: args?.text ?? '' },
+        });
       } else if (name === 'add') {
         const sum = Number(args?.a ?? 0) + Number(args?.b ?? 0);
         reply({ content: [{ type: 'text', text: String(sum) }] });

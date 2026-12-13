@@ -24,7 +24,10 @@ export interface ExecutionJournalPaths {
 export class ExecutionJournal {
   readonly paths: ExecutionJournalPaths;
 
-  constructor(private readonly rootDir: string, readonly meta: ExecutionRunMeta) {
+  constructor(
+    private readonly rootDir: string,
+    readonly meta: ExecutionRunMeta,
+  ) {
     // Journals live under the user config home, not inside the project tree
     // (which would be committed by `git add .` and pollutes git status).
     // Pre-relocation journals under <cwd>/.codethon/runs remain readable

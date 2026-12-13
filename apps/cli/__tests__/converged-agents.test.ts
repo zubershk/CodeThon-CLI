@@ -7,7 +7,7 @@ const mockState = vi.hoisted(() => ({
   content: '# Roadmap\nOverview text here',
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,
@@ -60,7 +60,7 @@ describe('persona agent persistence via onComplete', () => {
     new StateManager().initProject('Converge PM', 'Next.js', '48h', 'beginner');
     const agent = new PMAgent();
     const tokens: string[] = [];
-    await agent.runStream('roadmap', token => tokens.push(token), 'build a thing');
+    await agent.runStream('roadmap', (token) => tokens.push(token), 'build a thing');
 
     const project = new StateManager().getProject();
     expect(project?.roadmap).toBeTruthy();
@@ -88,7 +88,9 @@ describe('BuildEngine structured plans', () => {
     };
     engine.provider = {
       generateObject: async () => ({ object: plan, text: '', usage: undefined }),
-      generate: async () => { throw new Error('generate must not be called when structured output is available'); },
+      generate: async () => {
+        throw new Error('generate must not be called when structured output is available');
+      },
     };
 
     const result = await engine.generatePlan('add thing', fakeAnalysis);
@@ -98,7 +100,9 @@ describe('BuildEngine structured plans', () => {
   it('fails loudly instead of fabricating a dummy README plan', async () => {
     const engine = new BuildEngine(tmp) as any;
     engine.provider = {
-      generateObject: async () => { throw new Error('provider exploded'); },
+      generateObject: async () => {
+        throw new Error('provider exploded');
+      },
       generate: async () => ({ content: 'also unused' }),
     };
 

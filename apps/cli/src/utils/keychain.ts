@@ -104,52 +104,85 @@ async function winRemove(key: string): Promise<boolean> {
 // Try macOS Keychain via security CLI
 async function macStore(key: string, value: string): Promise<boolean> {
   try {
-    const r = spawnSync('security', ['add-generic-password', '-s', SERVICE_NAME, '-a', key, '-w', value], { timeout: 5000, env: sanitizeEnv() });
+    const r = spawnSync('security', ['add-generic-password', '-s', SERVICE_NAME, '-a', key, '-w', value], {
+      timeout: 5000,
+      env: sanitizeEnv(),
+    });
     return r.status === 0;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 async function macLoad(key: string): Promise<string | null> {
   try {
-    const r = spawnSync('security', ['find-generic-password', '-s', SERVICE_NAME, '-a', key, '-w'], { timeout: 5000, encoding: 'utf-8', env: sanitizeEnv() });
+    const r = spawnSync('security', ['find-generic-password', '-s', SERVICE_NAME, '-a', key, '-w'], {
+      timeout: 5000,
+      encoding: 'utf-8',
+      env: sanitizeEnv(),
+    });
     if (r.status === 0) return (r.stdout || '').trim();
     return null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 async function macRemove(key: string): Promise<boolean> {
   try {
-    const r = spawnSync('security', ['delete-generic-password', '-s', SERVICE_NAME, '-a', key], { timeout: 5000, env: sanitizeEnv() });
+    const r = spawnSync('security', ['delete-generic-password', '-s', SERVICE_NAME, '-a', key], {
+      timeout: 5000,
+      env: sanitizeEnv(),
+    });
     return r.status === 0;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 // Try Linux secret-tool
 async function linuxStore(key: string, value: string): Promise<boolean> {
   try {
-    const r = spawnSync('secret-tool', ['store', '--label', `${SERVICE_NAME}:${key}`, 'service', SERVICE_NAME, 'key', key], {
-      timeout: 5000,
-      input: value,
-      encoding: 'utf-8',
-      env: sanitizeEnv(),
-    });
+    const r = spawnSync(
+      'secret-tool',
+      ['store', '--label', `${SERVICE_NAME}:${key}`, 'service', SERVICE_NAME, 'key', key],
+      {
+        timeout: 5000,
+        input: value,
+        encoding: 'utf-8',
+        env: sanitizeEnv(),
+      },
+    );
     return r.status === 0;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 async function linuxLoad(key: string): Promise<string | null> {
   try {
-    const r = spawnSync('secret-tool', ['lookup', 'service', SERVICE_NAME, 'key', key], { timeout: 5000, encoding: 'utf-8', env: sanitizeEnv() });
+    const r = spawnSync('secret-tool', ['lookup', 'service', SERVICE_NAME, 'key', key], {
+      timeout: 5000,
+      encoding: 'utf-8',
+      env: sanitizeEnv(),
+    });
     if (r.status === 0) return (r.stdout || '').trim();
     return null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 async function linuxRemove(key: string): Promise<boolean> {
   try {
-    const r = spawnSync('secret-tool', ['clear', 'service', SERVICE_NAME, 'key', key], { timeout: 5000, env: sanitizeEnv() });
+    const r = spawnSync('secret-tool', ['clear', 'service', SERVICE_NAME, 'key', key], {
+      timeout: 5000,
+      env: sanitizeEnv(),
+    });
     return r.status === 0;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 // File-based fallback, used only when no OS keychain backend is available.
@@ -185,7 +218,11 @@ function getFileKey(): Buffer {
   }
   const key = crypto.randomBytes(32);
   fs.writeFileSync(keyPath, key.toString('base64'), { mode: 0o600 });
-  try { fs.chmodSync(keyPath, 0o600); } catch { /* Windows ACLs ignore POSIX modes */ }
+  try {
+    fs.chmodSync(keyPath, 0o600);
+  } catch {
+    /* Windows ACLs ignore POSIX modes */
+  }
   return key;
 }
 
@@ -207,10 +244,9 @@ function decryptStore(envelope: EncryptedFileStore): Record<string, string> | nu
   try {
     const decipher = crypto.createDecipheriv('aes-256-gcm', getFileKey(), Buffer.from(envelope.iv, 'base64'));
     decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
-    const plaintext = Buffer.concat([
-      decipher.update(Buffer.from(envelope.data, 'base64')),
-      decipher.final(),
-    ]).toString('utf-8');
+    const plaintext = Buffer.concat([decipher.update(Buffer.from(envelope.data, 'base64')), decipher.final()]).toString(
+      'utf-8',
+    );
     return JSON.parse(plaintext) as Record<string, string>;
   } catch {
     return null;
@@ -248,7 +284,11 @@ function saveFileStore(store: Record<string, string>): void {
   const credPath = getCredPath();
   ensureHomeDir(path.dirname(credPath));
   fs.writeFileSync(credPath, encryptStore(store), { mode: 0o600 });
-  try { fs.chmodSync(credPath, 0o600); } catch { /* Windows ACLs ignore POSIX modes */ }
+  try {
+    fs.chmodSync(credPath, 0o600);
+  } catch {
+    /* Windows ACLs ignore POSIX modes */
+  }
 }
 
 function fileStore(key: string, value: string): void {
@@ -263,7 +303,11 @@ function fileRemove(key: string): void {
   if (!(key in store)) return;
   delete store[key];
   if (Object.keys(store).length === 0) {
-    try { fs.unlinkSync(credPath); } catch { /* ignore */ }
+    try {
+      fs.unlinkSync(credPath);
+    } catch {
+      /* ignore */
+    }
   } else {
     saveFileStore(store);
   }
@@ -276,7 +320,11 @@ function removeLegacyPlaintextKey(key: string): boolean {
   delete store[key];
   const credPath = getCredPath();
   if (Object.keys(store).length === 0) {
-    try { fs.unlinkSync(credPath); } catch { /* ignore */ }
+    try {
+      fs.unlinkSync(credPath);
+    } catch {
+      /* ignore */
+    }
   } else {
     ensureHomeDir(path.dirname(credPath));
     fs.writeFileSync(credPath, JSON.stringify(store, null, 2), { mode: 0o600 });
@@ -298,7 +346,9 @@ async function detectBackend(): Promise<void> {
         backendName = 'macOS Keychain';
         return;
       }
-    } catch { /* fall through */ }
+    } catch {
+      /* fall through */
+    }
   } else if (process.platform === 'win32') {
     backend = 'dpapi';
     backendName = 'Windows Data Protection API';
@@ -312,7 +362,9 @@ async function detectBackend(): Promise<void> {
         backendName = 'Secret Service (libsecret)';
         return;
       }
-    } catch { /* fall through */ }
+    } catch {
+      /* fall through */
+    }
   }
 
   backend = 'file';
@@ -396,7 +448,9 @@ export async function clearAllSecrets(): Promise<void> {
   const credPath = getCredPath();
   try {
     if (fs.existsSync(credPath)) fs.unlinkSync(credPath);
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
 }
 
 export async function hydrateKnownSecrets(): Promise<void> {

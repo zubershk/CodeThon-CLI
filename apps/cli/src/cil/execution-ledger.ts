@@ -29,7 +29,8 @@ export interface ExecutionReceipt extends ExecutionSnapshot {
   elapsed: number;
 }
 
-const FILE_EXT_RE = /(?:^|[\s"'`(])([\w./\\-]+\.(?:txt|md|mdx|json|ya?ml|csv|ts|tsx|js|jsx|py|html|css|scss|sql|toml|ini|sh|ps1|bat))(?![\w.-])/gi;
+const FILE_EXT_RE =
+  /(?:^|[\s"'`(])([\w./\\-]+\.(?:txt|md|mdx|json|ya?ml|csv|ts|tsx|js|jsx|py|html|css|scss|sql|toml|ini|sh|ps1|bat))(?![\w.-])/gi;
 const CREATE_RE = /\b(create|make|write|generate|save|add|draft)\b/i;
 const VERIFY_RE = /\b(build|test|fix|debug|verify|lint|typecheck|deploy|install|refactor|migrate|release)\b/i;
 const DOCUMENT_RE = /\b(resume|readme|document|doc|txt file|markdown|report|summary|brief|pitch|script)\b/i;
@@ -86,8 +87,8 @@ export class ExecutionLedger {
 
   /** Hydrate from a persisted snapshot when resuming a run (#78), so already-verified steps are not repeated. */
   seedFromSnapshot(snapshot: ExecutionSnapshot): void {
-    this.artifacts.push(...snapshot.artifacts.map(a => ({ ...a })));
-    this.checks.push(...snapshot.checks.map(c => ({ ...c })));
+    this.artifacts.push(...snapshot.artifacts.map((a) => ({ ...a })));
+    this.checks.push(...snapshot.checks.map((c) => ({ ...c })));
     this.errors.push(...snapshot.errors);
     this.toolCount += snapshot.toolCount;
   }
@@ -111,7 +112,7 @@ export class ExecutionLedger {
   }
 
   private assessCompletion() {
-    const realArtifacts = this.artifacts.filter(artifact => !artifact.dryRun);
+    const realArtifacts = this.artifacts.filter((artifact) => !artifact.dryRun);
     const lower = this.goal.toLowerCase();
     return {
       realArtifacts,
@@ -119,14 +120,20 @@ export class ExecutionLedger {
       hasVerificationIntent: VERIFY_RE.test(lower),
       hasDocumentIntent: DOCUMENT_RE.test(lower),
       requestedArtifactsReady: this.requestedFiles.length > 0 && this.allRequestedFilesWritten(realArtifacts),
-      missingRequiredVerifications: this.requiredVerificationCommands.filter(required =>
-        !this.checks.some(check => check.success && check.tool === 'run_command' && (check.command || '').includes(required)),
+      missingRequiredVerifications: this.requiredVerificationCommands.filter(
+        (required) =>
+          !this.checks.some(
+            (check) => check.success && check.tool === 'run_command' && (check.command || '').includes(required),
+          ),
       ),
-      successfulVerifier: this.requiredVerificationCommands.length > 0
-        ? this.requiredVerificationCommands.every(required =>
-            this.checks.some(check => check.success && check.tool === 'run_command' && (check.command || '').includes(required)),
-          )
-        : this.checks.some(check => check.success && check.tool === 'run_command'),
+      successfulVerifier:
+        this.requiredVerificationCommands.length > 0
+          ? this.requiredVerificationCommands.every((required) =>
+              this.checks.some(
+                (check) => check.success && check.tool === 'run_command' && (check.command || '').includes(required),
+              ),
+            )
+          : this.checks.some((check) => check.success && check.tool === 'run_command'),
       // A failure only blocks while it is still the latest outcome for its
       // tool: a later success of the same tool (self-repair) clears it.
       blockingErrors: (() => {
@@ -135,10 +142,13 @@ export class ExecutionLedger {
           if (check.success) lastSuccessByTool.set(check.tool, index);
         });
         return this.checks
-          .filter((check, index) => !check.success
-            && index > (lastSuccessByTool.get(check.tool) ?? -1)
-            && /write file|command|run command/i.test(`${check.label}: ${check.detail}`))
-          .map(check => `${check.label}: ${check.detail}`);
+          .filter(
+            (check, index) =>
+              !check.success &&
+              index > (lastSuccessByTool.get(check.tool) ?? -1) &&
+              /write file|command|run command/i.test(`${check.label}: ${check.detail}`),
+          )
+          .map((check) => `${check.label}: ${check.detail}`);
       })(),
     };
   }
@@ -156,7 +166,11 @@ export class ExecutionLedger {
         missing.push('a successful verification command (build/test/lint/typecheck) has not run yet');
       }
     }
-    if (!a.hasVerificationIntent && a.realArtifacts.length > 0 && !(a.requestedArtifactsReady || (a.hasCreateIntent && a.hasDocumentIntent))) {
+    if (
+      !a.hasVerificationIntent &&
+      a.realArtifacts.length > 0 &&
+      !(a.requestedArtifactsReady || (a.hasCreateIntent && a.hasDocumentIntent))
+    ) {
       missing.push('the requested deliverables have not all been written yet');
     }
     return missing;
@@ -189,20 +203,24 @@ export class ExecutionLedger {
   evidencePrompt(): string {
     const snapshot = this.snapshot();
     const artifacts = snapshot.artifacts
-      .filter(artifact => !artifact.dryRun)
-      .map(artifact => artifact.bytes == null ? artifact.path : `${artifact.path} (${artifact.bytes} bytes)`);
+      .filter((artifact) => !artifact.dryRun)
+      .map((artifact) => (artifact.bytes == null ? artifact.path : `${artifact.path} (${artifact.bytes} bytes)`));
     const checks = snapshot.checks
       .slice(-8)
-      .map(check => `${check.success ? 'ok' : 'issue'} ${check.label}: ${check.detail}`);
+      .map((check) => `${check.success ? 'ok' : 'issue'} ${check.label}: ${check.detail}`);
 
     return [
       'Execution evidence so far:',
       artifacts.length > 0 ? `- Files delivered: ${artifacts.join(', ')}` : '- Files delivered: none yet',
-      this.requiredVerificationCommands.length > 0 ? `- Required verification commands: ${this.requiredVerificationCommands.join(', ')}` : '',
+      this.requiredVerificationCommands.length > 0
+        ? `- Required verification commands: ${this.requiredVerificationCommands.join(', ')}`
+        : '',
       checks.length > 0 ? `- Recent checks: ${checks.join(' | ')}` : '',
       snapshot.errors.length > 0 ? `- Open issues: ${snapshot.errors.slice(-4).join(' | ')}` : '',
       'Completion rule: if the requested deliverables are present and no required verification is missing, output DONE: with a concise user-facing summary now. Continue only for missing files, failed checks, or explicit verification work.',
-    ].filter(Boolean).join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
   }
 
   private buildReceipt(reason: ExecutionReceipt['reason'], summary: string, elapsed: number): ExecutionReceipt {
@@ -217,19 +235,17 @@ export class ExecutionLedger {
 
   private buildArtifactSummary(prefix: string, artifacts: ExecutionArtifact[]): string {
     const files = artifacts
-      .map(artifact => artifact.bytes == null ? artifact.path : `${artifact.path} (${artifact.bytes} bytes)`)
+      .map((artifact) => (artifact.bytes == null ? artifact.path : `${artifact.path} (${artifact.bytes} bytes)`))
       .join(', ');
     const checks = this.checks
-      .filter(check => check.success && check.tool !== 'write_file')
-      .map(check => check.label)
+      .filter((check) => check.success && check.tool !== 'write_file')
+      .map((check) => check.label)
       .filter((label, index, all) => all.indexOf(label) === index)
       .slice(0, 4);
 
-    return [
-      prefix,
-      `Delivered: ${files}`,
-      checks.length > 0 ? `Evidence: ${checks.join(', ')}` : '',
-    ].filter(Boolean).join('\n');
+    return [prefix, `Delivered: ${files}`, checks.length > 0 ? `Evidence: ${checks.join(', ')}` : '']
+      .filter(Boolean)
+      .join('\n');
   }
 
   private extractRequestedFiles(goal: string): string[] {
@@ -255,8 +271,8 @@ export class ExecutionLedger {
   }
 
   private allRequestedFilesWritten(artifacts: ExecutionArtifact[]): boolean {
-    const written = new Set(artifacts.map(artifact => this.baseName(artifact.path)));
-    return this.requestedFiles.every(file => written.has(this.baseName(file)));
+    const written = new Set(artifacts.map((artifact) => this.baseName(artifact.path)));
+    return this.requestedFiles.every((file) => written.has(this.baseName(file)));
   }
 
   private parseWriteArtifact(output: string): ExecutionArtifact | null {
@@ -273,7 +289,7 @@ export class ExecutionLedger {
 
   private upsertArtifact(artifact: ExecutionArtifact): void {
     const key = this.baseName(artifact.path);
-    const index = this.artifacts.findIndex(item => this.baseName(item.path) === key);
+    const index = this.artifacts.findIndex((item) => this.baseName(item.path) === key);
     if (index >= 0) {
       this.artifacts[index] = artifact;
       return;
@@ -288,7 +304,13 @@ export class ExecutionLedger {
   private summarizeOutput(output: string): string {
     const clean = (output || '').replace(/\r/g, '').trim();
     if (!clean) return 'completed without output';
-    return clean.split('\n').map(line => line.trim()).filter(Boolean)[0]?.slice(0, 140) || 'completed';
+    return (
+      clean
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)[0]
+        ?.slice(0, 140) || 'completed'
+    );
   }
 
   private baseName(file: string): string {

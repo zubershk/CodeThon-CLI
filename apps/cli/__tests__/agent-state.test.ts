@@ -17,7 +17,9 @@ describe('AgentStateMachine', () => {
 
   it('throws on illegal transitions instead of silently succeeding', () => {
     const machine = new AgentStateMachine();
-    expect(() => machine.transition('EXECUTING', 'skip ahead')).toThrow(/Invalid agent state transition: IDLE -> EXECUTING/);
+    expect(() => machine.transition('EXECUTING', 'skip ahead')).toThrow(
+      /Invalid agent state transition: IDLE -> EXECUTING/,
+    );
   });
 
   it('throws on transitions out of a terminal state', () => {
@@ -41,13 +43,13 @@ describe('AgentRuntime startup path', () => {
       const runs = ExecutionJournal.list(cwd);
       expect(runs).toHaveLength(1);
       const events = ExecutionJournal.readEvents(cwd, runs[0].runId);
-      const stateChanges = events.filter(event => event.type === 'STATE_CHANGED');
-      expect(stateChanges.some(event => event.state === 'FAILED')).toBe(false);
+      const stateChanges = events.filter((event) => event.type === 'STATE_CHANGED');
+      expect(stateChanges.some((event) => event.state === 'FAILED')).toBe(false);
 
       // #78 convergence: checkpoints are session-store events, and the
       // legacy per-run checkpoint.json is no longer written.
       const loaded = runtime.sessionStore.loadSession(runtime.sessionId)!;
-      const checkpoint = loaded.records.find(r => r.type === 'runtime-checkpoint');
+      const checkpoint = loaded.records.find((r) => r.type === 'runtime-checkpoint');
       expect(checkpoint?.data.state).toBe('ANALYZING');
       expect(fs.existsSync(path.join(ExecutionJournal.runsRoot(cwd), runs[0].runId, 'checkpoint.json'))).toBe(false);
     } finally {

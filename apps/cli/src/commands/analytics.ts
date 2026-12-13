@@ -9,17 +9,26 @@ function runDurationSeconds(run: { startedAt: string; completedAt?: string }): n
   return Math.max(0, Math.floor((end - Date.parse(run.startedAt)) / 1000));
 }
 
-export function computeAnalytics(runs: ReturnType<typeof ExecutionJournal.list>, eventsByRun: RuntimeEvent[][]): AnalyticsSummary {
+export function computeAnalytics(
+  runs: ReturnType<typeof ExecutionJournal.list>,
+  eventsByRun: RuntimeEvent[][],
+): AnalyticsSummary {
   const totalRuns = runs.length;
-  const completedRuns = runs.filter(run => run.status === 'completed').length;
-  const failedRuns = runs.filter(run => run.status === 'failed').length;
-  const cancelledRuns = runs.filter(run => run.status === 'cancelled').length;
+  const completedRuns = runs.filter((run) => run.status === 'completed').length;
+  const failedRuns = runs.filter((run) => run.status === 'failed').length;
+  const cancelledRuns = runs.filter((run) => run.status === 'cancelled').length;
   const allEvents = eventsByRun.flat();
-  const uniqueFiles = new Set(allEvents.filter(event => event.type === 'FILE_UPDATED' && event.target).map(event => event.target));
-  const commandsExecuted = allEvents.filter(event => event.type === 'COMMAND_EXECUTED' || event.type === 'COMMAND_FAILED').length;
-  const commandFailures = allEvents.filter(event => event.type === 'COMMAND_FAILED').length;
-  const checkpoints = allEvents.filter(event => event.type === 'CHECKPOINT_CREATED').length;
-  const recoveries = allEvents.filter(event => event.type === 'SESSION_RESTORED' || event.type === 'TASK_CANCELLED').length;
+  const uniqueFiles = new Set(
+    allEvents.filter((event) => event.type === 'FILE_UPDATED' && event.target).map((event) => event.target),
+  );
+  const commandsExecuted = allEvents.filter(
+    (event) => event.type === 'COMMAND_EXECUTED' || event.type === 'COMMAND_FAILED',
+  ).length;
+  const commandFailures = allEvents.filter((event) => event.type === 'COMMAND_FAILED').length;
+  const checkpoints = allEvents.filter((event) => event.type === 'CHECKPOINT_CREATED').length;
+  const recoveries = allEvents.filter(
+    (event) => event.type === 'SESSION_RESTORED' || event.type === 'TASK_CANCELLED',
+  ).length;
   const durations = runs.map(runDurationSeconds);
 
   return {
@@ -28,7 +37,8 @@ export function computeAnalytics(runs: ReturnType<typeof ExecutionJournal.list>,
     failedRuns,
     cancelledRuns,
     successRate: totalRuns === 0 ? 0 : Math.round((completedRuns / totalRuns) * 100),
-    averageDurationSeconds: durations.length === 0 ? 0 : Math.round(durations.reduce((sum, item) => sum + item, 0) / durations.length),
+    averageDurationSeconds:
+      durations.length === 0 ? 0 : Math.round(durations.reduce((sum, item) => sum + item, 0) / durations.length),
     totalEvents: allEvents.length,
     filesChanged: uniqueFiles.size,
     commandsExecuted,
@@ -40,7 +50,7 @@ export function computeAnalytics(runs: ReturnType<typeof ExecutionJournal.list>,
 
 export async function analyticsCommand(): Promise<CommandResult> {
   const runs = ExecutionJournal.list(process.cwd());
-  const eventsByRun = runs.map(run => ExecutionJournal.readEvents(process.cwd(), run.runId));
+  const eventsByRun = runs.map((run) => ExecutionJournal.readEvents(process.cwd(), run.runId));
   const summary = computeAnalytics(runs, eventsByRun);
 
   renderAnalyticsDashboard(summary);

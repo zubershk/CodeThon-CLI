@@ -34,15 +34,35 @@ export interface ToolResult {
 }
 
 const SKIP_DIRS = new Set([
-  'node_modules', '.pnpm', '.yarn', '.npm',
-  '.git', '.svn', '.hg',
-  'dist', 'build', 'out', '.next', '.nuxt', '.output',
-  'target', 'bin', 'obj',
-  '.venv', 'venv', 'env', '__pycache__', '.cache',
-  '.pytest_cache', '.mypy_cache',
-  'coverage', '.nyc_output',
-  '.turbo', '.nx',
-  '.vscode', '.idea',
+  'node_modules',
+  '.pnpm',
+  '.yarn',
+  '.npm',
+  '.git',
+  '.svn',
+  '.hg',
+  'dist',
+  'build',
+  'out',
+  '.next',
+  '.nuxt',
+  '.output',
+  'target',
+  'bin',
+  'obj',
+  '.venv',
+  'venv',
+  'env',
+  '__pycache__',
+  '.cache',
+  '.pytest_cache',
+  '.mypy_cache',
+  'coverage',
+  '.nyc_output',
+  '.turbo',
+  '.nx',
+  '.vscode',
+  '.idea',
 ]);
 const MAX_FILE_SIZE = 500_000; // 500KB
 
@@ -125,14 +145,16 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
   },
   {
     name: 'crawl_url',
-    description: 'Fetch and extract the full content of a webpage. Returns title, headings, paragraphs, links. Use this to read documentation or analyze websites.',
+    description:
+      'Fetch and extract the full content of a webpage. Returns title, headings, paragraphs, links. Use this to read documentation or analyze websites.',
     parameters: {
       url: { type: 'string', description: 'Full URL to crawl (e.g. https://example.com/page)' },
     },
   },
   {
     name: 'run_command',
-    description: 'Execute a shell command in the project root. Allowed: npm, npx, node, git, pnpm, yarn, next, vite, tsc, eslint',
+    description:
+      'Execute a shell command in the project root. Allowed: npm, npx, node, git, pnpm, yarn, next, vite, tsc, eslint',
     parameters: {
       command: { type: 'string', description: 'Shell command to execute' },
       timeout: { type: 'number', description: 'Timeout in ms (default: 30000)' },
@@ -140,7 +162,8 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
   },
   {
     name: 'edit_file',
-    description: 'Replace one exact unique string in an existing file. Fails if the string is not found or occurs more than once.',
+    description:
+      'Replace one exact unique string in an existing file. Fails if the string is not found or occurs more than once.',
     parameters: {
       path: { type: 'string', description: 'Relative path from project root' },
       oldString: { type: 'string', description: 'Exact existing text to replace (must occur exactly once)' },
@@ -168,7 +191,8 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
   },
   {
     name: 'task',
-    description: 'Delegate a bounded sub-goal to an isolated subagent run (own session + iteration budget). Returns structured JSON evidence {success, summary, artifacts, checks, iterations, usage, sessionId}. Nested task calls are not allowed.',
+    description:
+      'Delegate a bounded sub-goal to an isolated subagent run (own session + iteration budget). Returns structured JSON evidence {success, summary, artifacts, checks, iterations, usage, sessionId}. Nested task calls are not allowed.',
     parameters: {
       prompt: { type: 'string', description: 'The sub-goal for the subagent run' },
       title: { type: 'string', description: 'Optional short title for the subagent session' },
@@ -197,7 +221,7 @@ const REQUIRED_PARAMS: Record<string, string[]> = {
 
 /** TOOL_DEFINITIONS shapes converted to proper JSON-Schema tool definitions for provider-native tool calling. */
 export function toProviderToolDefinitions(): ProviderToolDefinition[] {
-  return TOOL_DEFINITIONS.map(def => ({
+  return TOOL_DEFINITIONS.map((def) => ({
     name: def.name,
     description: def.description,
     parameters: {
@@ -243,14 +267,14 @@ export type TaskRunner = (req: TaskRequest) => Promise<Record<string, unknown>>;
 
 /** Every registered tool: definition + label + permission + parallelism metadata. */
 export function listToolRegistrations(): ToolRegistration[] {
-  return TOOL_DEFINITIONS.map(def => ({
+  return TOOL_DEFINITIONS.map((def) => ({
     ...def,
     ...(TOOL_METADATA[def.name] ?? { label: def.name, permission: 'read' as ToolPermission, parallelSafe: false }),
   }));
 }
 
 export function getToolRegistration(name: string): ToolRegistration | undefined {
-  return listToolRegistrations().find(r => r.name === name);
+  return listToolRegistrations().find((r) => r.name === name);
 }
 
 export function isParallelSafeTool(name: string): boolean {
@@ -278,7 +302,14 @@ export class ToolExecutor {
   private readonly mcpManager?: McpToolManager;
   private readonly taskRunner?: TaskRunner;
 
-  constructor(projectRoot: string, askMode = false, dryRun = false, approvalPort?: ApprovalPort, mcpManager?: McpToolManager, taskRunner?: TaskRunner) {
+  constructor(
+    projectRoot: string,
+    askMode = false,
+    dryRun = false,
+    approvalPort?: ApprovalPort,
+    mcpManager?: McpToolManager,
+    taskRunner?: TaskRunner,
+  ) {
     this.projectRoot = path.resolve(projectRoot);
     this.askMode = askMode;
     this.dryRun = dryRun;
@@ -290,7 +321,7 @@ export class ToolExecutor {
   /** Static tool definitions plus any live MCP tools (#122). The `task`
    * definition is only advertised when a subagent runner is injected (#123). */
   getProviderToolDefinitions(): ProviderToolDefinition[] {
-    const statics = toProviderToolDefinitions().filter(d => d.name !== 'task' || !!this.taskRunner);
+    const statics = toProviderToolDefinitions().filter((d) => d.name !== 'task' || !!this.taskRunner);
     return [...statics, ...(this.mcpManager?.definitions() ?? [])];
   }
 
@@ -301,19 +332,29 @@ export class ToolExecutor {
 
   private handlers(): Record<string, (call: ToolCall) => Promise<ToolResult>> {
     return {
-      read_file: call => this.readFile(call),
-      write_file: call => this.writeFile(call),
-      edit_file: call => this.editFile(call),
-      search_files: call => this.searchFiles(call),
-      grep_search: call => this.grepSearch(call),
-      list_directory: call => this.listDir(call),
-      run_command: call => this.runCommand(call),
-      todo_write: call => this.writeTodos(call),
-      todo_read: call => this.readTodos(call),
-      ask_user: call => this.askUser(call),
-      task: call => this.taskTool(call),
-      web_search: async call => ({ id: call.id, tool: call.tool, output: '', error: 'web_search is handled by the agent loop, not the executor' }),
-      crawl_url: async call => ({ id: call.id, tool: call.tool, output: '', error: 'crawl_url is handled by the agent loop, not the executor' }),
+      read_file: (call) => this.readFile(call),
+      write_file: (call) => this.writeFile(call),
+      edit_file: (call) => this.editFile(call),
+      search_files: (call) => this.searchFiles(call),
+      grep_search: (call) => this.grepSearch(call),
+      list_directory: (call) => this.listDir(call),
+      run_command: (call) => this.runCommand(call),
+      todo_write: (call) => this.writeTodos(call),
+      todo_read: (call) => this.readTodos(call),
+      ask_user: (call) => this.askUser(call),
+      task: (call) => this.taskTool(call),
+      web_search: async (call) => ({
+        id: call.id,
+        tool: call.tool,
+        output: '',
+        error: 'web_search is handled by the agent loop, not the executor',
+      }),
+      crawl_url: async (call) => ({
+        id: call.id,
+        tool: call.tool,
+        output: '',
+        error: 'crawl_url is handled by the agent loop, not the executor',
+      }),
     };
   }
 
@@ -326,7 +367,12 @@ export class ToolExecutor {
         // ApprovalPort enforced there).
         if (this.mcpManager && call.tool.startsWith('mcp_')) {
           const outcome = await this.mcpManager.call(call.tool, call.args ?? {}, call.id, this.abortSignal);
-          return { id: call.id, tool: call.tool, output: outcome.output, ...(outcome.error ? { error: outcome.error } : {}) };
+          return {
+            id: call.id,
+            tool: call.tool,
+            output: outcome.output,
+            ...(outcome.error ? { error: outcome.error } : {}),
+          };
         }
         return { id: call.id, tool: call.tool, output: '', error: `Unknown tool: ${call.tool}` };
       }
@@ -336,10 +382,14 @@ export class ToolExecutor {
     }
   }
 
-  getProjectRoot(): string { return this.projectRoot; }
+  getProjectRoot(): string {
+    return this.projectRoot;
+  }
 
   /** Live session todo list (consumed by compaction summaries). */
-  getTodos(): readonly TodoItem[] { return this.todos; }
+  getTodos(): readonly TodoItem[] {
+    return this.todos;
+  }
 
   private stringArg(call: ToolCall, keys: string[], arrayKeys: string[] = []): string | null {
     const args = call.args || {};
@@ -419,7 +469,9 @@ export class ToolExecutor {
     let root = this.projectRoot;
     try {
       root = fs.realpathSync(this.projectRoot);
-    } catch { /* fall back to lexical root */ }
+    } catch {
+      /* fall back to lexical root */
+    }
     return toPosix(path.relative(root, filePath));
   }
 
@@ -443,14 +495,18 @@ export class ToolExecutor {
     }
     const stat = fs.statSync(filePath);
     if (stat.size > MAX_FILE_SIZE) {
-      return { id: call.id, tool: call.tool, output: '', error: `File too large (${(stat.size / 1024).toFixed(0)}KB > 500KB limit)` };
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: '',
+        error: `File too large (${(stat.size / 1024).toFixed(0)}KB > 500KB limit)`,
+      };
     }
     const content = fs.readFileSync(filePath, 'utf-8');
     const lines = content.split('\n');
     const offset = Math.max(1, Math.floor(this.numberArg(call, 'offset', 1)));
-    const limitRaw = call.args?.limit !== undefined
-      ? this.numberArg(call, 'limit', 200)
-      : this.numberArg(call, 'maxLines', 200);
+    const limitRaw =
+      call.args?.limit !== undefined ? this.numberArg(call, 'limit', 200) : this.numberArg(call, 'maxLines', 200);
     const limit = Math.max(1, Math.floor(limitRaw));
     const startIdx = Math.min(offset - 1, lines.length);
     const visible = lines.slice(startIdx, startIdx + limit);
@@ -475,16 +531,29 @@ export class ToolExecutor {
 
     if (this.dryRun) {
       const existing = fs.existsSync(filePath) ? ' (overwrite)' : '';
-      return { id: call.id, tool: call.tool, output: `[DRY RUN] Would write ${requestedPath} (${call.args.content.length} bytes)${existing}` };
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: `[DRY RUN] Would write ${requestedPath} (${call.args.content.length} bytes)${existing}`,
+      };
     }
 
     const protectedPath = isProtectedRelPath(this.relForPolicyCheck(filePath));
     if (protectedPath || this.askMode) {
       const diff = buildFileDiffApproval(filePath, call.args.content);
-      const approved = await this.approvalPort.request({
-        id: call.id, tool: 'write_file', permission: 'write', risk: diff.risk,
-        targetPath: filePath, description: diff.description, details: diff.details, diffSummary: diff.diffSummary,
-      }, this.abortSignal);
+      const approved = await this.approvalPort.request(
+        {
+          id: call.id,
+          tool: 'write_file',
+          permission: 'write',
+          risk: diff.risk,
+          targetPath: filePath,
+          description: diff.description,
+          details: diff.details,
+          diffSummary: diff.diffSummary,
+        },
+        this.abortSignal,
+      );
       if (!approved) {
         return {
           id: call.id,
@@ -499,9 +568,16 @@ export class ToolExecutor {
 
     const isEnvFile = path.basename(filePath) === '.env';
     if (isEnvFile) {
-      const hasPlaceholder = /your[_-]?(api|key|secret|token)[_-]?here/i.test(call.args.content || '') || call.args.content?.includes('your_nvidia_api_key_here');
+      const hasPlaceholder =
+        /your[_-]?(api|key|secret|token)[_-]?here/i.test(call.args.content || '') ||
+        call.args.content?.includes('your_nvidia_api_key_here');
       if (hasPlaceholder) {
-        return { id: call.id, tool: call.tool, output: `Skipped .env (contains placeholder values — keys are already in environment)`, error: 'REJECTED: .env with placeholder keys. The environment is already configured.' };
+        return {
+          id: call.id,
+          tool: call.tool,
+          output: `Skipped .env (contains placeholder values — keys are already in environment)`,
+          error: 'REJECTED: .env with placeholder keys. The environment is already configured.',
+        };
       }
     }
 
@@ -524,10 +600,18 @@ export class ToolExecutor {
     const oldString = typeof call.args?.oldString === 'string' ? call.args.oldString : null;
     const newString = typeof call.args?.newString === 'string' ? call.args.newString : null;
     if (oldString === null || oldString === '') {
-      return this.missingArg(call, 'oldString', '{"path":"src/index.ts","oldString":"exact text","newString":"replacement"}');
+      return this.missingArg(
+        call,
+        'oldString',
+        '{"path":"src/index.ts","oldString":"exact text","newString":"replacement"}',
+      );
     }
     if (newString === null) {
-      return this.missingArg(call, 'newString', '{"path":"src/index.ts","oldString":"exact text","newString":"replacement"}');
+      return this.missingArg(
+        call,
+        'newString',
+        '{"path":"src/index.ts","oldString":"exact text","newString":"replacement"}',
+      );
     }
 
     const filePath = this.resolvePath(requestedPath);
@@ -540,7 +624,12 @@ export class ToolExecutor {
       return { id: call.id, tool: call.tool, output: '', error: `oldString not found in ${requestedPath}` };
     }
     if (occurrences > 1) {
-      return { id: call.id, tool: call.tool, output: '', error: `oldString occurs ${occurrences} times in ${requestedPath}; edit_file requires a unique match` };
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: '',
+        error: `oldString occurs ${occurrences} times in ${requestedPath}; edit_file requires a unique match`,
+      };
     }
     const proposed = current.replace(oldString, newString);
 
@@ -551,16 +640,27 @@ export class ToolExecutor {
     const protectedPath = isProtectedRelPath(this.relForPolicyCheck(filePath));
     if (protectedPath || this.askMode) {
       const diff = buildFileDiffApproval(filePath, proposed);
-      const approved = await this.approvalPort.request({
-        id: call.id, tool: 'edit_file', permission: 'write', risk: diff.risk,
-        targetPath: filePath, description: diff.description, details: diff.details, diffSummary: diff.diffSummary,
-      }, this.abortSignal);
+      const approved = await this.approvalPort.request(
+        {
+          id: call.id,
+          tool: 'edit_file',
+          permission: 'write',
+          risk: diff.risk,
+          targetPath: filePath,
+          description: diff.description,
+          details: diff.details,
+          diffSummary: diff.diffSummary,
+        },
+        this.abortSignal,
+      );
       if (!approved) {
         return {
           id: call.id,
           tool: call.tool,
           output: '',
-          error: protectedPath ? 'Edit rejected: protected path requires approval' : 'Edit rejected by user (--ask mode)',
+          error: protectedPath
+            ? 'Edit rejected: protected path requires approval'
+            : 'Edit rejected by user (--ask mode)',
         };
       }
     }
@@ -572,10 +672,12 @@ export class ToolExecutor {
 
   private formatTodos(): string {
     if (this.todos.length === 0) return 'No todos.';
-    return this.todos.map(todo => {
-      const mark = todo.status === 'completed' ? '[x]' : todo.status === 'in_progress' ? '[/]' : '[ ]';
-      return `- ${mark} ${todo.content}`;
-    }).join('\n');
+    return this.todos
+      .map((todo) => {
+        const mark = todo.status === 'completed' ? '[x]' : todo.status === 'in_progress' ? '[/]' : '[ ]';
+        return `- ${mark} ${todo.content}`;
+      })
+      .join('\n');
   }
 
   private async writeTodos(call: ToolCall): Promise<ToolResult> {
@@ -586,10 +688,12 @@ export class ToolExecutor {
     const todos: TodoItem[] = [];
     for (const item of raw) {
       if (!item || typeof item !== 'object') continue;
-      const content = typeof (item as { content?: unknown }).content === 'string' ? (item as { content: string }).content : '';
+      const content =
+        typeof (item as { content?: unknown }).content === 'string' ? (item as { content: string }).content : '';
       if (!content) continue;
       const statusRaw = (item as { status?: unknown }).status;
-      const status: TodoItem['status'] = statusRaw === 'completed' || statusRaw === 'in_progress' ? statusRaw : 'pending';
+      const status: TodoItem['status'] =
+        statusRaw === 'completed' || statusRaw === 'in_progress' ? statusRaw : 'pending';
       todos.push({ content, status });
     }
     this.todos = todos;
@@ -613,7 +717,12 @@ export class ToolExecutor {
       const answer = await promptInput({ message: question });
       return { id: call.id, tool: call.tool, output: answer };
     } catch (e: any) {
-      return { id: call.id, tool: call.tool, output: '', error: e?.name === 'PromptCancelledError' ? 'User cancelled the prompt' : (e?.message || 'Prompt failed') };
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: '',
+        error: e?.name === 'PromptCancelledError' ? 'User cancelled the prompt' : e?.message || 'Prompt failed',
+      };
     }
   }
 
@@ -626,13 +735,20 @@ export class ToolExecutor {
   private async taskTool(call: ToolCall): Promise<ToolResult> {
     const prompt = this.stringArg(call, ['prompt']);
     if (!prompt) {
-      return { id: call.id, tool: call.tool, output: JSON.stringify({ success: false, error: 'task requires a non-empty prompt' }) };
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: JSON.stringify({ success: false, error: 'task requires a non-empty prompt' }),
+      };
     }
     if (!this.taskRunner) {
       return {
         id: call.id,
         tool: call.tool,
-        output: JSON.stringify({ success: false, error: 'Subagent unavailable: depth limit reached (nested task calls are not allowed)' }),
+        output: JSON.stringify({
+          success: false,
+          error: 'Subagent unavailable: depth limit reached (nested task calls are not allowed)',
+        }),
       };
     }
     const title = this.stringArg(call, ['title']) ?? undefined;
@@ -643,7 +759,11 @@ export class ToolExecutor {
       if (output.length > 20_000) output = `${output.slice(0, 20_000)}…[truncated]`;
       return { id: call.id, tool: call.tool, output };
     } catch (e: any) {
-      return { id: call.id, tool: call.tool, output: JSON.stringify({ success: false, error: e?.message || String(e) }) };
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: JSON.stringify({ success: false, error: e?.message || String(e) }),
+      };
     }
   }
 
@@ -674,7 +794,9 @@ export class ToolExecutor {
             }
           }
         }
-      } catch { /* skip */ }
+      } catch {
+        /* skip */
+      }
     };
 
     walk(this.projectRoot, 0);
@@ -684,7 +806,8 @@ export class ToolExecutor {
 
   private globMatch(filePath: string, pattern: string): boolean {
     // Simple glob: convert **/*.ts patterns to regex
-    const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    const escaped = pattern
+      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
       .replace(/\*\*/g, '___DOUBLESTAR___')
       .replace(/\*/g, '[^/]*')
       .replace(/___DOUBLESTAR___/g, '.*')
@@ -707,23 +830,38 @@ export class ToolExecutor {
     // Try ripgrep first
     let results = '';
     try {
-      const rgResult = await this.runProcess('rg', [
-        '-n', pattern,
-        '--glob', include,
-        '--glob', '!node_modules',
-        '--glob', '!.git',
-        '--glob', '!.next',
-        '--glob', '!dist',
-        '--glob', '!.env',
-        '--glob', '!.env.*',
-        '--glob', '!**/*.pem',
-        '--glob', '!**/*.key',
-        '-m', '5',
-      ], {
-        cwd: this.projectRoot,
-        timeout: 10000,
-        shell: false,
-      });
+      const rgResult = await this.runProcess(
+        'rg',
+        [
+          '-n',
+          pattern,
+          '--glob',
+          include,
+          '--glob',
+          '!node_modules',
+          '--glob',
+          '!.git',
+          '--glob',
+          '!.next',
+          '--glob',
+          '!dist',
+          '--glob',
+          '!.env',
+          '--glob',
+          '!.env.*',
+          '--glob',
+          '!**/*.pem',
+          '--glob',
+          '!**/*.key',
+          '-m',
+          '5',
+        ],
+        {
+          cwd: this.projectRoot,
+          timeout: 10000,
+          shell: false,
+        },
+      );
       results = rgResult.stdout ?? '';
       if (rgResult.error) throw rgResult.error;
     } catch {
@@ -749,12 +887,18 @@ export class ToolExecutor {
                       matches.push(`${rel}:${i + 1}: ${lines[i].trim().slice(0, 120)}`);
                       if (matches.length >= maxResults) break;
                     }
-                  } catch { /* bad regex */ }
+                  } catch {
+                    /* bad regex */
+                  }
                 }
-              } catch { /* can't read */ }
+              } catch {
+                /* can't read */
+              }
             }
           }
-        } catch { /* skip */ }
+        } catch {
+          /* skip */
+        }
       };
       walkDir(this.projectRoot);
       results = matches.join('\n');
@@ -778,8 +922,10 @@ export class ToolExecutor {
       let entries: fs.Dirent[];
       try {
         entries = fs.readdirSync(dir, { withFileTypes: true });
-      } catch { return; }
-      entries = entries.filter(e => !e.name.startsWith('.') && !SKIP_DIRS.has(e.name));
+      } catch {
+        return;
+      }
+      entries = entries.filter((e) => !e.name.startsWith('.') && !SKIP_DIRS.has(e.name));
       for (let i = 0; i < entries.length; i++) {
         const e = entries[i];
         const isLast = i === entries.length - 1;
@@ -795,8 +941,12 @@ export class ToolExecutor {
   }
 
   /** Async child process with timeout, abort signal, sanitized env and a 1 MiB per-stream output cap. */
-  private runProcess(bin: string, args: string[], opts: { cwd?: string; timeout?: number; shell?: boolean }): Promise<{ stdout: string; stderr: string; code: number | null; error?: Error }> {
-    return new Promise(resolve => {
+  private runProcess(
+    bin: string,
+    args: string[],
+    opts: { cwd?: string; timeout?: number; shell?: boolean },
+  ): Promise<{ stdout: string; stderr: string; code: number | null; error?: Error }> {
+    return new Promise((resolve) => {
       const proc = spawn(bin, args, {
         cwd: opts.cwd ?? this.projectRoot,
         timeout: opts.timeout,
@@ -816,15 +966,21 @@ export class ToolExecutor {
         }
         return next;
       };
-      proc.stdout?.on('data', chunk => { stdout = append(chunk as Buffer, stdout); });
-      proc.stderr?.on('data', chunk => { stderr = append(chunk as Buffer, stderr); });
-      proc.on('error', error => resolve({ stdout, stderr, code: null, error }));
-      proc.on('close', code => resolve({
-        stdout,
-        stderr,
-        code,
-        ...(overflow ? { error: new Error('Output exceeded 1MB buffer') } : {}),
-      }));
+      proc.stdout?.on('data', (chunk) => {
+        stdout = append(chunk as Buffer, stdout);
+      });
+      proc.stderr?.on('data', (chunk) => {
+        stderr = append(chunk as Buffer, stderr);
+      });
+      proc.on('error', (error) => resolve({ stdout, stderr, code: null, error }));
+      proc.on('close', (code) =>
+        resolve({
+          stdout,
+          stderr,
+          code,
+          ...(overflow ? { error: new Error('Output exceeded 1MB buffer') } : {}),
+        }),
+      );
     });
   }
 
@@ -850,20 +1006,39 @@ export class ToolExecutor {
     }
 
     if (this.askMode) {
-      const approved = await this.approvalPort.request({
-        id: call.id, tool: 'run_command', permission: 'execute',
-        risk: cmd.startsWith('rm ') || cmd.startsWith('sudo ') ? 'high' : 'medium',
-        command: cmd,
-        description: cmd.slice(0, 120),
-        details: `Directory: ${this.projectRoot}\nTimeout: ${timeout}ms`,
-      }, this.abortSignal);
+      const approved = await this.approvalPort.request(
+        {
+          id: call.id,
+          tool: 'run_command',
+          permission: 'execute',
+          risk: cmd.startsWith('rm ') || cmd.startsWith('sudo ') ? 'high' : 'medium',
+          command: cmd,
+          description: cmd.slice(0, 120),
+          details: `Directory: ${this.projectRoot}\nTimeout: ${timeout}ms`,
+        },
+        this.abortSignal,
+      );
       if (!approved) {
         return { id: call.id, tool: call.tool, output: '', error: 'Command rejected by user (--ask mode)' };
       }
     }
 
     const isWin = process.platform === 'win32';
-    const winCmdWrappers = new Set(['npm', 'npx', 'pnpm', 'yarn', 'next', 'vite', 'tsc', 'eslint', 'prettier', 'gh', 'code', 'docker', 'docker-compose']);
+    const winCmdWrappers = new Set([
+      'npm',
+      'npx',
+      'pnpm',
+      'yarn',
+      'next',
+      'vite',
+      'tsc',
+      'eslint',
+      'prettier',
+      'gh',
+      'code',
+      'docker',
+      'docker-compose',
+    ]);
     const needsShell = isWin && winCmdWrappers.has(first);
     const spawnBin = needsShell ? `${first}.cmd` : first;
     const args = parts.slice(1);
@@ -900,10 +1075,10 @@ export class ToolExecutor {
 }
 
 export function formatToolCallForPrompt(): string {
-  return TOOL_DEFINITIONS.map(t => {
-    const params = Object.entries(t.parameters).map(([k, v]: [string, any]) =>
-      `  ${k}: ${v.description}${v.type === 'number' ? ' (number)' : ''}`
-    ).join('\n');
+  return TOOL_DEFINITIONS.map((t) => {
+    const params = Object.entries(t.parameters)
+      .map(([k, v]: [string, any]) => `  ${k}: ${v.description}${v.type === 'number' ? ' (number)' : ''}`)
+      .join('\n');
     return `## ${t.name}\n${t.description}\nParameters:\n${params}`;
   }).join('\n\n');
 }

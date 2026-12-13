@@ -7,7 +7,7 @@ const mockState = vi.hoisted(() => ({
   responses: [] as string[],
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,
@@ -60,7 +60,9 @@ describe('redactSecrets', () => {
     expect(redactSecrets('Authorization: Bearer tok123456')).not.toContain('tok123456');
     expect(redactSecrets('token sk-proj-1234567890abcdef')).not.toContain('sk-proj-');
     expect(redactSecrets('see https://user:pass123@example.com/x')).not.toContain('pass123');
-    expect(redactSecrets('-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----')).toContain('[REDACTED PRIVATE KEY]');
+    expect(redactSecrets('-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----')).toContain(
+      '[REDACTED PRIVATE KEY]',
+    );
   });
 });
 
@@ -75,7 +77,11 @@ describe('journal relocation and redaction', () => {
       phase: 'tool_call',
       description: 'write_file',
       done: false,
-      toolCall: { id: '1', tool: 'write_file', args: { path: 'x.txt', content: `API_KEY=canary-secret-999 ${'y'.repeat(600)}` } },
+      toolCall: {
+        id: '1',
+        tool: 'write_file',
+        args: { path: 'x.txt', content: `API_KEY=canary-secret-999 ${'y'.repeat(600)}` },
+      },
     } as any);
     runtime.handleStatus({
       iteration: 0,
@@ -86,7 +92,7 @@ describe('journal relocation and redaction', () => {
     } as any);
 
     const runs = ExecutionJournal.list(cwd);
-    const run = runs.find(r => r.goal === 'redact-goal-xyz');
+    const run = runs.find((r) => r.goal === 'redact-goal-xyz');
     expect(run).toBeDefined();
 
     const eventsPath = path.join(getCodeThonHome(), 'runs', run!.runId, 'events.jsonl');
@@ -101,15 +107,31 @@ describe('journal relocation and redaction', () => {
     const cwd = path.join(tmp, 'legacy-project');
     const runDir = path.join(cwd, '.codethon', 'runs', 'legacy-1');
     fs.mkdirSync(runDir, { recursive: true });
-    fs.writeFileSync(path.join(runDir, 'meta.json'), JSON.stringify({
-      runId: 'legacy-1', goal: 'old', command: 'execute', cwd,
-      startedAt: '2026-01-01T00:00:00.000Z', status: 'completed',
-    }), 'utf-8');
-    fs.writeFileSync(path.join(runDir, 'events.jsonl'), `${JSON.stringify({
-      id: '1', runId: 'legacy-1', timestamp: '2026-01-01T00:00:00.000Z', type: 'TASK_STARTED', message: 'started',
-    })}\n`, 'utf-8');
+    fs.writeFileSync(
+      path.join(runDir, 'meta.json'),
+      JSON.stringify({
+        runId: 'legacy-1',
+        goal: 'old',
+        command: 'execute',
+        cwd,
+        startedAt: '2026-01-01T00:00:00.000Z',
+        status: 'completed',
+      }),
+      'utf-8',
+    );
+    fs.writeFileSync(
+      path.join(runDir, 'events.jsonl'),
+      `${JSON.stringify({
+        id: '1',
+        runId: 'legacy-1',
+        timestamp: '2026-01-01T00:00:00.000Z',
+        type: 'TASK_STARTED',
+        message: 'started',
+      })}\n`,
+      'utf-8',
+    );
 
-    expect(ExecutionJournal.list(cwd).some(r => r.runId === 'legacy-1')).toBe(true);
+    expect(ExecutionJournal.list(cwd).some((r) => r.runId === 'legacy-1')).toBe(true);
     expect(ExecutionJournal.readEvents(cwd, 'legacy-1')).toHaveLength(1);
   });
 });
@@ -123,9 +145,17 @@ describe('JobLoop checkpoint events and redaction (#78)', () => {
       'TOOL_CALL: {"id":"2","tool":"run_command","args":{"command":"npm --version"}}',
     ];
     const checkpoints: any[] = [];
-    const loop = new JobLoop(testDir, 5, false, false, false, {}, {
-      onCheckpoint: state => checkpoints.push(state),
-    });
+    const loop = new JobLoop(
+      testDir,
+      5,
+      false,
+      false,
+      false,
+      {},
+      {
+        onCheckpoint: (state) => checkpoints.push(state),
+      },
+    );
     const result = await loop.execute('build the project and create secret.txt');
 
     expect(result.success).toBe(true);
@@ -146,9 +176,17 @@ describe('JobLoop checkpoint events and redaction (#78)', () => {
       'TOOL_CALL: {"id":"2","tool":"read_file","args":{"path":"missing-b.txt"}}',
     ];
     const checkpoints: any[] = [];
-    const loop = new JobLoop(testDir, 2, false, false, false, {}, {
-      onCheckpoint: state => checkpoints.push(state),
-    });
+    const loop = new JobLoop(
+      testDir,
+      2,
+      false,
+      false,
+      false,
+      {},
+      {
+        onCheckpoint: (state) => checkpoints.push(state),
+      },
+    );
     const result = await loop.execute('read the missing files a1.txt and b2.txt');
 
     expect(result.success).toBe(false);

@@ -179,7 +179,12 @@ export interface JobBudgets {
 }
 
 /** Registry-priced cost for a model, or undefined when the model is unknown to the registry. */
-function registryCostUsd(providerName: string, modelId: string, inputTokens: number, outputTokens: number): number | undefined {
+function registryCostUsd(
+  providerName: string,
+  modelId: string,
+  inputTokens: number,
+  outputTokens: number,
+): number | undefined {
   const pricing = getModelInfo(providerName as ProviderType, modelId)?.pricing;
   if (!pricing) return undefined;
   return (inputTokens * pricing.input + outputTokens * pricing.output) / 1_000_000;
@@ -205,7 +210,10 @@ function parseToolResultPayload(content: string): { tool: string; output: string
   const after = content.slice(markerIdx);
   const jsonStart = after.indexOf('{');
   if (jsonStart < 0) return null;
-  const jsonText = after.slice(jsonStart).replace(/<\/TOOL_RESULT>\s*$/, '').trim();
+  const jsonText = after
+    .slice(jsonStart)
+    .replace(/<\/TOOL_RESULT>\s*$/, '')
+    .trim();
   try {
     const d = JSON.parse(jsonText) as { tool?: unknown; output?: unknown; error?: unknown };
     if (typeof d.tool !== 'string') return null;
@@ -267,7 +275,10 @@ export function buildStructuredCompactionSummary(input: {
     failedTools.push({ tool, error: error.slice(0, 120) });
   };
   const collectTodosFromOutput = (output: string): void => {
-    const lines = output.split('\n').map(l => l.trim()).filter(l => l.startsWith('- ['));
+    const lines = output
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith('- ['));
     if (lines.length) parsedTodos = lines;
   };
   const pathArgOf = (input: unknown): string | null => {
@@ -296,8 +307,8 @@ export function buildStructuredCompactionSummary(input: {
       if (!msg.content.startsWith('[Context compacted')) {
         const prose = msg.content
           .split('\n')
-          .filter(l => !l.trimStart().startsWith('TOOL_CALL:'))
-          .map(l => l.trim())
+          .filter((l) => !l.trimStart().startsWith('TOOL_CALL:'))
+          .map((l) => l.trim())
           .filter(Boolean)
           .join(' ');
         if (prose) proseNotes.push(prose.slice(0, 160));
@@ -367,7 +378,10 @@ export function buildStructuredCompactionSummary(input: {
     listLine('Files written', filesWritten),
     listLine('Files read', filesRead),
     verificationCommands.length
-      ? `Verification: ${verificationCommands.slice(-8).map(v => `${v.command} — ${v.success ? 'ok' : 'FAILED'}`).join('; ')}`
+      ? `Verification: ${verificationCommands
+          .slice(-8)
+          .map((v) => `${v.command} — ${v.success ? 'ok' : 'FAILED'}`)
+          .join('; ')}`
       : null,
     toolEntries.length ? `Tools: ${toolEntries.slice(-15).join('; ')}` : null,
     todoLines.length ? `Open todos:\n${todoLines.slice(0, 20).join('\n')}` : null,
@@ -422,7 +436,15 @@ export class JobLoop {
   private ledger: ExecutionLedger | null = null;
   private injectedExecutionContext = '';
 
-  constructor(projectRoot: string, maxIterations = 20, askMode = false, dryRun = false, useFallback = false, budgets: JobBudgets = {}, options: JobLoopOptions = {}) {
+  constructor(
+    projectRoot: string,
+    maxIterations = 20,
+    askMode = false,
+    dryRun = false,
+    useFallback = false,
+    budgets: JobBudgets = {},
+    options: JobLoopOptions = {},
+  ) {
     this.useFallback = useFallback;
     this.budgets = budgets;
     this.onUsageRecord = options.onUsageRecord;
@@ -453,9 +475,8 @@ export class JobLoop {
     }
     // Subagents (#123): only top-level loops inject a runner; children
     // (depth ≥ 1) get a clear structured refusal from the executor.
-    const taskRunner = this.subagentDepth === 0 && !options.disableSubagents
-      ? (req: TaskRequest) => this.runSubagent(req)
-      : undefined;
+    const taskRunner =
+      this.subagentDepth === 0 && !options.disableSubagents ? (req: TaskRequest) => this.runSubagent(req) : undefined;
     this.executor = new ToolExecutor(projectRoot, askMode, dryRun, options.approvalPort, this.mcpManager, taskRunner);
     this.maxIterations = maxIterations;
 
@@ -509,7 +530,10 @@ export class JobLoop {
     const prompt = req.prompt;
     const title = req.title?.trim() || prompt.slice(0, 60);
     const parentRemaining = Math.max(1, this.maxIterations - this.currentIteration);
-    const requested = Number.isFinite(req.maxIterations) && (req.maxIterations as number) > 0 ? Math.floor(req.maxIterations as number) : 12;
+    const requested =
+      Number.isFinite(req.maxIterations) && (req.maxIterations as number) > 0
+        ? Math.floor(req.maxIterations as number)
+        : 12;
     const budget = Math.min(requested, 20, parentRemaining);
 
     const store = this.subagentSessionStore;
@@ -517,28 +541,45 @@ export class JobLoop {
     if (store) {
       try {
         childSessionId = store.createSession({ kind: 'subagent', title }).sessionId;
-      } catch { /* ephemeral child still runs */ }
+      } catch {
+        /* ephemeral child still runs */
+      }
     }
     this.onSubagentEvent?.({ kind: 'started', prompt, title, sessionId: childSessionId });
 
-    const child = new JobLoop(this.executor.getProjectRoot(), budget, this.askMode, this.dryRun, false, {}, {
-      approvalPort: this.approvalPort,
-      subagentDepth: this.subagentDepth + 1,
-      subagentSessionStore: store,
-      onSubagentEvent: this.onSubagentEvent,
-      onCheckpoint: store && childSessionId
-        ? (state: CheckpointState) => store.appendRecord(childSessionId as string, 'checkpoint', { source: 'jobloop', ...state })
-        : undefined,
-      onUsageRecord: store && childSessionId
-        ? (usage: TurnUsage, iteration: number) => store.appendRecord(childSessionId as string, 'usage', { ...usage, iteration })
-        : undefined,
-      onCompaction: store && childSessionId
-        ? (record: CompactionRecord) => store.appendRecord(childSessionId as string, 'compaction', { ...record })
-        : undefined,
-    });
+    const child = new JobLoop(
+      this.executor.getProjectRoot(),
+      budget,
+      this.askMode,
+      this.dryRun,
+      false,
+      {},
+      {
+        approvalPort: this.approvalPort,
+        subagentDepth: this.subagentDepth + 1,
+        subagentSessionStore: store,
+        onSubagentEvent: this.onSubagentEvent,
+        onCheckpoint:
+          store && childSessionId
+            ? (state: CheckpointState) =>
+                store.appendRecord(childSessionId as string, 'checkpoint', { source: 'jobloop', ...state })
+            : undefined,
+        onUsageRecord:
+          store && childSessionId
+            ? (usage: TurnUsage, iteration: number) =>
+                store.appendRecord(childSessionId as string, 'usage', { ...usage, iteration })
+            : undefined,
+        onCompaction:
+          store && childSessionId
+            ? (record: CompactionRecord) => store.appendRecord(childSessionId as string, 'compaction', { ...record })
+            : undefined,
+      },
+    );
 
     const parentSignal = this.executor.abortSignal;
-    const onAbort = (): void => { child.cancel('Parent run cancelled.'); };
+    const onAbort = (): void => {
+      child.cancel('Parent run cancelled.');
+    };
     if (parentSignal) {
       if (parentSignal.aborted) child.cancel('Parent run cancelled.');
       else parentSignal.addEventListener('abort', onAbort, { once: true });
@@ -548,8 +589,23 @@ export class JobLoop {
       result = await child.execute(prompt);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      this.onSubagentEvent?.({ kind: 'failed', prompt, title, sessionId: childSessionId, success: false, summary: message });
-      return { success: false, summary: message, sessionId: childSessionId, iterations: 0, artifacts: [], checks: [], errors: [message] };
+      this.onSubagentEvent?.({
+        kind: 'failed',
+        prompt,
+        title,
+        sessionId: childSessionId,
+        success: false,
+        summary: message,
+      });
+      return {
+        success: false,
+        summary: message,
+        sessionId: childSessionId,
+        iterations: 0,
+        artifacts: [],
+        checks: [],
+        errors: [message],
+      };
     } finally {
       parentSignal?.removeEventListener('abort', onAbort);
     }
@@ -626,7 +682,9 @@ export class JobLoop {
         outputReserveTokens: 4000,
       });
       if (this.contextManager.usingFallbackWindow) {
-        console.error(`[codethon] warning: model ${this.contextManager.modelId} is not in the model registry; assuming a ${this.contextManager.window.contextWindow}-token context window (set CODETHON_CONTEXT_WINDOW to override)`);
+        console.error(
+          `[codethon] warning: model ${this.contextManager.modelId} is not in the model registry; assuming a ${this.contextManager.window.contextWindow}-token context window (set CODETHON_CONTEXT_WINDOW to override)`,
+        );
       }
     }
     return this.contextManager;
@@ -641,13 +699,15 @@ export class JobLoop {
         lastError = e;
         if (this.cancelReason || isAbortError(e)) throw e;
         const message = e instanceof Error ? e.message : String(e);
-        const retryable = e instanceof ProviderError
-          ? e.retryable
-          : /504|502|503|408|429|timeout|ETIMEDOUT|fetch failed|network/i.test(message);
+        const retryable =
+          e instanceof ProviderError
+            ? e.retryable
+            : /504|502|503|408|429|timeout|ETIMEDOUT|fetch failed|network/i.test(message);
         if (!retryable || attempt >= retries) throw e;
-        const delay = e instanceof ProviderError && e.retryAfterMs !== undefined
-          ? e.retryAfterMs
-          : Math.min(8000, 1000 * 2 ** attempt + Math.floor(Math.random() * 250));
+        const delay =
+          e instanceof ProviderError && e.retryAfterMs !== undefined
+            ? e.retryAfterMs
+            : Math.min(8000, 1000 * 2 ** attempt + Math.floor(Math.random() * 250));
         await this.sleepAbortable(delay);
       }
     }
@@ -662,10 +722,14 @@ export class JobLoop {
         return;
       }
       const timer = setTimeout(resolve, ms);
-      signal?.addEventListener('abort', () => {
-        clearTimeout(timer);
-        reject(signal.reason ?? new DOMException('aborted', 'AbortError'));
-      }, { once: true });
+      signal?.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer);
+          reject(signal.reason ?? new DOMException('aborted', 'AbortError'));
+        },
+        { once: true },
+      );
     });
   }
 
@@ -696,7 +760,9 @@ export class JobLoop {
         `Tech: ${techStack.join(', ') || 'Unknown'}`,
         scripts ? `Scripts: ${scripts.replace(/"([^"]+)"/g, '$1').replace(/,/g, '  |')}` : '',
         `Files: ${flat.join(', ')}`,
-      ].filter(Boolean).join('\n');
+      ]
+        .filter(Boolean)
+        .join('\n');
     } catch {
       return `Working directory: ${this.executor.getProjectRoot()}`;
     }
@@ -706,41 +772,48 @@ export class JobLoop {
     const totalChars = this.conversation.reduce((s, m) => s + m.content.length, 0);
     if (!force && this.conversation.length <= this.COMPACT_THRESHOLD && totalChars < 8000) return;
 
-    const sysIdx = this.conversation.findIndex(m => m.role === 'system');
+    const sysIdx = this.conversation.findIndex((m) => m.role === 'system');
     const systemMsg = sysIdx >= 0 ? this.conversation[sysIdx] : { role: 'system' as const, content: EXECUTOR_PROMPT };
     // The goal message is wrapped in <USER_GOAL> tags with "Goal: ..." inside
     // (see execute()); match that actual format, and fall back to the stored
     // goal so compaction can never silently drop the objective.
-    const userGoal = this.conversation.find(m => m.role === 'user' && m.content.includes('<USER_GOAL>') && m.content.includes('Goal:'))
-      || (this.goal ? { role: 'user' as const, content: `<USER_GOAL>\nGoal: ${this.goal}\n</USER_GOAL>` } : undefined);
+    const userGoal =
+      this.conversation.find(
+        (m) => m.role === 'user' && m.content.includes('<USER_GOAL>') && m.content.includes('Goal:'),
+      ) ||
+      (this.goal ? { role: 'user' as const, content: `<USER_GOAL>\nGoal: ${this.goal}\n</USER_GOAL>` } : undefined);
 
     // Summarize tool calls and results, discard old granular messages
     const keep = this.conversation.slice(-8); // keep last 8 messages
     const old = this.conversation.slice(sysIdx >= 0 ? sysIdx + 1 : 0, this.conversation.length - 8);
 
-    const goalText = this.goal
-      || (userGoal ? (/Goal:\s*(.+)/s.exec(userGoal.content)?.[1]?.split('\n')[0].trim() ?? '') : '')
-      || '(unknown goal)';
+    const goalText =
+      this.goal ||
+      (userGoal ? (/Goal:\s*(.+)/s.exec(userGoal.content)?.[1]?.split('\n')[0].trim() ?? '') : '') ||
+      '(unknown goal)';
     const { text: summary, data } = buildStructuredCompactionSummary({
       goal: goalText,
       oldMessages: old,
       snapshot: this.executionLedger().snapshot(),
-      todos: this.executor.getTodos().map(t => ({ content: t.content, status: t.status })),
+      todos: this.executor.getTodos().map((t) => ({ content: t.content, status: t.status })),
     });
 
-    this.conversation = [
-      systemMsg,
-      ...(userGoal ? [userGoal] : []),
-      { role: 'assistant', content: summary },
-      ...keep,
-    ];
+    this.conversation = [systemMsg, ...(userGoal ? [userGoal] : []), { role: 'assistant', content: summary }, ...keep];
     this.contextManager?.noteCompaction();
 
     if (this.onCompaction) {
       try {
-        this.onCompaction({ at: new Date().toISOString(), goal: goalText, summary, ...data, droppedMessages: old.length });
+        this.onCompaction({
+          at: new Date().toISOString(),
+          goal: goalText,
+          summary,
+          ...data,
+          droppedMessages: old.length,
+        });
       } catch (err) {
-        console.error(`[codethon] warning: compaction record persistence failed: ${err instanceof Error ? err.message : String(err)}`);
+        console.error(
+          `[codethon] warning: compaction record persistence failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
 
@@ -749,7 +822,7 @@ export class JobLoop {
     // replacement above already happened; insertion happens here.
     const refreshed = await this.buildRefreshedContextBlock();
     if (refreshed) {
-      const summaryIdx = this.conversation.findIndex(m => m.content.startsWith('[Context compacted'));
+      const summaryIdx = this.conversation.findIndex((m) => m.content.startsWith('[Context compacted'));
       this.conversation.splice(summaryIdx >= 0 ? summaryIdx + 1 : this.conversation.length, 0, {
         role: 'user',
         content: refreshed,
@@ -785,8 +858,9 @@ export class JobLoop {
         pinnedParts.push(this.pinnedInstructions);
         const nestedDirs = this.artifactDirs();
         if (nestedDirs.length) {
-          const extra = loadProjectInstructions(this.executor.getProjectRoot(), { nestedDirs })
-            .sections.filter(s => !this.pinnedInstructionFiles.includes(s.relativePath));
+          const extra = loadProjectInstructions(this.executor.getProjectRoot(), { nestedDirs }).sections.filter(
+            (s) => !this.pinnedInstructionFiles.includes(s.relativePath),
+          );
           if (extra.length) pinnedParts.push(renderInstructionsBlock(extra));
         }
       } else {
@@ -796,7 +870,12 @@ export class JobLoop {
       if (this.injectedExecutionContext.trim().length > 0) {
         pinnedParts.push(`Pinned instructions:\n${this.injectedExecutionContext}`);
       }
-      if (!snapshot.changedFiles.length && !snapshot.scripts.length && !snapshot.keyFiles.length && !pinnedParts.length) {
+      if (
+        !snapshot.changedFiles.length &&
+        !snapshot.scripts.length &&
+        !snapshot.keyFiles.length &&
+        !pinnedParts.length
+      ) {
         return null;
       }
       const cap = (items: string[], n: number): string =>
@@ -831,7 +910,9 @@ export class JobLoop {
         snapshot: this.executionLedger().snapshot(),
       });
     } catch (err) {
-      console.error(`[codethon] warning: checkpoint persistence failed: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(
+        `[codethon] warning: checkpoint persistence failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 
@@ -848,7 +929,7 @@ export class JobLoop {
       if (rec.type !== 'checkpoint' || rec.data.source !== 'jobloop') continue;
       return {
         sessionId,
-        conversation: Array.isArray(rec.data.conversation) ? rec.data.conversation as LLMMessage[] : [],
+        conversation: Array.isArray(rec.data.conversation) ? (rec.data.conversation as LLMMessage[]) : [],
         iteration: typeof rec.data.iteration === 'number' ? rec.data.iteration : 0,
         goal: typeof rec.data.goal === 'string' ? rec.data.goal : '',
         projectContext: typeof rec.data.projectContext === 'string' ? rec.data.projectContext : '',
@@ -861,11 +942,15 @@ export class JobLoop {
 
   /** Latest resumable `run` session (not completed, with a JobLoop checkpoint), if any. */
   static findLatestResumableRunSession(store: SessionStore): StoredCheckpoint | null {
-    const candidates = store.listSessions()
-      .filter(m => m.kind === 'run' && m.status !== 'completed')
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)
-        || b.createdAt.localeCompare(a.createdAt)
-        || b.sessionId.localeCompare(a.sessionId));
+    const candidates = store
+      .listSessions()
+      .filter((m) => m.kind === 'run' && m.status !== 'completed')
+      .sort(
+        (a, b) =>
+          b.updatedAt.localeCompare(a.updatedAt) ||
+          b.createdAt.localeCompare(a.createdAt) ||
+          b.sessionId.localeCompare(a.sessionId),
+      );
     for (const m of candidates) {
       const checkpoint = JobLoop.loadStoredCheckpoint(store, m.sessionId);
       if (checkpoint) return checkpoint;
@@ -881,8 +966,8 @@ export class JobLoop {
       const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
       const scripts = pkg.scripts || {};
       return ['build', 'test', 'typecheck', 'lint']
-        .filter(name => typeof scripts[name] === 'string')
-        .map(name => `npm run ${name}`);
+        .filter((name) => typeof scripts[name] === 'string')
+        .map((name) => `npm run ${name}`);
     } catch {
       return [];
     }
@@ -936,7 +1021,8 @@ export class JobLoop {
     } else {
       estimated = true;
       completionTokens = estimateTokens(generated.content);
-      promptTokens = this.contextManager?.estimatePromptTokens(this.conversation) ?? estimateMessagesTokens(this.conversation);
+      promptTokens =
+        this.contextManager?.estimatePromptTokens(this.conversation) ?? estimateMessagesTokens(this.conversation);
       totalTokens = promptTokens + completionTokens;
     }
     let costUsd = generated.costUsd;
@@ -961,7 +1047,9 @@ export class JobLoop {
       try {
         this.onUsageRecord(turn, iteration);
       } catch (err) {
-        console.error(`[codethon] warning: usage record persistence failed: ${err instanceof Error ? err.message : String(err)}`);
+        console.error(
+          `[codethon] warning: usage record persistence failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
   }
@@ -1026,12 +1114,10 @@ export class JobLoop {
 
     const instructions = loadProjectInstructions(this.executor.getProjectRoot());
     this.pinnedInstructions = instructions.block;
-    this.pinnedInstructionFiles = instructions.files.map(f => f.relativePath);
-    this.projectContext = [
-      await this.buildProjectContext(),
-      instructions.block,
-      this.injectedExecutionContext,
-    ].filter(Boolean).join('\n\n');
+    this.pinnedInstructionFiles = instructions.files.map((f) => f.relativePath);
+    this.projectContext = [await this.buildProjectContext(), instructions.block, this.injectedExecutionContext]
+      .filter(Boolean)
+      .join('\n\n');
 
     // Checkpoints are session-store events via onCheckpoint (#78); no files.
 
@@ -1039,7 +1125,11 @@ export class JobLoop {
 
     if (resumeFrom) {
       this.conversation = resumeFrom.conversation;
-      this.conversation.push({ role: 'user', content: '<USER_GOAL>\nResuming after restart. Continue where you left off. If goal is met, output DONE:.\n</USER_GOAL>' });
+      this.conversation.push({
+        role: 'user',
+        content:
+          '<USER_GOAL>\nResuming after restart. Continue where you left off. If goal is met, output DONE:.\n</USER_GOAL>',
+      });
       this.startTime = Date.now();
       this.saveCheckpoint(resumeFrom.iteration);
     } else {
@@ -1048,7 +1138,10 @@ export class JobLoop {
         // Project context (filenames, package.json script names/commands,
         // injected snapshots) is repo-controlled data: it belongs in a
         // delimited user-role block, never in the system prompt.
-        { role: 'user', content: `<PROJECT_CONTEXT>\n${this.projectContext}\n</PROJECT_CONTEXT>\n\n<USER_GOAL>\nGoal: ${goal}\n\nExamine what exists, then build and verify.\n</USER_GOAL>` },
+        {
+          role: 'user',
+          content: `<PROJECT_CONTEXT>\n${this.projectContext}\n</PROJECT_CONTEXT>\n\n<USER_GOAL>\nGoal: ${goal}\n\nExamine what exists, then build and verify.\n</USER_GOAL>`,
+        },
       ];
       this.saveCheckpoint(0);
     }
@@ -1095,7 +1188,14 @@ export class JobLoop {
           error: budgetExceeded,
           totalElapsed: Math.floor((Date.now() - this.startTime) / 1000),
         });
-        return { success: false, iterations: iteration, summary: budgetExceeded, errors, elapsed: Math.floor((Date.now() - this.startTime) / 1000), usage: this.usageSnapshot() };
+        return {
+          success: false,
+          iterations: iteration,
+          summary: budgetExceeded,
+          errors,
+          elapsed: Math.floor((Date.now() - this.startTime) / 1000),
+          usage: this.usageSnapshot(),
+        };
       }
 
       // Steering drain (#103): inject queued user steering at the
@@ -1130,9 +1230,17 @@ export class JobLoop {
         const provider = this.ensureProvider();
         // Buffer tokens per attempt: a retry must never replay tokens the
         // user already saw from the failed attempt.
-        const runGeneration = async (): Promise<{ content: string; toolCalls: ToolCall[] | null; usage?: LLMUsage; usageEstimated?: boolean; costUsd?: number }> => {
+        const runGeneration = async (): Promise<{
+          content: string;
+          toolCalls: ToolCall[] | null;
+          usage?: LLMUsage;
+          usageEstimated?: boolean;
+          costUsd?: number;
+        }> => {
           const buffered: string[] = [];
-          const collect = (token: string) => { buffered.push(token); };
+          const collect = (token: string) => {
+            buffered.push(token);
+          };
           let resultContent: string;
           let calls: ToolCall[] | null = null;
           let usage: LLMUsage | undefined;
@@ -1174,7 +1282,14 @@ export class JobLoop {
         errors.push(friendly);
         onStatus?.({ iteration, phase: 'done', description: `LLM error: ${e.message}`, done: true, error: e.message });
         /* checkpoint lifecycle is session-status driven (#78) */
-        return { success: false, iterations: iteration + 1, summary: friendly, errors, elapsed: Math.floor((Date.now() - this.startTime) / 1000), usage: this.usageSnapshot() };
+        return {
+          success: false,
+          iterations: iteration + 1,
+          summary: friendly,
+          errors,
+          elapsed: Math.floor((Date.now() - this.startTime) / 1000),
+          usage: this.usageSnapshot(),
+        };
       }
 
       if (this.cancelReason) {
@@ -1198,7 +1313,6 @@ export class JobLoop {
       // tool-free response whose ledger evidence satisfies the same
       // completion rules used after tool execution.
       if (toolCalls.length === 0 && /DONE:/i.test(content)) {
-        const summary = content.replace(/.*DONE:\s*/is, '').trim();
         const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
         const receipt = this.executionLedger().evaluateCompletion(elapsed);
         if (receipt) {
@@ -1213,13 +1327,21 @@ export class JobLoop {
             totalElapsed: elapsed,
           });
           /* checkpoint lifecycle is session-status driven (#78) */
-          return { success: true, iterations: iteration + 1, summary: receipt.summary, errors, elapsed, receipt, usage: this.usageSnapshot() };
+          return {
+            success: true,
+            iterations: iteration + 1,
+            summary: receipt.summary,
+            errors,
+            elapsed,
+            receipt,
+            usage: this.usageSnapshot(),
+          };
         }
         const missing = this.executionLedger().missingEvidence();
         this.conversation.push({ role: 'assistant', content });
         this.conversation.push({
           role: 'user',
-          content: `DONE was not accepted yet because the completion evidence is incomplete:\n${missing.map(m => `- ${m}`).join('\n')}\n\n${this.executionLedger().evidencePrompt()}\nDo the missing work (including a successful verification command where required), then output DONE: only when the evidence supports it.`,
+          content: `DONE was not accepted yet because the completion evidence is incomplete:\n${missing.map((m) => `- ${m}`).join('\n')}\n\n${this.executionLedger().evidencePrompt()}\nDo the missing work (including a successful verification command where required), then output DONE: only when the evidence supports it.`,
         });
         await this.compactContext();
         this.saveCheckpoint(iteration + 1);
@@ -1228,9 +1350,10 @@ export class JobLoop {
 
       // Stall detection: identical consecutive tool calls (or identical
       // prose responses) are not progress, however many iterations remain.
-      const stallSignature = toolCalls.length > 0
-        ? toolCalls.map(call => `${call.tool}:${JSON.stringify(call.args || {})}`).join('|')
-        : `PROSE:${content.trim()}`;
+      const stallSignature =
+        toolCalls.length > 0
+          ? toolCalls.map((call) => `${call.tool}:${JSON.stringify(call.args || {})}`).join('|')
+          : `PROSE:${content.trim()}`;
       if (stallSignature === lastStallSignature) {
         stallRepeatCount++;
       } else {
@@ -1239,7 +1362,8 @@ export class JobLoop {
       }
       if (stallRepeatCount >= 2) {
         const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
-        const summary = 'Stalled: identical tool calls (or responses) repeated without progress. Stopping instead of burning the remaining iterations.';
+        const summary =
+          'Stalled: identical tool calls (or responses) repeated without progress. Stopping instead of burning the remaining iterations.';
         errors.push(summary);
         onStatus?.({
           iteration,
@@ -1288,7 +1412,10 @@ export class JobLoop {
             result = await this.executor.execute(call);
           }
           result.elapsed = Math.floor((Date.now() - toolStart) / 1000);
-          this.executionLedger().recordResult(result, call.tool === 'run_command' ? String(call.args.command || '') : undefined);
+          this.executionLedger().recordResult(
+            result,
+            call.tool === 'run_command' ? String(call.args.command || '') : undefined,
+          );
 
           onStatus?.({
             iteration,
@@ -1363,13 +1490,14 @@ export class JobLoop {
           this.conversation.push({
             role: 'assistant',
             content,
-            toolCalls: nativeToolCalls.map(tc => ({ toolCallId: tc.id, toolName: tc.tool, input: tc.args })),
+            toolCalls: nativeToolCalls.map((tc) => ({ toolCallId: tc.id, toolName: tc.tool, input: tc.args })),
           });
           for (const result of results) {
             const maxOutput = 2000;
-            const output = result.output.length > maxOutput
-              ? result.output.slice(0, maxOutput) + `\n... (truncated, ${result.output.length} total chars)`
-              : result.output;
+            const output =
+              result.output.length > maxOutput
+                ? result.output.slice(0, maxOutput) + `\n... (truncated, ${result.output.length} total chars)`
+                : result.output;
             const capped = result.tool === 'run_command' ? output.slice(0, 800) : output;
             this.conversation.push({
               role: 'tool',
@@ -1383,9 +1511,10 @@ export class JobLoop {
           for (const result of results) {
             const tag = result.error ? 'TOOL_ERROR' : 'TOOL_RESULT';
             const maxOutput = 2000;
-            const output = result.output.length > maxOutput
-              ? result.output.slice(0, maxOutput) + `\n... (truncated, ${result.output.length} total chars)`
-              : result.output;
+            const output =
+              result.output.length > maxOutput
+                ? result.output.slice(0, maxOutput) + `\n... (truncated, ${result.output.length} total chars)`
+                : result.output;
             this.conversation.push({
               role: 'user',
               content: `<TOOL_RESULT>\n${tag}: ${JSON.stringify({ id: result.id, tool: result.tool, output: result.tool === 'run_command' ? output.slice(0, 800) : output, elapsed: result.elapsed, error: result.error })}\n</TOOL_RESULT>`,
@@ -1451,7 +1580,9 @@ export class JobLoop {
     return { success: false, iterations: this.maxIterations, summary, errors, elapsed, usage: this.usageSnapshot() };
   }
 
-  private async generateNative(onToken?: (token: string) => void): Promise<{ content: string; toolCalls: ToolCall[]; usage?: LLMUsage }> {
+  private async generateNative(
+    onToken?: (token: string) => void,
+  ): Promise<{ content: string; toolCalls: ToolCall[]; usage?: LLMUsage }> {
     const provider = this.ensureProvider();
     let content = '';
     let usage: LLMUsage | undefined;
@@ -1470,7 +1601,11 @@ export class JobLoop {
         content += event.text;
         onToken?.(event.text);
       } else if (event.type === 'tool-call') {
-        toolCalls.push({ id: event.toolCallId, tool: event.toolName, args: (event.input ?? {}) as Record<string, unknown> });
+        toolCalls.push({
+          id: event.toolCallId,
+          tool: event.toolName,
+          args: (event.input ?? {}) as Record<string, unknown>,
+        });
       } else if (event.type === 'finish') {
         usage = event.usage;
       } else if (event.type === 'error') {
@@ -1481,7 +1616,9 @@ export class JobLoop {
     return { content, toolCalls, usage };
   }
 
-  private async generateWithStream(onToken?: (token: string) => void): Promise<{ content: string; usage?: LLMUsage; usageEstimated?: boolean; costUsd?: number }> {
+  private async generateWithStream(
+    onToken?: (token: string) => void,
+  ): Promise<{ content: string; usage?: LLMUsage; usageEstimated?: boolean; costUsd?: number }> {
     const provider = this.ensureProvider();
 
     if (this.useFallback && this.router) {
@@ -1606,7 +1743,12 @@ export class JobLoop {
     try {
       const page = await crawlUrl(url);
       if (!page.title && !page.text) {
-        return { id: call.id, tool: 'crawl_url', output: '', error: page.description || 'Failed to fetch page content' };
+        return {
+          id: call.id,
+          tool: 'crawl_url',
+          output: '',
+          error: page.description || 'Failed to fetch page content',
+        };
       }
       const output = [
         `URL: ${page.url}`,
@@ -1615,12 +1757,18 @@ export class JobLoop {
         '',
         page.text,
         '',
-        page.links.length > 0 ? `Links (${page.links.length}):\n${page.links.slice(0, 15).map(l => `  - ${l.text} (${l.href})`).join('\n')}` : '',
-      ].filter(Boolean).join('\n');
+        page.links.length > 0
+          ? `Links (${page.links.length}):\n${page.links
+              .slice(0, 15)
+              .map((l) => `  - ${l.text} (${l.href})`)
+              .join('\n')}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
       return { id: call.id, tool: 'crawl_url', output };
     } catch (e: any) {
       return { id: call.id, tool: 'crawl_url', output: '', error: e.message };
     }
   }
-
 }

@@ -39,11 +39,13 @@ function streamResult(parts: unknown[]) {
 
 describe('streamEvents', () => {
   it('yields text, tool-call and finish events with usage', async () => {
-    mocks.streamText.mockReturnValue(streamResult([
-      { type: 'text-delta', text: 'hi' },
-      { type: 'tool-call', toolCallId: 'call-1', toolName: 'read_file', input: { path: 'x.ts' } },
-      { type: 'finish', finishReason: 'tool-calls', totalUsage: { inputTokens: 3, outputTokens: 2, totalTokens: 5 } },
-    ]));
+    mocks.streamText.mockReturnValue(
+      streamResult([
+        { type: 'text-delta', text: 'hi' },
+        { type: 'tool-call', toolCallId: 'call-1', toolName: 'read_file', input: { path: 'x.ts' } },
+        { type: 'finish', finishReason: 'tool-calls', totalUsage: { inputTokens: 3, outputTokens: 2, totalTokens: 5 } },
+      ]),
+    );
     const p = createProvider({ provider: 'openai', modelId: 'gpt-4o-mini', apiKey: 'k' });
 
     const events: LLMStreamEvent[] = [];
@@ -59,10 +61,12 @@ describe('streamEvents', () => {
   });
 
   it('yields a typed error event for provider error parts', async () => {
-    mocks.streamText.mockReturnValue(streamResult([
-      { type: 'text-delta', text: 'partial' },
-      { type: 'error', error: Object.assign(new Error('server exploded'), { statusCode: 503 }) },
-    ]));
+    mocks.streamText.mockReturnValue(
+      streamResult([
+        { type: 'text-delta', text: 'partial' },
+        { type: 'error', error: Object.assign(new Error('server exploded'), { statusCode: 503 }) },
+      ]),
+    );
     const p = createProvider({ provider: 'openai', modelId: 'gpt-4o-mini', apiKey: 'k' });
 
     const events: LLMStreamEvent[] = [];
@@ -70,7 +74,7 @@ describe('streamEvents', () => {
       events.push(event);
     }
 
-    expect(events.map(e => e.type)).toEqual(['text', 'error']);
+    expect(events.map((e) => e.type)).toEqual(['text', 'error']);
     const errorEvent = events[1] as Extract<LLMStreamEvent, { type: 'error' }>;
     expect(errorEvent.error).toBeInstanceOf(ProviderError);
     expect((errorEvent.error as ProviderError).statusCode).toBe(503);
@@ -78,11 +82,13 @@ describe('streamEvents', () => {
   });
 
   it('legacy stream() still yields text and throws provider errors', async () => {
-    mocks.streamText.mockReturnValue(streamResult([
-      { type: 'text-delta', text: 'he' },
-      { type: 'text-delta', text: 'llo' },
-      { type: 'finish', finishReason: 'stop', totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } },
-    ]));
+    mocks.streamText.mockReturnValue(
+      streamResult([
+        { type: 'text-delta', text: 'he' },
+        { type: 'text-delta', text: 'llo' },
+        { type: 'finish', finishReason: 'stop', totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } },
+      ]),
+    );
     const p = createProvider({ provider: 'anthropic', modelId: 'claude-3-5-sonnet-20241022', apiKey: 'k' });
 
     const chunks: string[] = [];
@@ -106,7 +112,13 @@ describe('generate with tools and abort', () => {
 
     const result = await p.generate({
       messages: [{ role: 'user', content: 'read it' }],
-      tools: [{ name: 'read_file', description: 'Read a file', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } }],
+      tools: [
+        {
+          name: 'read_file',
+          description: 'Read a file',
+          parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+        },
+      ],
       toolChoice: { type: 'tool', toolName: 'read_file' },
       abortSignal: controller.signal,
     });
@@ -121,38 +133,55 @@ describe('generate with tools and abort', () => {
   });
 
   it('converts assistant toolCalls and tool results to canonical parts', async () => {
-    mocks.generateText.mockResolvedValue({ text: 'ok', toolCalls: [], finishReason: 'stop', usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } });
+    mocks.generateText.mockResolvedValue({
+      text: 'ok',
+      toolCalls: [],
+      finishReason: 'stop',
+      usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+    });
     const p = createProvider({ provider: 'openai', modelId: 'gpt-4o-mini', apiKey: 'k' });
 
     await p.generate({
       messages: [
         { role: 'user', content: 'read x' },
-        { role: 'assistant', content: '', toolCalls: [{ toolCallId: 'c1', toolName: 'read_file', input: { path: 'x.ts' } }] },
+        {
+          role: 'assistant',
+          content: '',
+          toolCalls: [{ toolCallId: 'c1', toolName: 'read_file', input: { path: 'x.ts' } }],
+        },
         { role: 'tool', content: 'file body', toolCallId: 'c1', toolName: 'read_file' },
       ],
     });
 
     const messages = mocks.generateText.mock.calls[0][0].messages;
-    expect(messages[1].content).toEqual([{ type: 'tool-call', toolCallId: 'c1', toolName: 'read_file', input: { path: 'x.ts' } }]);
+    expect(messages[1].content).toEqual([
+      { type: 'tool-call', toolCallId: 'c1', toolName: 'read_file', input: { path: 'x.ts' } },
+    ]);
     expect(messages[2]).toEqual({
       role: 'tool',
-      content: [{ type: 'tool-result', toolCallId: 'c1', toolName: 'read_file', output: { type: 'text', value: 'file body' } }],
+      content: [
+        { type: 'tool-result', toolCallId: 'c1', toolName: 'read_file', output: { type: 'text', value: 'file body' } },
+      ],
     });
   });
 
   it('passes AbortError through unwrapped', async () => {
     mocks.generateText.mockRejectedValue(new DOMException('aborted', 'AbortError'));
     const p = createProvider({ provider: 'openai', modelId: 'gpt-4o-mini', apiKey: 'k' });
-    await expect(p.generate({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(p.generate({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
   });
 
   it('wraps 429s as retryable ProviderError with retry-after', async () => {
-    mocks.generateText.mockRejectedValue(Object.assign(new Error('slow down'), {
-      statusCode: 429,
-      responseHeaders: { 'retry-after': '7' },
-    }));
+    mocks.generateText.mockRejectedValue(
+      Object.assign(new Error('slow down'), {
+        statusCode: 429,
+        responseHeaders: { 'retry-after': '7' },
+      }),
+    );
     const p = createProvider({ provider: 'groq', modelId: 'mixtral-8x7b-32768', apiKey: 'k' });
-    const error = await p.generate({ messages: [{ role: 'user', content: 'hi' }] }).catch(e => e);
+    const error = await p.generate({ messages: [{ role: 'user', content: 'hi' }] }).catch((e) => e);
     expect(error).toBeInstanceOf(ProviderError);
     expect(error.statusCode).toBe(429);
     expect(error.retryable).toBe(true);
@@ -168,7 +197,11 @@ describe('generateObject', () => {
       usage: { inputTokens: 9, outputTokens: 4, totalTokens: 13 },
     });
     const p = createProvider({ provider: 'openai', modelId: 'gpt-4o-mini', apiKey: 'k' });
-    const schema = { type: 'object', properties: { steps: { type: 'array', items: { type: 'number' } } }, required: ['steps'] };
+    const schema = {
+      type: 'object',
+      properties: { steps: { type: 'array', items: { type: 'number' } } },
+      required: ['steps'],
+    };
 
     const result = await p.generateObject!({
       messages: [{ role: 'user', content: 'plan it' }],

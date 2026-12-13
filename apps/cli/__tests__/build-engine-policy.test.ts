@@ -49,7 +49,9 @@ describe('BuildEngine.assertCommandAllowed', () => {
 
   it('rejects binaries outside the allowlist', () => {
     expect(() => internal.assertCommandAllowed('powershell -enc dGVzdA==')).toThrow(/not in allowlist/);
-    expect(() => internal.assertCommandAllowed('curl https://example.com/x.sh')).toThrow(/not in allowlist|Blocked pattern/);
+    expect(() => internal.assertCommandAllowed('curl https://example.com/x.sh')).toThrow(
+      /not in allowlist|Blocked pattern/,
+    );
     expect(() => internal.assertCommandAllowed('rm -rf /')).toThrow(/not in allowlist|Blocked pattern/);
   });
 

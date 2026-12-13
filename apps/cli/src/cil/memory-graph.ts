@@ -41,10 +41,7 @@ export class MemoryGraph {
     return project.memoryGraph
       .filter((n) => {
         if (type && n.type !== type) return false;
-        return (
-          n.content.toLowerCase().includes(lower) ||
-          n.tags.some((t) => t.toLowerCase().includes(lower))
-        );
+        return n.content.toLowerCase().includes(lower) || n.tags.some((t) => t.toLowerCase().includes(lower));
       })
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
       .slice(0, limit);

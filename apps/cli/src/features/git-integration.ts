@@ -1,7 +1,6 @@
 import { spawnSync } from 'child_process';
 import { LLMRouter } from '../llm/index';
-import type { LLMMessage } from '../llm/index';
-import { sanitizeEnv, resolveBin } from '../utils/env';
+import { sanitizeEnv } from '../utils/env';
 
 export interface CommitSuggestion {
   message: string;
@@ -61,7 +60,10 @@ export class GitIntegration {
     if (staged.stdout) return staged.stdout.split('\n').filter(Boolean);
     const unstaged = this.git(['diff', '--name-only']);
     if (unstaged.stdout) return unstaged.stdout.split('\n').filter(Boolean);
-    return this.git(['status', '--porcelain']).stdout.split('\n').filter(Boolean).map(l => l.slice(3));
+    return this.git(['status', '--porcelain'])
+      .stdout.split('\n')
+      .filter(Boolean)
+      .map((l) => l.slice(3));
   }
 
   getRecentCommits(count = 10): string {
@@ -102,9 +104,10 @@ Respond with JSON:
       return {
         type: 'chore',
         description: 'Update files',
-        message: changedFiles.length > 0
-          ? `chore: update ${changedFiles[0]}${changedFiles.length > 1 ? ` and ${changedFiles.length - 1} more` : ''}`
-          : 'chore: update files',
+        message:
+          changedFiles.length > 0
+            ? `chore: update ${changedFiles[0]}${changedFiles.length > 1 ? ` and ${changedFiles.length - 1} more` : ''}`
+            : 'chore: update files',
       };
     }
   }

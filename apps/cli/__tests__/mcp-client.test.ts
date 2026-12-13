@@ -15,7 +15,7 @@ const mockState = vi.hoisted(() => ({
   captured: [] as string[][],
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,
@@ -36,10 +36,15 @@ vi.mock('../src/llm/index', () => ({
     supportsTools: true,
     getCost: () => 0,
     streamEvents: async function* (req: { messages: Array<{ content: string }> }) {
-      mockState.captured.push(req.messages.map(m => m.content));
+      mockState.captured.push(req.messages.map((m) => m.content));
       const turn = mockState.turns.shift() ?? { content: 'DONE: fallback' };
       if (turn.toolCall) {
-        yield { type: 'tool-call', toolCallId: turn.toolCall.id, toolName: turn.toolCall.tool, input: turn.toolCall.args };
+        yield {
+          type: 'tool-call',
+          toolCallId: turn.toolCall.id,
+          toolName: turn.toolCall.tool,
+          input: turn.toolCall.args,
+        };
       }
       if (turn.content) yield { type: 'text', text: turn.content };
       yield { type: 'finish', finishReason: 'stop', usage: turn.usage };
@@ -76,7 +81,11 @@ afterEach(() => {
   mockState.turns = [];
   mockState.captured = [];
   for (const d of tempDirs.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 });
 
@@ -86,7 +95,7 @@ describe('McpClient lifecycle (#122)', () => {
     try {
       await client.start();
       expect(client.state).toBe('ready');
-      expect(client.tools.map(t => t.name)).toEqual(['echo', 'add', 'die']);
+      expect(client.tools.map((t) => t.name)).toEqual(['echo', 'add', 'die']);
       const echoed = await client.callTool('echo', { text: 'hello-mcp' });
       expect(echoed.isError).toBe(false);
       expect(echoed.output).toContain('hello-mcp');
@@ -105,13 +114,16 @@ describe('McpToolManager permissions (#122)', () => {
     const manager = new McpToolManager([echoConfig('allow')]);
     await manager.start();
     try {
-      const names = manager.definitions().map(d => d.name).sort();
+      const names = manager
+        .definitions()
+        .map((d) => d.name)
+        .sort();
       expect(names).toEqual(['mcp_echo_add', 'mcp_echo_die', 'mcp_echo_echo']);
       expect(manager.isParallelSafe('mcp_echo_echo')).toBe(true); // readOnlyHint
       expect(manager.isParallelSafe('mcp_echo_add')).toBe(false);
 
       const executor = new ToolExecutor(makeTestDir(), false, false, undefined, manager);
-      expect(executor.getProviderToolDefinitions().some(d => d.name === 'mcp_echo_echo')).toBe(true);
+      expect(executor.getProviderToolDefinitions().some((d) => d.name === 'mcp_echo_echo')).toBe(true);
       const result = await executor.execute({ id: 'c1', tool: 'mcp_echo_add', args: { a: 2, b: 3 } } as any);
       expect(result.error).toBeUndefined();
       expect(result.output).toContain('5');
@@ -134,7 +146,12 @@ describe('McpToolManager permissions (#122)', () => {
 
   it('ask: routes through ApprovalPort (approve and deny)', async () => {
     const seen: ApprovalPortRequest[] = [];
-    const approving: ApprovalPort = { request: async req => { seen.push(req); return true; } };
+    const approving: ApprovalPort = {
+      request: async (req) => {
+        seen.push(req);
+        return true;
+      },
+    };
     const manager = new McpToolManager([echoConfig('ask')], { approvalPort: approving });
     await manager.start();
     try {
@@ -159,7 +176,9 @@ describe('McpToolManager permissions (#122)', () => {
   }, 20_000);
 
   it('crash mid-run: bounded reconnect restores calls', async () => {
-    const manager = new McpToolManager([echoConfig('allow')], { clientOptions: { reconnectBaseDelayMs: 50, connectTimeoutMs: 10_000 } });
+    const manager = new McpToolManager([echoConfig('allow')], {
+      clientOptions: { reconnectBaseDelayMs: 50, connectTimeoutMs: 10_000 },
+    });
     await manager.start();
     try {
       const died = await manager.call('mcp_echo_die', {}, 'c1');
@@ -173,12 +192,18 @@ describe('McpToolManager permissions (#122)', () => {
   }, 30_000);
 
   it('broken server degrades to a warning; other servers still work', async () => {
-    const broken: McpServerConfig = { name: 'broken', command: 'codethon-nonexistent-command-xyz', args: [], env: {}, permission: 'allow' };
+    const broken: McpServerConfig = {
+      name: 'broken',
+      command: 'codethon-nonexistent-command-xyz',
+      args: [],
+      env: {},
+      permission: 'allow',
+    };
     const manager = new McpToolManager([broken, echoConfig('allow')], { clientOptions: { connectTimeoutMs: 5_000 } });
     await manager.start();
     try {
-      expect(manager.warnings.some(w => w.includes('broken'))).toBe(true);
-      expect(manager.definitions().map(d => d.name)).toContain('mcp_echo_echo');
+      expect(manager.warnings.some((w) => w.includes('broken'))).toBe(true);
+      expect(manager.definitions().map((d) => d.name)).toContain('mcp_echo_echo');
     } finally {
       await manager.dispose();
     }
@@ -189,20 +214,24 @@ describe('loadMcpServers config (#122)', () => {
   it('parses valid entries, skips invalid ones, defaults permission to ask', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codethon-mcp-home-'));
     tempDirs.push(home);
-    fs.writeFileSync(path.join(home, 'mcp.json'), JSON.stringify({
-      mcpServers: {
-        good: { command: 'node', args: ['srv.js'], env: { FOO: 'bar' } },
-        explicit: { command: 'node', permission: 'allow' },
-        nocmd: { args: [] },
-      },
-    }), 'utf-8');
+    fs.writeFileSync(
+      path.join(home, 'mcp.json'),
+      JSON.stringify({
+        mcpServers: {
+          good: { command: 'node', args: ['srv.js'], env: { FOO: 'bar' } },
+          explicit: { command: 'node', permission: 'allow' },
+          nocmd: { args: [] },
+        },
+      }),
+      'utf-8',
+    );
 
     const warnings: string[] = [];
-    const servers = loadMcpServers(home, msg => warnings.push(msg));
-    expect(servers.map(s => s.name)).toEqual(['good', 'explicit']);
+    const servers = loadMcpServers(home, (msg) => warnings.push(msg));
+    expect(servers.map((s) => s.name)).toEqual(['good', 'explicit']);
     expect(servers[0]).toMatchObject({ command: 'node', args: ['srv.js'], env: { FOO: 'bar' }, permission: 'ask' });
     expect(servers[1].permission).toBe('allow');
-    expect(warnings.some(w => w.includes('nocmd'))).toBe(true);
+    expect(warnings.some((w) => w.includes('nocmd'))).toBe(true);
   });
 
   it('missing or corrupt config yields no servers', () => {
@@ -229,13 +258,30 @@ describe('JobLoop MCP integration (#122)', () => {
     const dir = makeTestDir();
     // MCP echo first, then the proven write+verify completion pattern.
     mockState.turns = [
-      { toolCall: { id: '1', tool: 'mcp_echo_echo', args: { text: 'hello-from-loop' } }, usage: { promptTokens: 3, completionTokens: 2, totalTokens: 5 } },
-      { toolCall: { id: '2', tool: 'write_file', args: { path: 'out.txt', content: 'hi' } }, usage: { promptTokens: 4, completionTokens: 1, totalTokens: 5 } },
-      { toolCall: { id: '3', tool: 'run_command', args: { command: 'node --version' } }, usage: { promptTokens: 4, completionTokens: 1, totalTokens: 5 } },
+      {
+        toolCall: { id: '1', tool: 'mcp_echo_echo', args: { text: 'hello-from-loop' } },
+        usage: { promptTokens: 3, completionTokens: 2, totalTokens: 5 },
+      },
+      {
+        toolCall: { id: '2', tool: 'write_file', args: { path: 'out.txt', content: 'hi' } },
+        usage: { promptTokens: 4, completionTokens: 1, totalTokens: 5 },
+      },
+      {
+        toolCall: { id: '3', tool: 'run_command', args: { command: 'node --version' } },
+        usage: { promptTokens: 4, completionTokens: 1, totalTokens: 5 },
+      },
     ];
-    const loop = new JobLoop(dir, 40, false, false, false, {}, {
-      mcpServers: [echoConfig('allow')],
-    });
+    const loop = new JobLoop(
+      dir,
+      40,
+      false,
+      false,
+      false,
+      {},
+      {
+        mcpServers: [echoConfig('allow')],
+      },
+    );
     const result = await loop.execute('build the thing and create out.txt');
     expect(result.success).toBe(true);
     const secondCall = mockState.captured[1]?.join('\n') ?? '';

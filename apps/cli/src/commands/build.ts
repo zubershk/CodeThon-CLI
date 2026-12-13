@@ -14,9 +14,18 @@ export interface BuildCommandOptions {
   writeStdout?: (text: string) => void;
 }
 
-export async function buildCommand(goal?: string, askMode = false, dryRun = false, options?: BuildCommandOptions): Promise<CommandResult> {
+export async function buildCommand(
+  goal?: string,
+  askMode = false,
+  dryRun = false,
+  options?: BuildCommandOptions,
+): Promise<CommandResult> {
   const printMode = options?.printMode === true;
-  const writeStdout = options?.writeStdout ?? ((text: string) => { REAL_STDOUT_WRITE(text); });
+  const writeStdout =
+    options?.writeStdout ??
+    ((text: string) => {
+      REAL_STDOUT_WRITE(text);
+    });
   logger.section('CodeThon CLI — Autonomous Builder');
 
   const state = new StateManager();
@@ -65,7 +74,9 @@ export async function buildCommand(goal?: string, askMode = false, dryRun = fals
     if (printMode) {
       // --print (#106): everything above went to stderr via the CLI
       // redirect wrapper; stdout carries only this final summary.
-      writeStdout(`Build ${result.errors.length === 0 ? 'complete' : 'completed with errors'} · ${result.filesWritten} file${result.filesWritten === 1 ? '' : 's'} written · ${result.commandsRun} command${result.commandsRun === 1 ? '' : 's'} executed · ${result.errors.length} error${result.errors.length === 1 ? '' : 's'}\n`);
+      writeStdout(
+        `Build ${result.errors.length === 0 ? 'complete' : 'completed with errors'} · ${result.filesWritten} file${result.filesWritten === 1 ? '' : 's'} written · ${result.commandsRun} command${result.commandsRun === 1 ? '' : 's'} executed · ${result.errors.length} error${result.errors.length === 1 ? '' : 's'}\n`,
+      );
     }
 
     state.updateProject({ outputs: [...(project.outputs || []), `Autonomous build: ${buildGoal}`] });

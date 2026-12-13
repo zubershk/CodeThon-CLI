@@ -20,7 +20,14 @@ export function parseBuildErrors(output: string): ParsedError[] {
   const errors: ParsedError[] = [];
   const seen = new Set<string>();
 
-  const addError = (file: string, line: number, col: number, message: string, severity: 'error' | 'warning', source: ParsedError['source']) => {
+  const addError = (
+    file: string,
+    line: number,
+    col: number,
+    message: string,
+    severity: 'error' | 'warning',
+    source: ParsedError['source'],
+  ) => {
     const key = `${file}:${line}:${col}:${message}`;
     if (seen.has(key)) return;
     seen.add(key);
@@ -30,16 +37,44 @@ export function parseBuildErrors(output: string): ParsedError[] {
   let match: RegExpExecArray | null;
 
   while ((match = TSC_RE.exec(output)) !== null) {
-    addError(match[1], parseInt(match[2]), parseInt(match[3]), match[5], match[4] === 'error' ? 'error' : 'warning', 'tsc');
+    addError(
+      match[1],
+      parseInt(match[2]),
+      parseInt(match[3]),
+      match[5],
+      match[4] === 'error' ? 'error' : 'warning',
+      'tsc',
+    );
   }
   while ((match = TSC_RE2.exec(output)) !== null) {
-    addError(match[1], parseInt(match[2]), parseInt(match[3]), match[5], match[4] === 'error' ? 'error' : 'warning', 'tsc');
+    addError(
+      match[1],
+      parseInt(match[2]),
+      parseInt(match[3]),
+      match[5],
+      match[4] === 'error' ? 'error' : 'warning',
+      'tsc',
+    );
   }
   while ((match = NEXT_RE.exec(output)) !== null) {
-    addError(match[1], parseInt(match[2]), parseInt(match[3]), match[5], match[4].toLowerCase() === 'error' ? 'error' : 'warning', 'next');
+    addError(
+      match[1],
+      parseInt(match[2]),
+      parseInt(match[3]),
+      match[5],
+      match[4].toLowerCase() === 'error' ? 'error' : 'warning',
+      'next',
+    );
   }
   while ((match = ESLINT_RE.exec(output)) !== null) {
-    addError(match[1], parseInt(match[2]), parseInt(match[3]), match[5], match[4] === 'error' ? 'error' : 'warning', 'eslint');
+    addError(
+      match[1],
+      parseInt(match[2]),
+      parseInt(match[3]),
+      match[5],
+      match[4] === 'error' ? 'error' : 'warning',
+      'eslint',
+    );
   }
 
   // Fallback: Parse generic file:line:col patterns
@@ -47,7 +82,7 @@ export function parseBuildErrors(output: string): ParsedError[] {
   for (const line of lines) {
     if (line.includes('Error') || line.includes('error')) {
       const fcMatch = line.match(FILE_COLON_LINE);
-      if (fcMatch && !errors.some(e => e.file === fcMatch[1])) {
+      if (fcMatch && !errors.some((e) => e.file === fcMatch[1])) {
         addError(fcMatch[1], parseInt(fcMatch[2]), parseInt(fcMatch[3]), line, 'error', 'unknown');
       }
     }
@@ -67,22 +102,26 @@ export function parseNpmErrors(output: string): string[] {
 
 export function formatParsedErrors(errors: ParsedError[]): string {
   if (errors.length === 0) return '';
-  return errors.map(e =>
-    `  ${e.severity === 'error' ? chalk.hex('#ff5c7a')('\u2717') : chalk.hex('#ffcf5c')('\u26A0')} ${chalk.hex('#74d7ff')(`${e.file}:${e.line}:${e.col}`)}  ${chalk.hex('#f7fff9')(e.message)}`
-  ).join('\n');
+  return errors
+    .map(
+      (e) =>
+        `  ${e.severity === 'error' ? chalk.hex('#ff5c7a')('\u2717') : chalk.hex('#ffcf5c')('\u26A0')} ${chalk.hex('#74d7ff')(`${e.file}:${e.line}:${e.col}`)}  ${chalk.hex('#f7fff9')(e.message)}`,
+    )
+    .join('\n');
 }
 
 export function generateFixSuggestions(errors: ParsedError[]): string[] {
   if (errors.length === 0) return [];
 
   const suggestions: string[] = [];
-  const files = new Set(errors.map(e => e.file));
-  const messages = errors.map(e => e.message);
+  const files = new Set(errors.map((e) => e.file));
+  const messages = errors.map((e) => e.message);
 
-  const hasImportIssues = messages.some(m => /cannot find module|is not a module|module not found/i.test(m));
-  const hasTypeIssues = messages.some(m => /Type\s+|is not assignable|is missing|Property\s+.*does not exist/i.test(m));
-  const hasSyntaxIssues = messages.some(m => /Unexpected token|Cannot find name|Expression expected/i.test(m));
-  const hasMissingDep = messages.some(m => /cannot find module|module not found|Failed to resolve/i.test(m));
+  const hasTypeIssues = messages.some((m) =>
+    /Type\s+|is not assignable|is missing|Property\s+.*does not exist/i.test(m),
+  );
+  const hasSyntaxIssues = messages.some((m) => /Unexpected token|Cannot find name|Expression expected/i.test(m));
+  const hasMissingDep = messages.some((m) => /cannot find module|module not found|Failed to resolve/i.test(m));
 
   if (hasMissingDep) {
     suggestions.push('Run `npm install` to install missing dependencies');

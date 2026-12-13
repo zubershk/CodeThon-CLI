@@ -41,7 +41,16 @@ describe('resolveModelInfo fallback (#121)', () => {
   });
 
   it('FALLBACK_PRICING covers every provider', () => {
-    const providers: ProviderType[] = ['openai', 'anthropic', 'groq', 'deepseek', 'together', 'ollama', 'local-server', 'nvidia'];
+    const providers: ProviderType[] = [
+      'openai',
+      'anthropic',
+      'groq',
+      'deepseek',
+      'together',
+      'ollama',
+      'local-server',
+      'nvidia',
+    ];
     for (const p of providers) expect(FALLBACK_PRICING[p]).toBeDefined();
   });
 
@@ -72,8 +81,12 @@ describe('providerBaseUrl (#121)', () => {
 
   it('ollama normalization: scheme + /v1 suffix, custom host honored', () => {
     expect(providerBaseUrl('ollama', { provider: 'ollama', modelId: 'm' })).toBe('http://localhost:11434/v1');
-    expect(providerBaseUrl('ollama', { provider: 'ollama', modelId: 'm', baseURL: 'myhost:9999' })).toBe('http://myhost:9999/v1');
-    expect(providerBaseUrl('ollama', { provider: 'ollama', modelId: 'm', baseURL: 'https://ollama.example/v1/' })).toBe('https://ollama.example/v1');
+    expect(providerBaseUrl('ollama', { provider: 'ollama', modelId: 'm', baseURL: 'myhost:9999' })).toBe(
+      'http://myhost:9999/v1',
+    );
+    expect(providerBaseUrl('ollama', { provider: 'ollama', modelId: 'm', baseURL: 'https://ollama.example/v1/' })).toBe(
+      'https://ollama.example/v1',
+    );
   });
 });
 

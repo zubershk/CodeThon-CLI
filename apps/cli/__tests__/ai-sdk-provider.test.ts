@@ -67,13 +67,15 @@ describe('AiSdkProvider generate/stream', () => {
 
     expect(result.content).toBe('hello');
     expect(result.usage).toEqual({ promptTokens: 10, completionTokens: 5, totalTokens: 15 });
-    expect(mocks.generateText).toHaveBeenCalledWith(expect.objectContaining({
-      messages: [
-        { role: 'system', content: 'sys' },
-        { role: 'user', content: 'hi' },
-      ],
-      maxOutputTokens: 100,
-    }));
+    expect(mocks.generateText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [
+          { role: 'system', content: 'sys' },
+          { role: 'user', content: 'hi' },
+        ],
+        maxOutputTokens: 100,
+      }),
+    );
   });
 
   it('yields text deltas from streamText', async () => {
@@ -100,7 +102,9 @@ describe('AiSdkProvider generate/stream', () => {
   it('wraps provider errors with status preserved for formatApiError parsing', async () => {
     mocks.generateText.mockRejectedValue(Object.assign(new Error('bad key'), { statusCode: 401 }));
     const p = createProvider({ provider: 'openai', modelId: 'gpt-4o-mini', apiKey: 'bad' });
-    await expect(p.generate({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow(/OpenAI API error 401: bad key/);
+    await expect(p.generate({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow(
+      /OpenAI API error 401: bad key/,
+    );
   });
 });
 
@@ -126,7 +130,12 @@ describe('prompt cache providerOptions (#79)', () => {
   it('passes ephemeral cacheControl for anthropic generate', async () => {
     mocks.generateText.mockResolvedValue({ text: 'hi', usage });
     const p = createProvider({ provider: 'anthropic', modelId: 'claude-sonnet-4-20250514', apiKey: 'test-key' });
-    await p.generate({ messages: [{ role: 'system', content: 'sys' }, { role: 'user', content: 'hi' }] });
+    await p.generate({
+      messages: [
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: 'hi' },
+      ],
+    });
     expect(mocks.generateText.mock.calls[0][0].providerOptions).toEqual({
       anthropic: { cacheControl: { type: 'ephemeral' } },
     });
@@ -146,7 +155,9 @@ describe('prompt cache providerOptions (#79)', () => {
       })(),
     });
     const p = createProvider({ provider: 'anthropic', modelId: 'claude-sonnet-4-20250514', apiKey: 'test-key' });
-    for await (const _event of p.streamEvents!({ messages: [{ role: 'user', content: 'hi' }] })) { /* drain */ }
+    for await (const _event of p.streamEvents!({ messages: [{ role: 'user', content: 'hi' }] })) {
+      /* drain */
+    }
     expect(mocks.streamText.mock.calls[0][0].providerOptions).toEqual({
       anthropic: { cacheControl: { type: 'ephemeral' } },
     });

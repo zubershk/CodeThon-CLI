@@ -81,7 +81,7 @@ export class McpClient {
   /** Start (idempotent): spawn + initialize + tools/list. Resolves when ready; rejects when failed. */
   start(): Promise<void> {
     if (!this.readyPromise) {
-      this.readyPromise = this.connect().catch(err => {
+      this.readyPromise = this.connect().catch((err) => {
         this.state = 'failed';
         this.lastError = err instanceof Error ? err : new Error(String(err));
         throw this.lastError;
@@ -98,18 +98,24 @@ export class McpClient {
     const ready = this.start();
     await Promise.race([
       ready,
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`timed out waiting for MCP server "${this.config.name}"`)), timeoutMs)),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error(`timed out waiting for MCP server "${this.config.name}"`)), timeoutMs),
+      ),
     ]);
   }
 
   private async connect(): Promise<void> {
     this.state = 'connecting';
     this.spawnChild();
-    await this.request('initialize', {
-      protocolVersion: '2025-03-26',
-      capabilities: {},
-      clientInfo: { name: 'codethon-cli', version: CODETHON_VERSION },
-    }, this.connectTimeoutMs);
+    await this.request(
+      'initialize',
+      {
+        protocolVersion: '2025-03-26',
+        capabilities: {},
+        clientInfo: { name: 'codethon-cli', version: CODETHON_VERSION },
+      },
+      this.connectTimeoutMs,
+    );
     this.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
     this.tools = await this.listAllTools();
     this.reconnectAttempts = 0;
@@ -123,16 +129,22 @@ export class McpClient {
       shell: false,
     });
     this.child = child;
-    child.stdin.on('error', () => { /* surfaced via exit/request paths */ });
+    child.stdin.on('error', () => {
+      /* surfaced via exit/request paths */
+    });
     child.stdout.setEncoding('utf-8');
     child.stdout.on('data', (chunk: string) => this.onStdout(chunk));
     child.stderr.setEncoding('utf-8');
     child.stderr.on('data', (chunk: string) => {
       this.stderrTail = (this.stderrTail + chunk).slice(-STDERR_TAIL_CHARS);
     });
-    child.on('error', err => this.onProcessGone(err));
+    child.on('error', (err) => this.onProcessGone(err));
     child.on('exit', (code, signal) => {
-      this.onProcessGone(new Error(`MCP server "${this.config.name}" exited (code ${code ?? 'null'}${signal ? `, signal ${signal}` : ''})`));
+      this.onProcessGone(
+        new Error(
+          `MCP server "${this.config.name}" exited (code ${code ?? 'null'}${signal ? `, signal ${signal}` : ''})`,
+        ),
+      );
     });
   }
 
@@ -159,7 +171,9 @@ export class McpClient {
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (this.state === 'disposed') return;
-      this.start().catch(() => { /* state handled in connect/catch */ });
+      this.start().catch(() => {
+        /* state handled in connect/catch */
+      });
     }, delay);
     this.reconnectTimer.unref?.();
   }
@@ -189,7 +203,11 @@ export class McpClient {
       clearTimeout(pending.timer);
       const error = msg.error as { message?: string; code?: number } | undefined;
       if (error) {
-        pending.reject(new Error(`MCP server "${this.config.name}" error ${error.code ?? ''}: ${error.message ?? 'unknown error'}`.trim()));
+        pending.reject(
+          new Error(
+            `MCP server "${this.config.name}" error ${error.code ?? ''}: ${error.message ?? 'unknown error'}`.trim(),
+          ),
+        );
       } else {
         pending.resolve(msg.result);
       }
@@ -233,7 +251,7 @@ export class McpClient {
     const tools: McpToolInfo[] = [];
     let cursor: string | undefined;
     do {
-      const result = await this.request('tools/list', cursor ? { cursor } : {}, this.connectTimeoutMs) as {
+      const result = (await this.request('tools/list', cursor ? { cursor } : {}, this.connectTimeoutMs)) as {
         tools?: McpToolInfo[];
         nextCursor?: string;
       };
@@ -255,7 +273,7 @@ export class McpClient {
 
   async callTool(name: string, args: Record<string, unknown>): Promise<McpCallResult> {
     await this.ensureConnected();
-    const result = await this.request('tools/call', { name, arguments: args }) as {
+    const result = (await this.request('tools/call', { name, arguments: args })) as {
       content?: Array<{ type?: string; text?: string }>;
       structuredContent?: unknown;
       isError?: boolean;
@@ -290,15 +308,31 @@ export class McpClient {
     const child = this.child;
     this.child = null;
     if (!child) return;
-    try { this.notify('shutdown'); } catch { /* already gone */ }
-    try { child.stdin.end(); } catch { /* ignore */ }
-    const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
-    try { child.kill('SIGTERM'); } catch { /* ignore */ }
+    try {
+      this.notify('shutdown');
+    } catch {
+      /* already gone */
+    }
+    try {
+      child.stdin.end();
+    } catch {
+      /* ignore */
+    }
+    const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+    try {
+      child.kill('SIGTERM');
+    } catch {
+      /* ignore */
+    }
     await Promise.race([
       exited,
-      new Promise<void>(resolve => {
+      new Promise<void>((resolve) => {
         const t = setTimeout(() => {
-          try { child.kill('SIGKILL'); } catch { /* ignore */ }
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            /* ignore */
+          }
           resolve();
         }, 2_000);
         t.unref?.();

@@ -9,14 +9,14 @@ export async function learnCommand(): Promise<CommandResult> {
 
   const question = await promptInput({
     message: 'What do you want to learn?',
-    validate: (input: string) => input.trim().length > 0 ? true : 'Please enter a question',
+    validate: (input: string) => (input.trim().length > 0 ? true : 'Please enter a question'),
   });
 
   const agent = new MentorAgent();
   const stream = createMarkdownStreamRenderer({ title: 'Mentor Answer' });
 
   try {
-    const answer = await agent.runStream(question, token => stream.write(token));
+    const answer = await agent.runStream(question, (token) => stream.write(token));
     stream.end();
     logger.info('');
     logger.divider();

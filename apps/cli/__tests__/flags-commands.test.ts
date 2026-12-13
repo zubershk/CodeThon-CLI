@@ -94,7 +94,9 @@ describe('git pr flags', () => {
 
     expect(result.success).toBe(true);
     expect(result.message).toContain('[DRY RUN]');
-    const branches = spawnSync('git', ['branch', '--format=%(refname:short)'], { cwd: work, encoding: 'utf-8' }).stdout.trim().split('\n');
+    const branches = spawnSync('git', ['branch', '--format=%(refname:short)'], { cwd: work, encoding: 'utf-8' })
+      .stdout.trim()
+      .split('\n');
     expect(branches).toEqual(['main']);
   });
 });

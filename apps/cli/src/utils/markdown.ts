@@ -35,7 +35,9 @@ export function renderMarkdown(text: string): string {
 
     // Bullet points
     if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-      result.push(chalk.hex('#899691')('\u2502') + '  ' + chalk.hex('#74d7ff')('\u2022') + ' ' + renderInline(trimmed.slice(2)));
+      result.push(
+        chalk.hex('#899691')('\u2502') + '  ' + chalk.hex('#74d7ff')('\u2022') + ' ' + renderInline(trimmed.slice(2)),
+      );
       continue;
     }
 

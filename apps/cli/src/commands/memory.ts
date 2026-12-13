@@ -19,7 +19,7 @@ export async function memoryCommand(...args: string[]): Promise<CommandResult> {
       return { success: false, message: 'Missing memory id' };
     }
     const before = project.memoryGraph.length;
-    const next = project.memoryGraph.filter(node => node.id !== id);
+    const next = project.memoryGraph.filter((node) => node.id !== id);
     if (next.length === before) {
       logger.warn(`Memory entry not found: ${id}`);
       return { success: false, message: `Memory entry not found: ${id}` };

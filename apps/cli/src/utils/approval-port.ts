@@ -39,11 +39,13 @@ export function newApprovalId(): string {
  * journal REQUESTED/DENIED around the denial (execute path).
  */
 export class PrintModeApprovalPort implements ApprovalPort {
-  constructor(private readonly opts?: {
-    onRequest?: (req: ApprovalPortRequest) => void;
-    onResolved?: (req: ApprovalPortRequest, granted: boolean, cancelled: boolean) => void;
-    write?: (text: string) => void;
-  }) {}
+  constructor(
+    private readonly opts?: {
+      onRequest?: (req: ApprovalPortRequest) => void;
+      onResolved?: (req: ApprovalPortRequest, granted: boolean, cancelled: boolean) => void;
+      write?: (text: string) => void;
+    },
+  ) {}
 
   async request(req: ApprovalPortRequest, signal?: AbortSignal): Promise<boolean> {
     this.opts?.onRequest?.(req);
@@ -57,9 +59,8 @@ export class PrintModeApprovalPort implements ApprovalPort {
 export class CliApprovalPort implements ApprovalPort {
   async request(req: ApprovalPortRequest, signal?: AbortSignal): Promise<boolean> {
     if (signal?.aborted) return false;
-    const details = req.diffSummary && !req.details.includes(req.diffSummary)
-      ? `${req.details}\n${req.diffSummary}`
-      : req.details;
+    const details =
+      req.diffSummary && !req.details.includes(req.diffSummary) ? `${req.details}\n${req.diffSummary}` : req.details;
     const pending = requireApproval({
       type: req.tool === 'run_command' ? 'command' : req.targetPath ? 'modify_file' : 'write_file',
       description: req.description,
@@ -69,7 +70,7 @@ export class CliApprovalPort implements ApprovalPort {
     if (!signal) return pending;
     return Promise.race([
       pending,
-      new Promise<boolean>(resolve => {
+      new Promise<boolean>((resolve) => {
         if (signal.aborted) resolve(false);
         else signal.addEventListener('abort', () => resolve(false), { once: true });
       }),

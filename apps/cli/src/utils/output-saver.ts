@@ -51,7 +51,7 @@ export function saveSessionLog(messages: { role: string; content: string }[]): s
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const filePath = path.join(sessionsDir, `session-${timestamp}.md`);
 
-  const content = messages.map(m => `## ${m.role.toUpperCase()}\n\n${m.content}\n`).join('---\n');
+  const content = messages.map((m) => `## ${m.role.toUpperCase()}\n\n${m.content}\n`).join('---\n');
   fs.writeFileSync(filePath, content, 'utf-8');
   return filePath;
 }
@@ -63,7 +63,7 @@ export function listSavedOutputs(): { type: OutputType; files: string[] }[] {
   for (const [type, subdir] of Object.entries(OUTPUT_DIRS)) {
     const dir = path.join(CODETHON_DIR, subdir);
     if (fs.existsSync(dir)) {
-      const files = fs.readdirSync(dir).filter(f => f.endsWith('.md'));
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
       if (files.length > 0) {
         result.push({ type: type as OutputType, files: files.slice(-5).reverse() });
       }

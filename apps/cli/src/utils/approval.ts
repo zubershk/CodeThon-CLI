@@ -26,14 +26,23 @@ export async function requireApproval(request: ApprovalRequest): Promise<boolean
   console.log(`  ${chalk.hex('#ffcf5c').bold('\u26A0')}  ${chalk.hex('#f7fff9').bold('APPROVAL REQUIRED')}`);
   console.log(`  ${border}`);
 
-  const riskColor = request.risk === 'high' ? chalk.bgHex('#ff5c7a').hex('#fff7fa').bold :
-                    request.risk === 'medium' ? chalk.bgHex('#ffcf5c').hex('#100b00').bold :
-                    chalk.bgHex('#82f7a6').hex('#00110b').bold;
+  const riskColor =
+    request.risk === 'high'
+      ? chalk.bgHex('#ff5c7a').hex('#fff7fa').bold
+      : request.risk === 'medium'
+        ? chalk.bgHex('#ffcf5c').hex('#100b00').bold
+        : chalk.bgHex('#82f7a6').hex('#00110b').bold;
 
-  console.log(`  ${chalk.hex('#899691')('\u2502')}  ${chalk.hex('#f7fff9').bold('Action:')} ${chalk.hex('#f7fff9')(request.description)}`);
-  console.log(`  ${chalk.hex('#899691')('\u2502')}  ${chalk.hex('#f7fff9').bold('Risk:')}   ${riskColor(` ${request.risk.toUpperCase()} `)}`);
+  console.log(
+    `  ${chalk.hex('#899691')('\u2502')}  ${chalk.hex('#f7fff9').bold('Action:')} ${chalk.hex('#f7fff9')(request.description)}`,
+  );
+  console.log(
+    `  ${chalk.hex('#899691')('\u2502')}  ${chalk.hex('#f7fff9').bold('Risk:')}   ${riskColor(` ${request.risk.toUpperCase()} `)}`,
+  );
   console.log(`  ${chalk.hex('#899691')('\u2502')}`);
-  console.log(`  ${chalk.hex('#899691')('\u2502')}  ${request.details.replace(/\n/g, '\n  ' + chalk.hex('#899691')('\u2502') + '  ')}`);
+  console.log(
+    `  ${chalk.hex('#899691')('\u2502')}  ${request.details.replace(/\n/g, '\n  ' + chalk.hex('#899691')('\u2502') + '  ')}`,
+  );
   console.log(`  ${border}`);
 
   return askYesNo('  Proceed?');
@@ -54,7 +63,11 @@ export async function askYesNo(prompt: string): Promise<boolean> {
     const settle = (value: boolean) => {
       if (settled) return;
       settled = true;
-      try { rl.close(); } catch { /* ignore */ }
+      try {
+        rl.close();
+      } catch {
+        /* ignore */
+      }
       resolve(value);
     };
     rl.on('close', () => settle(false));
@@ -116,11 +129,13 @@ export function buildFileDiffApproval(filePath: string, newContent: string): Fil
   }
 
   const summary = `File: ${filePath}\nChanges: ${changes} line${changes !== 1 ? 's' : ''}`;
-  const diff = diffLines.length > 0
-    ? `Changes:\n${diffLines.join('\n')}${changes > maxDiff ? `\n... and ${changes - maxDiff} more changes` : ''}`
-    : 'Content changed (structure differs)';
-  const plainDiff = diffLines.map(l => stripAnsi(l)).join('\n')
-    + (changes > maxDiff && diffLines.length > 0 ? `\n... and ${changes - maxDiff} more changes` : '');
+  const diff =
+    diffLines.length > 0
+      ? `Changes:\n${diffLines.join('\n')}${changes > maxDiff ? `\n... and ${changes - maxDiff} more changes` : ''}`
+      : 'Content changed (structure differs)';
+  const plainDiff =
+    diffLines.map((l) => stripAnsi(l)).join('\n') +
+    (changes > maxDiff && diffLines.length > 0 ? `\n... and ${changes - maxDiff} more changes` : '');
 
   return {
     type: 'modify_file',

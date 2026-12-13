@@ -1,6 +1,6 @@
 import type { CommandResult } from '@codethon/shared-types';
 import { StateManager } from '../cil/state-manager';
-import { getLLMConfig, getCurrentProjectId } from '../utils/config';
+import { getLLMConfig } from '../utils/config';
 import { createProvider } from '@codethon/llm-client';
 import { startAgent, succeedAgent, failAgent } from '../utils/agent-feed';
 import { logger } from '../utils';
@@ -22,10 +22,10 @@ export async function summarizeCommand(): Promise<CommandResult> {
   startAgent('PM', 'Generating project summary...');
 
   try {
-    const blockers = project.blockers?.filter(b => !b.resolved) || [];
+    const blockers = project.blockers?.filter((b) => !b.resolved) || [];
     const events = project.events?.slice(-10) || [];
     const debugCount = project.debugSessions?.length || 0;
-    const resolvedDebug = project.debugSessions?.filter(d => d.resolved).length || 0;
+    const resolvedDebug = project.debugSessions?.filter((d) => d.resolved).length || 0;
     const outputs = project.outputs?.length || 0;
     const hs = project.healthScore;
 
@@ -41,15 +41,17 @@ export async function summarizeCommand(): Promise<CommandResult> {
       blockers: blockers.length,
       debugSessions: `${resolvedDebug}/${debugCount} resolved`,
       outputsGenerated: outputs,
-      health: hs ? {
-        overall: hs.overall,
-        mvp: hs.mvpCompletion,
-        deploy: hs.deploymentReadiness,
-        docs: hs.documentationCompleteness,
-        blockers: hs.blockerSeverity,
-        launch: hs.launchReadiness,
-        velocity: hs.velocity,
-      } : null,
+      health: hs
+        ? {
+            overall: hs.overall,
+            mvp: hs.mvpCompletion,
+            deploy: hs.deploymentReadiness,
+            docs: hs.documentationCompleteness,
+            blockers: hs.blockerSeverity,
+            launch: hs.launchReadiness,
+            velocity: hs.velocity,
+          }
+        : null,
       recentEvents: events.map((e: any) => `${e.type}: ${e.description}`),
       deployment: project.deploymentStatus?.platform || 'not configured',
       model: llm.model,
@@ -58,11 +60,13 @@ export async function summarizeCommand(): Promise<CommandResult> {
     const config = getLLMConfig();
     const provider = createProvider(config);
 
-    const summary = await streamMarkdownResponse(provider, {
-      messages: [
-        {
-          role: 'system',
-          content: `You are a technical PM summarizing project status. Be concise and actionable.
+    const summary = await streamMarkdownResponse(
+      provider,
+      {
+        messages: [
+          {
+            role: 'system',
+            content: `You are a technical PM summarizing project status. Be concise and actionable.
 
 Given the project state, generate a structured summary with:
 1. **Project Status** — phase, health, what's been done
@@ -72,15 +76,17 @@ Given the project state, generate a structured summary with:
 5. **Recommended Next Command** — what to run next in the CLI
 
 Use markdown. Be direct — no fluff. Under 300 words.`,
-        },
-        {
-          role: 'user',
-          content: JSON.stringify(context, null, 2),
-        },
-      ],
-      temperature: 0.2,
-      maxTokens: 1500,
-    }, 'Project Summary');
+          },
+          {
+            role: 'user',
+            content: JSON.stringify(context, null, 2),
+          },
+        ],
+        temperature: 0.2,
+        maxTokens: 1500,
+      },
+      'Project Summary',
+    );
 
     succeedAgent('Summary generated');
     console.log('');

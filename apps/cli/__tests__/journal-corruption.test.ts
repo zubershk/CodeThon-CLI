@@ -34,12 +34,23 @@ function writeRun(runId: string, meta: string, events: string): void {
   fs.writeFileSync(path.join(dir, 'events.jsonl'), events, 'utf-8');
 }
 
-const goodMeta = (runId: string, startedAt: string) => JSON.stringify({
-  runId, goal: 'g', command: 'execute', cwd, startedAt, status: 'completed',
-});
-const goodEvent = (id: string) => JSON.stringify({
-  id, runId: 'x', timestamp: '2026-01-01T00:00:00.000Z', type: 'TASK_STARTED', message: 'started',
-});
+const goodMeta = (runId: string, startedAt: string) =>
+  JSON.stringify({
+    runId,
+    goal: 'g',
+    command: 'execute',
+    cwd,
+    startedAt,
+    status: 'completed',
+  });
+const goodEvent = (id: string) =>
+  JSON.stringify({
+    id,
+    runId: 'x',
+    timestamp: '2026-01-01T00:00:00.000Z',
+    type: 'TASK_STARTED',
+    message: 'started',
+  });
 
 describe('ExecutionJournal corruption tolerance', () => {
   it('list() skips a corrupt meta.json instead of throwing', () => {
@@ -48,12 +59,16 @@ describe('ExecutionJournal corruption tolerance', () => {
 
     const runs = ExecutionJournal.list(cwd);
 
-    expect(runs.map(r => r.runId)).toEqual(['run-good']);
+    expect(runs.map((r) => r.runId)).toEqual(['run-good']);
     expect(console.error).toHaveBeenCalled();
   });
 
   it('readEvents() skips a torn final line and returns the valid events', () => {
-    writeRun('run-torn', goodMeta('run-torn', '2026-01-03T00:00:00.000Z'), `${goodEvent('1')}\n{"id":"2","runId":"x","timesta`);
+    writeRun(
+      'run-torn',
+      goodMeta('run-torn', '2026-01-03T00:00:00.000Z'),
+      `${goodEvent('1')}\n{"id":"2","runId":"x","timesta`,
+    );
 
     const events = ExecutionJournal.readEvents(cwd, 'run-torn');
 
@@ -91,7 +106,7 @@ describe('writeFileAtomic', () => {
     expect(fs.readFileSync(file, 'utf-8')).toBe('{"v":1}');
     writeFileAtomic(file, '{"v":2}');
     expect(fs.readFileSync(file, 'utf-8')).toBe('{"v":2}');
-    const leftovers = fs.readdirSync(path.dirname(file)).filter(name => name.includes('.tmp-'));
+    const leftovers = fs.readdirSync(path.dirname(file)).filter((name) => name.includes('.tmp-'));
     expect(leftovers).toEqual([]);
   });
 });

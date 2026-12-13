@@ -47,9 +47,15 @@ function printPlanRunPanel(rows: Array<{ label: string; value: string }>): void 
   const title = 'Plan run';
   const subtitle = 'roadmap + architecture';
   const titleLine = `${title} ${subtitle}`.padEnd(inner);
-  console.log(`  ${chalk.hex('#74d7ff')('┌')}${chalk.hex('#74d7ff')('─'.repeat(width - 2))}${chalk.hex('#74d7ff')('┐')}`);
-  console.log(`  ${chalk.hex('#74d7ff')('│')} ${chalk.hex('#f7fff9').bold(titleLine.slice(0, title.length))}${chalk.hex('#899691')(titleLine.slice(title.length))} ${chalk.hex('#74d7ff')('│')}`);
-  console.log(`  ${chalk.hex('#74d7ff')('├')}${chalk.hex('#74d7ff')('─'.repeat(width - 2))}${chalk.hex('#74d7ff')('┤')}`);
+  console.log(
+    `  ${chalk.hex('#74d7ff')('┌')}${chalk.hex('#74d7ff')('─'.repeat(width - 2))}${chalk.hex('#74d7ff')('┐')}`,
+  );
+  console.log(
+    `  ${chalk.hex('#74d7ff')('│')} ${chalk.hex('#f7fff9').bold(titleLine.slice(0, title.length))}${chalk.hex('#899691')(titleLine.slice(title.length))} ${chalk.hex('#74d7ff')('│')}`,
+  );
+  console.log(
+    `  ${chalk.hex('#74d7ff')('├')}${chalk.hex('#74d7ff')('─'.repeat(width - 2))}${chalk.hex('#74d7ff')('┤')}`,
+  );
   for (const row of rows) {
     const label = `${row.label}:`.padEnd(10);
     const value = row.value.replace(/\s+/g, ' ');
@@ -57,7 +63,9 @@ function printPlanRunPanel(rows: Array<{ label: string; value: string }>): void 
     const clipped = text.length > inner ? `${text.slice(0, inner - 1)}…` : text.padEnd(inner);
     console.log(`  ${chalk.hex('#74d7ff')('│')} ${chalk.hex('#899691')(clipped)} ${chalk.hex('#74d7ff')('│')}`);
   }
-  console.log(`  ${chalk.hex('#74d7ff')('└')}${chalk.hex('#74d7ff')('─'.repeat(width - 2))}${chalk.hex('#74d7ff')('┘')}`);
+  console.log(
+    `  ${chalk.hex('#74d7ff')('└')}${chalk.hex('#74d7ff')('─'.repeat(width - 2))}${chalk.hex('#74d7ff')('┘')}`,
+  );
   console.log('');
 }
 
@@ -79,12 +87,13 @@ async function resolvePlanningIdea(projectIdea: string, explicitGoal?: string): 
     return null;
   }
 
-  const idea = (await promptInput({
-    message: 'What are you actually building?',
-    validate: value => looksLikePlaceholderIdea(value)
-      ? 'Enter a real product idea, not placeholder text.'
-      : true,
-  })).trim();
+  const idea = (
+    await promptInput({
+      message: 'What are you actually building?',
+      validate: (value) =>
+        looksLikePlaceholderIdea(value) ? 'Enter a real product idea, not placeholder text.' : true,
+    })
+  ).trim();
 
   return idea;
 }

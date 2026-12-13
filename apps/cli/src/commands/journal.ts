@@ -15,15 +15,17 @@ export async function inspectCommand(runIdArg?: string): Promise<CommandResult> 
   }
 
   if (!runIdArg) {
-    renderSessionDashboard(runs.map(run => ({
-      run,
-      events: ExecutionJournal.readEvents(process.cwd(), run.runId),
-    })));
+    renderSessionDashboard(
+      runs.map((run) => ({
+        run,
+        events: ExecutionJournal.readEvents(process.cwd(), run.runId),
+      })),
+    );
     return { success: true, message: 'Session dashboard displayed', data: { runs } as any };
   }
 
   const runId = runIdArg || runs[0].runId;
-  const run = runs.find(item => item.runId === runId);
+  const run = runs.find((item) => item.runId === runId);
   if (!run) {
     logger.warn(`Run not found: ${runId}`);
     return { success: false, message: `Run not found: ${runId}` };
@@ -36,7 +38,7 @@ export async function inspectCommand(runIdArg?: string): Promise<CommandResult> 
 }
 
 export async function replayCommand(runIdArg?: string): Promise<CommandResult> {
-  if (runIdArg && !ExecutionJournal.list(process.cwd()).some(run => run.runId === runIdArg)) {
+  if (runIdArg && !ExecutionJournal.list(process.cwd()).some((run) => run.runId === runIdArg)) {
     logger.warn(`Run not found: ${runIdArg}`);
     return { success: false, message: `Run not found: ${runIdArg}` };
   }

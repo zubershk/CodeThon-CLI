@@ -9,7 +9,7 @@ const mockState = vi.hoisted(() => ({
   generateCalls: 0,
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,

@@ -52,27 +52,59 @@ Be precise and actionable.`;
 
     const skipDirs = new Set([
       // Dependencies & packages
-      'node_modules', '.pnpm', '.yarn', '.npm',
+      'node_modules',
+      '.pnpm',
+      '.yarn',
+      '.npm',
       // Version control
-      '.git', '.svn', '.hg',
+      '.git',
+      '.svn',
+      '.hg',
       // Build output
-      'dist', 'build', 'out', '.next', '.nuxt', '.output',
-      'target', 'bin', 'obj',
+      'dist',
+      'build',
+      'out',
+      '.next',
+      '.nuxt',
+      '.output',
+      'target',
+      'bin',
+      'obj',
       // Virtual envs & caches
-      '.venv', 'venv', 'env', '.env', '__pycache__', '.cache',
-      '.pytest_cache', '.mypy_cache', '.ruff_cache',
+      '.venv',
+      'venv',
+      'env',
+      '.env',
+      '__pycache__',
+      '.cache',
+      '.pytest_cache',
+      '.mypy_cache',
+      '.ruff_cache',
       // Coverage & reports
-      'coverage', '.nyc_output',
+      'coverage',
+      '.nyc_output',
       // Monorepo tooling
-      '.turbo', '.nx', '.lazy',
+      '.turbo',
+      '.nx',
+      '.lazy',
       // IDE & OS
-      '.vscode', '.idea', '.vs',
+      '.vscode',
+      '.idea',
+      '.vs',
     ]);
     const skipFiles = new Set([
-      '.DS_Store', 'Thumbs.db', 'desktop.ini',
-      'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml',
-      'npm-shrinkwrap.json', 'bun.lockb', 'bun.lock',
-      '.npmrc', '.yarnrc', '.yarnrc.yml',
+      '.DS_Store',
+      'Thumbs.db',
+      'desktop.ini',
+      'package-lock.json',
+      'yarn.lock',
+      'pnpm-lock.yaml',
+      'npm-shrinkwrap.json',
+      'bun.lockb',
+      'bun.lock',
+      '.npmrc',
+      '.yarnrc',
+      '.yarnrc.yml',
       'tsconfig.tsbuildinfo',
     ]);
 
@@ -103,15 +135,37 @@ Be precise and actionable.`;
   async readKeyFiles(dirPath: string): Promise<Map<string, string>> {
     const keyFiles = new Map<string, string>();
     const candidates = [
-      'package.json', 'tsconfig.json', 'next.config.js', 'next.config.ts',
-      'next.config.mjs', 'vite.config.ts', 'vite.config.js',
-      'astro.config.mjs', 'svelte.config.js', 'nuxt.config.ts',
-      'tailwind.config.ts', 'tailwind.config.js', 'postcss.config.js',
-      '.env', '.env.local', '.env.example', 'docker-compose.yml',
-      'Dockerfile', 'Makefile', 'Cargo.toml', 'go.mod',
-      'requirements.txt', 'Pipfile', 'pyproject.toml',
-      'index.html', 'src/main.tsx', 'src/App.tsx', 'app/page.tsx',
-      'src/index.ts', 'src/index.tsx', 'pages/index.tsx',
+      'package.json',
+      'tsconfig.json',
+      'next.config.js',
+      'next.config.ts',
+      'next.config.mjs',
+      'vite.config.ts',
+      'vite.config.js',
+      'astro.config.mjs',
+      'svelte.config.js',
+      'nuxt.config.ts',
+      'tailwind.config.ts',
+      'tailwind.config.js',
+      'postcss.config.js',
+      '.env',
+      '.env.local',
+      '.env.example',
+      'docker-compose.yml',
+      'Dockerfile',
+      'Makefile',
+      'Cargo.toml',
+      'go.mod',
+      'requirements.txt',
+      'Pipfile',
+      'pyproject.toml',
+      'index.html',
+      'src/main.tsx',
+      'src/App.tsx',
+      'app/page.tsx',
+      'src/index.ts',
+      'src/index.tsx',
+      'pages/index.tsx',
     ];
 
     for (const candidate of candidates) {
@@ -149,7 +203,7 @@ Be precise and actionable.`;
     try {
       callbacks.onProgress?.('Generating AI project summary');
       const context = JSON.stringify({
-        structure: structure.map(s => s.path.slice(dirPath.length + 1)),
+        structure: structure.map((s) => s.path.slice(dirPath.length + 1)),
         techStack,
         entryPoints,
         missingFiles,
@@ -194,7 +248,14 @@ Be precise and actionable.`;
 
   private findEntryPoints(keyFiles: Map<string, string>): string[] {
     const entries: string[] = [];
-    for (const key of ['package.json', 'src/main.tsx', 'app/page.tsx', 'src/index.ts', 'index.html', 'pages/index.tsx']) {
+    for (const key of [
+      'package.json',
+      'src/main.tsx',
+      'app/page.tsx',
+      'src/index.ts',
+      'index.html',
+      'pages/index.tsx',
+    ]) {
       if (keyFiles.has(key)) entries.push(key);
     }
     return entries;
@@ -204,13 +265,13 @@ Be precise and actionable.`;
     const missing: string[] = [];
     const expectedConfigs: Record<string, string[]> = {
       'package.json': ['tsconfig.json'],
-      'React': ['.env.example'],
+      React: ['.env.example'],
       'Next.js': ['next.config.js', 'next.config.ts', 'next.config.mjs'],
       'Tailwind CSS': ['tailwind.config.ts', 'tailwind.config.js', 'postcss.config.js'],
     };
 
     for (const [trigger, expected] of Object.entries(expectedConfigs)) {
-      if (trigger === 'package.json' || techStack.some(t => t.includes(trigger))) {
+      if (trigger === 'package.json' || techStack.some((t) => t.includes(trigger))) {
         for (const exp of expected) {
           if (!keyFiles.has(exp)) missing.push(exp);
         }

@@ -24,9 +24,7 @@ export class FeedbackLoop {
     const project = this.state.getProject();
     if (!project || project.feedback.length === 0) return 0;
 
-    const filtered = command
-      ? project.feedback.filter((f) => f.command === command)
-      : project.feedback;
+    const filtered = command ? project.feedback.filter((f) => f.command === command) : project.feedback;
 
     if (filtered.length === 0) return 0;
     const sum = filtered.reduce((a, f) => a + f.rating, 0);

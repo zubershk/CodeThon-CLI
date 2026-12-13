@@ -26,11 +26,13 @@ export async function explainCommand(filePath: string): Promise<CommandResult> {
     const config = getLLMConfig();
     const provider = createProvider(config);
 
-    const analysis = await streamMarkdownResponse(provider, {
-      messages: [
-        {
-          role: 'system',
-          content: `You are a senior software engineer explaining code. Be precise and concise.
+    const analysis = await streamMarkdownResponse(
+      provider,
+      {
+        messages: [
+          {
+            role: 'system',
+            content: `You are a senior software engineer explaining code. Be precise and concise.
 
 Analyze this file and provide:
 1. **Purpose** — what this file does (1-2 sentences)
@@ -41,15 +43,17 @@ Analyze this file and provide:
 6. **Optimization Ideas** — how to improve it
 
 Format with markdown headings and bullet points. Keep it under 500 words.`,
-        },
-        {
-          role: 'user',
-          content: `\`\`\`${lang}\n${content}\n\`\`\``,
-        },
-      ],
-      temperature: 0.2,
-      maxTokens: 2000,
-    }, 'File Explanation');
+          },
+          {
+            role: 'user',
+            content: `\`\`\`${lang}\n${content}\n\`\`\``,
+          },
+        ],
+        temperature: 0.2,
+        maxTokens: 2000,
+      },
+      'File Explanation',
+    );
 
     succeedAgent(`Analysis complete for ${filePath}`);
     console.log('');

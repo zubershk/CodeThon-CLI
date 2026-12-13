@@ -1,6 +1,13 @@
 import { getLLMConfig } from './config';
 
-export const API_VARS = ['NVIDIA_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GROQ_API_KEY', 'DEEPSEEK_API_KEY', 'TOGETHER_API_KEY'];
+export const API_VARS = [
+  'NVIDIA_API_KEY',
+  'OPENAI_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'GROQ_API_KEY',
+  'DEEPSEEK_API_KEY',
+  'TOGETHER_API_KEY',
+];
 
 export const PROVIDER_SETUP: Record<string, { envVar: string; url: string; free: boolean }> = {
   openai: { envVar: 'OPENAI_API_KEY', url: 'https://platform.openai.com/api-keys', free: false },
@@ -19,12 +26,14 @@ function getDisplayName(providerName: string): string {
 }
 
 export function hasAnyApiKey(): boolean {
-  return API_VARS.some(v => process.env[v]);
+  return API_VARS.some((v) => process.env[v]);
 }
 
 export function isAuthError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error);
-  return /401|403|429|500|unauthorized|forbidden|not.*api.*key|no.*api.*key|missing.*extension|insufficient.?quota/i.test(msg);
+  return /401|403|429|500|unauthorized|forbidden|not.*api.*key|no.*api.*key|missing.*extension|insufficient.?quota/i.test(
+    msg,
+  );
 }
 
 export function isQuotaError(error: unknown): boolean {

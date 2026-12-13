@@ -36,7 +36,7 @@ function req(patch: Partial<ApprovalPortRequest>): ApprovalPortRequest {
   };
 }
 
-const tick = (): Promise<void> => new Promise(r => setImmediate(r));
+const tick = (): Promise<void> => new Promise((r) => setImmediate(r));
 
 beforeEach(() => {
   makeHome();
@@ -44,7 +44,11 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const d of tempDirs.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 });
 
@@ -62,8 +66,13 @@ describe('rule pattern matching (#124)', () => {
 
   it('tool must match (or *) and pattern matches any candidate field', () => {
     const rule: ApprovalRule = {
-      id: 'r1', tool: 'run_command', pattern: 'npm test', decision: 'allow',
-      scope: 'project', projectKey: 'p', createdAt: '2026-01-01T00:00:00.000Z',
+      id: 'r1',
+      tool: 'run_command',
+      pattern: 'npm test',
+      decision: 'allow',
+      scope: 'project',
+      projectKey: 'p',
+      createdAt: '2026-01-01T00:00:00.000Z',
     };
     expect(ruleMatches(rule, req({ tool: 'run_command', command: 'npm test run' }))).toBe(true);
     expect(ruleMatches(rule, req({ tool: 'write_file', targetPath: 'npm test' }))).toBe(false);
@@ -108,14 +117,16 @@ describe('ApprovalRuleStore (#124)', () => {
   it('corrupt rule file loads as empty with a warning', () => {
     fs.writeFileSync(path.join(home, 'approvals.json'), '{broken', 'utf-8');
     const warnings: string[] = [];
-    const store = new ApprovalRuleStore({ homeDir: home, projectKey: 'p', warn: m => warnings.push(m) });
+    const store = new ApprovalRuleStore({ homeDir: home, projectKey: 'p', warn: (m) => warnings.push(m) });
     expect(store.visibleRules()).toEqual([]);
     expect(warnings.length).toBe(1);
   });
 
   it('rememberApproval persists a derived allow rule', () => {
     const store = new ApprovalRuleStore({ homeDir: home, projectKey: 'proj-a' });
-    const rule = store.rememberApproval(req({ tool: 'run_command', command: 'npm test --watch', permission: 'execute' }));
+    const rule = store.rememberApproval(
+      req({ tool: 'run_command', command: 'npm test --watch', permission: 'execute' }),
+    );
     expect(rule.pattern).toBe('npm test');
     const hit = store.evaluate(req({ tool: 'run_command', command: 'npm test --coverage', permission: 'execute' }));
     expect(hit?.decision).toBe('allow');
@@ -130,7 +141,12 @@ describe('PolicyApprovalPort (#124)', () => {
 
     const decisions: string[] = [];
     let innerCalls = 0;
-    const inner: ApprovalPort = { request: async () => { innerCalls++; return true; } };
+    const inner: ApprovalPort = {
+      request: async () => {
+        innerCalls++;
+        return true;
+      },
+    };
     const port = new PolicyApprovalPort(inner, store, {
       onRuleDecision: (r, d, rule) => decisions.push(`${d}:${rule.id}`),
     });
@@ -158,8 +174,10 @@ describe('runtime always / reject-all (#124)', () => {
   it('"always" grants and fires the remember callback with the request', async () => {
     const { runtime } = setupRuntime();
     const remembered: ApprovalPortRequest[] = [];
-    runtime.onApprovalRemembered = r => remembered.push(r);
-    const pending = runtime.approvalPort.request(req({ tool: 'run_command', command: 'npm test', permission: 'execute' }));
+    runtime.onApprovalRemembered = (r) => remembered.push(r);
+    const pending = runtime.approvalPort.request(
+      req({ tool: 'run_command', command: 'npm test', permission: 'execute' }),
+    );
     await tick();
     expect(runtime.answerPendingApproval('always')).toBe(true);
     await expect(pending).resolves.toBe(true);
@@ -180,7 +198,7 @@ describe('runtime always / reject-all (#124)', () => {
     expect(runtime.hasPendingApproval()).toBe(false);
 
     const events = ExecutionJournal.readEvents(cwd, runtime.meta.runId);
-    const denied = events.filter(e => e.type === 'APPROVAL_DENIED');
+    const denied = events.filter((e) => e.type === 'APPROVAL_DENIED');
     expect(denied).toHaveLength(2);
     runtime.detachInputArbiter();
   });
@@ -198,7 +216,7 @@ describe('runtime always / reject-all (#124)', () => {
     expect(granted).toBe(true);
 
     const events = ExecutionJournal.readEvents(cwd, runtime.meta.runId);
-    const grantedEvent = events.find(e => e.type === 'APPROVAL_GRANTED');
+    const grantedEvent = events.find((e) => e.type === 'APPROVAL_GRANTED');
     expect(grantedEvent).toBeDefined();
     expect((grantedEvent!.data as any).outcome).toBe('allowed-by-rule');
     expect((grantedEvent!.data as any).ruleId).toBe(allowed.id);
@@ -217,7 +235,9 @@ describe('approvals command (#124)', () => {
 
       const lines: string[] = [];
       const originalLog = console.log;
-      console.log = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+      console.log = (...args: unknown[]) => {
+        lines.push(args.map(String).join(' '));
+      };
       let listResult;
       try {
         listResult = await approvalsCommand([]);

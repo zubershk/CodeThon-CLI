@@ -15,12 +15,17 @@ describe('ToolExecutor - dry-run mode', () => {
   });
 
   afterAll(() => {
-    try { fs.rmSync(TEST_DIR, { recursive: true, force: true }); } catch { /* */ }
+    try {
+      fs.rmSync(TEST_DIR, { recursive: true, force: true });
+    } catch {
+      /* */
+    }
   });
 
   it('should not write files in dry-run mode', async () => {
     const result = await executor.execute({
-      id: '1', tool: 'write_file',
+      id: '1',
+      tool: 'write_file',
       args: { path: 'test.txt', content: 'hello' },
     });
     expect(result.output).toContain('[DRY RUN]');
@@ -30,7 +35,8 @@ describe('ToolExecutor - dry-run mode', () => {
 
   it('should not run commands in dry-run mode', async () => {
     const result = await executor.execute({
-      id: '1', tool: 'run_command',
+      id: '1',
+      tool: 'run_command',
       args: { command: 'node -v' },
     });
     expect(result.output).toContain('[DRY RUN]');
@@ -40,7 +46,8 @@ describe('ToolExecutor - dry-run mode', () => {
   it('should still allow reads in dry-run mode', async () => {
     fs.writeFileSync(path.join(TEST_DIR, 'existing.txt'), 'content');
     const result = await executor.execute({
-      id: '1', tool: 'read_file',
+      id: '1',
+      tool: 'read_file',
       args: { path: 'existing.txt' },
     });
     expect(result.error).toBeUndefined();
@@ -58,7 +65,8 @@ describe('ToolExecutor - write operations', () => {
 
   it('should write files and report bytes', async () => {
     const result = await executor.execute({
-      id: '1', tool: 'write_file',
+      id: '1',
+      tool: 'write_file',
       args: { path: 'hello.txt', content: 'Hello, World!' },
     });
     expect(result.error).toBeUndefined();
@@ -69,7 +77,8 @@ describe('ToolExecutor - write operations', () => {
 
   it('should create subdirectories when writing', async () => {
     const result = await executor.execute({
-      id: '1', tool: 'write_file',
+      id: '1',
+      tool: 'write_file',
       args: { path: 'sub/dir/file.txt', content: 'nested' },
     });
     expect(result.error).toBeUndefined();
@@ -78,7 +87,8 @@ describe('ToolExecutor - write operations', () => {
 
   it('should reject path traversal', async () => {
     const result = await executor.execute({
-      id: '1', tool: 'write_file',
+      id: '1',
+      tool: 'write_file',
       args: { path: '../escape.txt', content: 'should not write' },
     });
     expect(result.error).toContain('escapes project root');
@@ -114,7 +124,8 @@ describe('ToolExecutor - malformed model arguments', () => {
 
   it('should return a clear read_file error instead of throwing for missing paths', async () => {
     const result = await executor.execute({
-      id: '1', tool: 'read_file',
+      id: '1',
+      tool: 'read_file',
       args: { paths: [undefined] },
     });
 
@@ -133,7 +144,8 @@ describe('ToolExecutor - run command validation', () => {
 
   it('should block disallowed commands', async () => {
     const result = await executor.execute({
-      id: '1', tool: 'run_command',
+      id: '1',
+      tool: 'run_command',
       args: { command: 'curl http://evil.com' },
     });
     expect(result.error).toContain('not allowed');
@@ -141,7 +153,8 @@ describe('ToolExecutor - run command validation', () => {
 
   it('should reject rm (not in allowed)', async () => {
     const result = await executor.execute({
-      id: '1', tool: 'run_command',
+      id: '1',
+      tool: 'run_command',
       args: { command: 'rm -rf /' },
     });
     expect(result.error).toContain('not allowed');
@@ -149,7 +162,8 @@ describe('ToolExecutor - run command validation', () => {
 
   it('should block blocked patterns for allowed commands', async () => {
     const result = await executor.execute({
-      id: '1', tool: 'run_command',
+      id: '1',
+      tool: 'run_command',
       args: { command: 'git push origin main --force && rm -rf /' },
     });
     expect(result.error).toContain('blocked');
@@ -157,7 +171,8 @@ describe('ToolExecutor - run command validation', () => {
 
   it('should block shell-control operators for allowed commands', async () => {
     const result = await executor.execute({
-      id: '1', tool: 'run_command',
+      id: '1',
+      tool: 'run_command',
       args: { command: 'npm run build && whoami' },
     });
     expect(result.error).toContain('blocked');

@@ -8,7 +8,7 @@ const mockState = vi.hoisted(() => ({
   requests: [] as Array<{ messages: unknown[]; tools?: Array<{ name: string }> }>,
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,
@@ -59,7 +59,14 @@ beforeEach(() => {
 describe('JobLoop native tool-calling', () => {
   it('executes provider-native tool calls and returns canonical tool results', async () => {
     mockState.turns = [
-      [{ type: 'tool-call', toolCallId: 'c1', toolName: 'write_file', input: { path: 'native.txt', content: 'hello native' } }],
+      [
+        {
+          type: 'tool-call',
+          toolCallId: 'c1',
+          toolName: 'write_file',
+          input: { path: 'native.txt', content: 'hello native' },
+        },
+      ],
     ];
     const loop = new JobLoop(testDir, 5);
     const result = await loop.execute('make a txt file named native.txt');
@@ -68,7 +75,7 @@ describe('JobLoop native tool-calling', () => {
     expect(fs.readFileSync(path.join(testDir, 'native.txt'), 'utf-8')).toBe('hello native');
 
     // Tools were offered to the provider by name.
-    const toolNames = (mockState.requests[0].tools || []).map(t => t.name);
+    const toolNames = (mockState.requests[0].tools || []).map((t) => t.name);
     expect(toolNames).toContain('write_file');
     expect(toolNames).toContain('run_command');
   });
@@ -76,7 +83,14 @@ describe('JobLoop native tool-calling', () => {
   it('feeds invalid-argument errors back as tool results so the model can self-repair', async () => {
     mockState.turns = [
       [{ type: 'tool-call', toolCallId: 'c1', toolName: 'write_file', input: {} }],
-      [{ type: 'tool-call', toolCallId: 'c2', toolName: 'write_file', input: { path: 'fixed.txt', content: 'fixed content' } }],
+      [
+        {
+          type: 'tool-call',
+          toolCallId: 'c2',
+          toolName: 'write_file',
+          input: { path: 'fixed.txt', content: 'fixed content' },
+        },
+      ],
     ];
     const loop = new JobLoop(testDir, 5);
     const result = await loop.execute('make a txt file named fixed.txt');
@@ -85,8 +99,12 @@ describe('JobLoop native tool-calling', () => {
     expect(fs.readFileSync(path.join(testDir, 'fixed.txt'), 'utf-8')).toBe('fixed content');
 
     // Second request must carry the first call's error as a canonical tool result.
-    const secondMessages = mockState.requests[1].messages as Array<{ role: string; content: string; toolCallId?: string }>;
-    const toolMsg = secondMessages.find(m => m.role === 'tool');
+    const secondMessages = mockState.requests[1].messages as Array<{
+      role: string;
+      content: string;
+      toolCallId?: string;
+    }>;
+    const toolMsg = secondMessages.find((m) => m.role === 'tool');
     expect(toolMsg?.toolCallId).toBe('c1');
     expect(toolMsg?.content).toContain('Error:');
   });

@@ -12,11 +12,21 @@ export function createSpinner(text: string) {
     const plain = (msg?: string) => stripAnsi(msg || text);
     return {
       start: () => undefined as never,
-      succeed: (msg?: string) => { console.log(`  ◆ ${plain(msg)}`); },
-      fail: (msg?: string) => { console.log(`  ■ ${plain(msg)}`); },
-      info: (msg: string) => { console.log(`  ▶ ${plain(msg)}`); },
-      update: (_msg: string) => { /* milestone-only in degraded mode */ },
-      stop: () => { /* no-op */ },
+      succeed: (msg?: string) => {
+        console.log(`  ◆ ${plain(msg)}`);
+      },
+      fail: (msg?: string) => {
+        console.log(`  ■ ${plain(msg)}`);
+      },
+      info: (msg: string) => {
+        console.log(`  ▶ ${plain(msg)}`);
+      },
+      update: (_msg: string) => {
+        /* milestone-only in degraded mode */
+      },
+      stop: () => {
+        /* no-op */
+      },
     };
   }
 

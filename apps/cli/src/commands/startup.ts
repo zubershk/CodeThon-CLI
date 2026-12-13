@@ -20,7 +20,7 @@ export async function startupCommand(): Promise<CommandResult> {
   try {
     const analysis = await agent.runStream(
       `Project: ${project.idea}\nStack: ${project.stack}\nTimeline: ${project.timeline}`,
-      token => stream.write(token),
+      (token) => stream.write(token),
     );
     stream.end();
 

@@ -1,6 +1,5 @@
 import fs from 'fs';
 import path from 'path';
-import { sanitizeEnv } from '../utils/env';
 
 export interface RecoveryPoint {
   id: string;
@@ -33,7 +32,9 @@ export class RecoverySystem {
         try {
           const relPath = path.relative(path.resolve(this.recoveryDir, '..', '..'), file);
           files.push({ path: relPath, content: fs.readFileSync(file, 'utf-8') });
-        } catch { /* skip */ }
+        } catch {
+          /* skip */
+        }
       }
     }
 
@@ -45,11 +46,7 @@ export class RecoverySystem {
       state,
     };
 
-    fs.writeFileSync(
-      path.join(this.recoveryDir, `${id}.json`),
-      JSON.stringify(point, null, 2),
-      'utf-8',
-    );
+    fs.writeFileSync(path.join(this.recoveryDir, `${id}.json`), JSON.stringify(point, null, 2), 'utf-8');
 
     this.prune();
     return id;
@@ -57,13 +54,16 @@ export class RecoverySystem {
 
   getHistory(): { id: string; timestamp: number; description: string }[] {
     if (!fs.existsSync(this.recoveryDir)) return [];
-    return fs.readdirSync(this.recoveryDir)
-      .filter(f => f.endsWith('.json'))
-      .map(f => {
+    return fs
+      .readdirSync(this.recoveryDir)
+      .filter((f) => f.endsWith('.json'))
+      .map((f) => {
         try {
           const data = JSON.parse(fs.readFileSync(path.join(this.recoveryDir, f), 'utf-8'));
           return { id: data.id, timestamp: data.timestamp, description: data.description };
-        } catch { return null; }
+        } catch {
+          return null;
+        }
       })
       .filter((x): x is { id: string; timestamp: number; description: string } => x !== null)
       .sort((a, b) => b.timestamp - a.timestamp);
@@ -87,7 +87,8 @@ export class RecoverySystem {
       }
       const realResolved = path.join(fs.realpathSync(ancestor), ...suffix);
       const realRelative = path.relative(realRoot, realResolved);
-      if (realRelative === '..' || realRelative.startsWith(`..${path.sep}`) || path.isAbsolute(realRelative)) return null;
+      if (realRelative === '..' || realRelative.startsWith(`..${path.sep}`) || path.isAbsolute(realRelative))
+        return null;
       return realResolved;
     } catch {
       return resolved;
@@ -139,19 +140,26 @@ export class RecoverySystem {
           files.push(full);
         }
       }
-    } catch { /* skip */ }
+    } catch {
+      /* skip */
+    }
     return files;
   }
 
   private prune(): void {
-    const files = fs.readdirSync(this.recoveryDir)
-      .filter(f => f.endsWith('.json'))
+    const files = fs
+      .readdirSync(this.recoveryDir)
+      .filter((f) => f.endsWith('.json'))
       .sort()
       .reverse();
 
     while (files.length > this.maxPoints) {
       const file = files.pop()!;
-      try { fs.unlinkSync(path.join(this.recoveryDir, file)); } catch { /* ignore */ }
+      try {
+        fs.unlinkSync(path.join(this.recoveryDir, file));
+      } catch {
+        /* ignore */
+      }
     }
   }
 }
@@ -184,7 +192,9 @@ export class GracefulShutdown {
     for (const handler of this.handlers) {
       try {
         await handler();
-      } catch { /* ignore handler errors during shutdown */ }
+      } catch {
+        /* ignore handler errors during shutdown */
+      }
     }
 
     process.exit(0);

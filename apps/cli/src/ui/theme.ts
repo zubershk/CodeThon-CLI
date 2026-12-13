@@ -97,7 +97,7 @@ export class Theme {
   style(text: string, color: keyof ThemeColors, ...modifiers: Array<'bold' | 'dim' | 'italic' | 'underline'>): string {
     if (!this.colorEnabled()) return text;
     const colorCode = this.rgb(this.current[color]);
-    const modCodes = modifiers.map(m => this[m]()).join('');
+    const modCodes = modifiers.map((m) => this[m]()).join('');
     return `${colorCode}${modCodes}${text}${this.reset()}`;
   }
 

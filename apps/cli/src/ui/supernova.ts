@@ -85,7 +85,9 @@ function nav(title: string, section: string): void {
   const gap = Math.max(2, w - stripAnsi(left).length - stripAnsi(right).length);
   console.log('');
   console.log(`  ${theme.style('╭' + '─'.repeat(w) + '╮', 'border')}`);
-  console.log(`  ${theme.style('│', 'border')} ${theme.style(left, 'accent', 'bold')}${' '.repeat(gap)}${theme.style(right, 'textDim')} ${theme.style('│', 'border')}`);
+  console.log(
+    `  ${theme.style('│', 'border')} ${theme.style(left, 'accent', 'bold')}${' '.repeat(gap)}${theme.style(right, 'textDim')} ${theme.style('│', 'border')}`,
+  );
   console.log(`  ${theme.style('╰' + '─'.repeat(w) + '╯', 'border')}`);
 }
 
@@ -94,10 +96,14 @@ function twoCol(leftTitle: string, leftLines: string[], rightTitle: string, righ
   const col = Math.floor((w - 5) / 2);
   const rows = Math.max(leftLines.length, rightLines.length, 1);
   console.log(`  ${theme.style('┌' + '─'.repeat(col + 2) + '┬' + '─'.repeat(col + 2) + '┐', 'border')}`);
-  console.log(`  ${theme.style('│', 'border')} ${theme.style(pad(leftTitle, col), 'accent', 'bold')} ${theme.style('│', 'border')} ${theme.style(pad(rightTitle, col), 'accent', 'bold')} ${theme.style('│', 'border')}`);
+  console.log(
+    `  ${theme.style('│', 'border')} ${theme.style(pad(leftTitle, col), 'accent', 'bold')} ${theme.style('│', 'border')} ${theme.style(pad(rightTitle, col), 'accent', 'bold')} ${theme.style('│', 'border')}`,
+  );
   console.log(`  ${theme.style('├' + '─'.repeat(col + 2) + '┼' + '─'.repeat(col + 2) + '┤', 'border')}`);
   for (let i = 0; i < rows; i++) {
-    console.log(`  ${theme.style('│', 'border')} ${pad(truncateText(leftLines[i] || '', col), col)} ${theme.style('│', 'border')} ${pad(truncateText(rightLines[i] || '', col), col)} ${theme.style('│', 'border')}`);
+    console.log(
+      `  ${theme.style('│', 'border')} ${pad(truncateText(leftLines[i] || '', col), col)} ${theme.style('│', 'border')} ${pad(truncateText(rightLines[i] || '', col), col)} ${theme.style('│', 'border')}`,
+    );
   }
   console.log(`  ${theme.style('└' + '─'.repeat(col + 2) + '┴' + '─'.repeat(col + 2) + '┘', 'border')}`);
 }
@@ -117,21 +123,24 @@ function statusColor(status: ExecutionRunMeta['status']): (value: string) => str
 }
 
 function filesChanged(events: RuntimeEvent[]): string[] {
-  return Array.from(new Set(events.filter(event => event.type === 'FILE_UPDATED' && event.target).map(event => event.target!)));
+  return Array.from(
+    new Set(events.filter((event) => event.type === 'FILE_UPDATED' && event.target).map((event) => event.target!)),
+  );
 }
 
 function commandCount(events: RuntimeEvent[]): number {
-  return events.filter(event => event.type === 'COMMAND_EXECUTED' || event.type === 'COMMAND_FAILED').length;
+  return events.filter((event) => event.type === 'COMMAND_EXECUTED' || event.type === 'COMMAND_FAILED').length;
 }
 
 function checkpointCount(events: RuntimeEvent[]): number {
-  return events.filter(event => event.type === 'CHECKPOINT_CREATED').length;
+  return events.filter((event) => event.type === 'CHECKPOINT_CREATED').length;
 }
 
 export function stageForEvent(event: RuntimeEvent): string {
   if (event.type === 'TASK_STARTED') return 'Analyze';
   if (event.type === 'PLAN_CREATED' || event.type === 'MODEL_CALLED') return 'Plan';
-  if (event.type === 'TOOL_STARTED' || event.type === 'TOOL_COMPLETED' || event.type === 'FILE_UPDATED') return 'Execute';
+  if (event.type === 'TOOL_STARTED' || event.type === 'TOOL_COMPLETED' || event.type === 'FILE_UPDATED')
+    return 'Execute';
   if (event.type === 'COMMAND_EXECUTED' || event.type === 'COMMAND_FAILED') return 'Verify';
   if (event.type === 'TOOL_FAILED' || event.type === 'TASK_FAILED') return 'Reflect';
   if (event.type === 'TASK_COMPLETED' || event.type === 'RECEIPT_CREATED') return 'Complete';
@@ -140,8 +149,9 @@ export function stageForEvent(event: RuntimeEvent): string {
 
 function progressLine(events: RuntimeEvent[], status?: ExecutionRunMeta['status']): string {
   const active = events.length > 0 ? stageForEvent(events[events.length - 1]) : 'Analyze';
-  return PIPELINE.map(stage => {
-    const reached = events.some(event => stageForEvent(event) === stage) || (status === 'completed' && stage === 'Complete');
+  return PIPELINE.map((stage) => {
+    const reached =
+      events.some((event) => stageForEvent(event) === stage) || (status === 'completed' && stage === 'Complete');
     if (stage === active && status !== 'completed') return chalk.hex('#74d7ff')(`[${stage}]`);
     if (reached) return chalk.hex('#82f7a6')(`◆ ${stage}`);
     return chalk.hex('#899691')(stage);
@@ -170,20 +180,28 @@ export function renderHomeScreen(options: HomeOptions): void {
   const recent = options.runs.slice(0, 5);
   line('Recent Sessions');
   if (recent.length === 0) {
-    console.log(`  ${chalk.hex('#899691')('No sessions yet. Start with')} ${chalk.hex('#74d7ff')('ct execute "build a feature"')} ${chalk.hex('#899691')('or')} ${chalk.hex('#74d7ff')('/execute <goal>')}`);
+    console.log(
+      `  ${chalk.hex('#899691')('No sessions yet. Start with')} ${chalk.hex('#74d7ff')('ct execute "build a feature"')} ${chalk.hex('#899691')('or')} ${chalk.hex('#74d7ff')('/execute <goal>')}`,
+    );
   } else {
     for (const { run, events } of recent) {
       const color = statusColor(run.status);
       const changed = filesChanged(events).length;
-      console.log(`  ${color(run.status.padEnd(9))} ${chalk.hex('#f7fff9')(truncateText(run.goal, 54))} ${chalk.hex('#899691')(duration(run).padStart(8))} ${chalk.hex('#899691')(`${changed} files · ${events.length} events · ${run.runId}`)}`);
+      console.log(
+        `  ${color(run.status.padEnd(9))} ${chalk.hex('#f7fff9')(truncateText(run.goal, 54))} ${chalk.hex('#899691')(duration(run).padStart(8))} ${chalk.hex('#899691')(`${changed} files · ${events.length} events · ${run.runId}`)}`,
+      );
     }
   }
 
   line('Quick Actions');
-  console.log(`  ${chalk.hex('#74d7ff')('/execute <goal>')}  ${chalk.hex('#899691')('Run autonomous execution with journal + checkpoints')}`);
+  console.log(
+    `  ${chalk.hex('#74d7ff')('/execute <goal>')}  ${chalk.hex('#899691')('Run autonomous execution with journal + checkpoints')}`,
+  );
   console.log(`  ${chalk.hex('#74d7ff')('/inspect')}         ${chalk.hex('#899691')('Inspect the latest session')}`);
   console.log(`  ${chalk.hex('#74d7ff')('/replay')}          ${chalk.hex('#899691')('Replay an execution timeline')}`);
-  console.log(`  ${chalk.hex('#74d7ff')('/plan <goal>')}     ${chalk.hex('#899691')('Create a plan before changing files')}`);
+  console.log(
+    `  ${chalk.hex('#74d7ff')('/plan <goal>')}     ${chalk.hex('#899691')('Create a plan before changing files')}`,
+  );
   renderStatusBar([
     options.credentialsReady ? 'AI ready' : 'Setup needed',
     options.model || 'No model',
@@ -195,7 +213,9 @@ export function renderHomeScreen(options: HomeOptions): void {
 export function renderSessionDashboard(rows: SessionRow[]): void {
   nav('CodeThon', 'Sessions');
   if (rows.length === 0) {
-    console.log(`  ${chalk.hex('#899691')('No sessions found. Run')} ${chalk.hex('#74d7ff')('ct execute "<goal>"')} ${chalk.hex('#899691')('to create the first execution journal.')}`);
+    console.log(
+      `  ${chalk.hex('#899691')('No sessions found. Run')} ${chalk.hex('#74d7ff')('ct execute "<goal>"')} ${chalk.hex('#899691')('to create the first execution journal.')}`,
+    );
     return;
   }
 
@@ -205,7 +225,9 @@ export function renderSessionDashboard(rows: SessionRow[]): void {
     const changed = filesChanged(events).length;
     const commands = commandCount(events);
     const checkpoints = checkpointCount(events);
-    console.log(`  ${color(run.status.padEnd(9))} ${chalk.hex('#f7fff9')(truncateText(run.goal, 46))} ${chalk.hex('#899691')(duration(run).padStart(7))} ${chalk.hex('#899691')(`${changed} files · ${commands} cmds · ${checkpoints} checkpoints`)}`);
+    console.log(
+      `  ${color(run.status.padEnd(9))} ${chalk.hex('#f7fff9')(truncateText(run.goal, 46))} ${chalk.hex('#899691')(duration(run).padStart(7))} ${chalk.hex('#899691')(`${changed} files · ${commands} cmds · ${checkpoints} checkpoints`)}`,
+    );
     console.log(`  ${chalk.hex('#899691')('          ' + run.runId)}`);
   }
 }
@@ -213,20 +235,25 @@ export function renderSessionDashboard(rows: SessionRow[]): void {
 export function renderRunInspect(run: ExecutionRunMeta, events: RuntimeEvent[]): void {
   nav('CodeThon', 'Inspect Session');
   const changed = filesChanged(events);
-  const failed = events.filter(event => event.type.endsWith('FAILED'));
-  twoCol('Session', [
-    `Run          ${run.runId}`,
-    `Status       ${statusColor(run.status)(run.status)}`,
-    `Duration     ${duration(run)}`,
-    `Events       ${events.length}`,
-    `Checkpoints  ${checkpointCount(events)}`,
-  ], 'Task', [
-    `Goal         ${run.goal}`,
-    `Files        ${changed.length}`,
-    `Commands     ${commandCount(events)}`,
-    `Failures     ${failed.length}`,
-    `Progress     ${stripAnsi(progressLine(events, run.status))}`,
-  ]);
+  const failed = events.filter((event) => event.type.endsWith('FAILED'));
+  twoCol(
+    'Session',
+    [
+      `Run          ${run.runId}`,
+      `Status       ${statusColor(run.status)(run.status)}`,
+      `Duration     ${duration(run)}`,
+      `Events       ${events.length}`,
+      `Checkpoints  ${checkpointCount(events)}`,
+    ],
+    'Task',
+    [
+      `Goal         ${run.goal}`,
+      `Files        ${changed.length}`,
+      `Commands     ${commandCount(events)}`,
+      `Failures     ${failed.length}`,
+      `Progress     ${stripAnsi(progressLine(events, run.status))}`,
+    ],
+  );
 
   if (changed.length > 0) {
     line('Files Changed');
@@ -243,21 +270,24 @@ export function renderRunInspect(run: ExecutionRunMeta, events: RuntimeEvent[]):
 
 export function renderReplayTimeline(runId: string, events: RuntimeEvent[]): void {
   nav('CodeThon', 'Replay');
-  console.log(`  ${chalk.hex('#899691')('Run')} ${chalk.hex('#f7fff9')(runId)}  ${chalk.hex('#899691')(`${events.length} events`)}`);
+  console.log(
+    `  ${chalk.hex('#899691')('Run')} ${chalk.hex('#f7fff9')(runId)}  ${chalk.hex('#899691')(`${events.length} events`)}`,
+  );
   renderTimeline(events, events.length > 0 ? Date.parse(events[0].timestamp) : Date.now());
 }
 
 export function renderExecuteStart(options: ExecuteStartOptions): void {
   nav('CodeThon', 'Auto Runtime');
-  twoCol('Objective', [
-    `Goal        ${options.goal}`,
-    `Model       ${options.model}`,
-    `Session     ${options.sessionId}`,
-  ], 'Control', [
-    `Journal     ${options.journalPath}`,
-    `Approvals   ${options.askMode ? 'on' : 'off'}`,
-    `Dry Run     ${options.dryRun ? 'on' : 'off'}`,
-  ]);
+  twoCol(
+    'Objective',
+    [`Goal        ${options.goal}`, `Model       ${options.model}`, `Session     ${options.sessionId}`],
+    'Control',
+    [
+      `Journal     ${options.journalPath}`,
+      `Approvals   ${options.askMode ? 'on' : 'off'}`,
+      `Dry Run     ${options.dryRun ? 'on' : 'off'}`,
+    ],
+  );
   console.log(`  ${progressLine([], 'running' as any)}`);
   line('Live Activity');
 }
@@ -268,11 +298,16 @@ export function renderRuntimeEventLine(event: RuntimeEvent, startMs: number): vo
   const stage = stageForEvent(event).padEnd(8);
   const target = event.target ? chalk.hex('#899691')(` -> ${truncateText(event.target, 38)}`) : '';
   const type = event.type.toLowerCase().replace(/_/g, ' ');
-  const color = event.type.endsWith('FAILED') ? chalk.hex('#ff5c7a')
-    : event.type === 'TASK_COMPLETED' || event.type === 'FILE_UPDATED' || event.type === 'RECEIPT_CREATED' ? chalk.hex('#82f7a6')
-    : event.type === 'CHECKPOINT_CREATED' || event.type === 'MODEL_CALLED' ? chalk.hex('#899691')
-    : chalk.hex('#74d7ff');
-  console.log(`  ${chalk.hex('#899691')(time.padStart(5))} ${chalk.hex('#d7a3ff')(stage)} ${color(type.padEnd(21))} ${truncateText(event.message, 78)}${target}`);
+  const color = event.type.endsWith('FAILED')
+    ? chalk.hex('#ff5c7a')
+    : event.type === 'TASK_COMPLETED' || event.type === 'FILE_UPDATED' || event.type === 'RECEIPT_CREATED'
+      ? chalk.hex('#82f7a6')
+      : event.type === 'CHECKPOINT_CREATED' || event.type === 'MODEL_CALLED'
+        ? chalk.hex('#899691')
+        : chalk.hex('#74d7ff');
+  console.log(
+    `  ${chalk.hex('#899691')(time.padStart(5))} ${chalk.hex('#d7a3ff')(stage)} ${color(type.padEnd(21))} ${truncateText(event.message, 78)}${target}`,
+  );
 }
 
 function renderTimeline(events: RuntimeEvent[], startMs: number): void {
@@ -286,7 +321,7 @@ function renderTimeline(events: RuntimeEvent[], startMs: number): void {
 
 export function renderStatusBar(items: string[]): void {
   const w = width(120);
-  const text = items.map(item => ` ${item} `).join(chalk.hex('#899691')('│'));
+  const text = items.map((item) => ` ${item} `).join(chalk.hex('#899691')('│'));
   console.log('');
   console.log(`  ${theme.style('─'.repeat(w), 'border')}`);
   console.log(`  ${chalk.hex('#899691')(truncateText(stripAnsi(text), w))}`);
@@ -301,22 +336,29 @@ export function renderDiffViewer(files: DiffFileSummary[], diff: string): void {
 
   const added = files.reduce((sum, file) => sum + file.added, 0);
   const removed = files.reduce((sum, file) => sum + file.removed, 0);
-  twoCol('Summary', [
-    `Files        ${files.length}`,
-    `Added        ${chalk.hex('#82f7a6')(`+${added}`)}`,
-    `Removed      ${chalk.hex('#ff5c7a')(`-${removed}`)}`,
-    `Mode         side-by-side + unified`,
-  ], 'Controls', [
-    'Inspect      ct diff / /diff',
-    'Stage        git add <file>',
-    'Revert       git restore <file>',
-    'Review       ct review',
-  ]);
+  twoCol(
+    'Summary',
+    [
+      `Files        ${files.length}`,
+      `Added        ${chalk.hex('#82f7a6')(`+${added}`)}`,
+      `Removed      ${chalk.hex('#ff5c7a')(`-${removed}`)}`,
+      `Mode         side-by-side + unified`,
+    ],
+    'Controls',
+    [
+      'Inspect      ct diff / /diff',
+      'Stage        git add <file>',
+      'Revert       git restore <file>',
+      'Review       ct review',
+    ],
+  );
 
   if (files.length > 0) {
     line('Files Changed');
     for (const file of files.slice(0, 20)) {
-      console.log(`  ${chalk.hex('#74d7ff')(file.status.padEnd(3))} ${truncateText(file.path, 64)} ${chalk.hex('#82f7a6')(`+${file.added}`)} ${chalk.hex('#ff5c7a')(`-${file.removed}`)}`);
+      console.log(
+        `  ${chalk.hex('#74d7ff')(file.status.padEnd(3))} ${truncateText(file.path, 64)} ${chalk.hex('#82f7a6')(`+${file.added}`)} ${chalk.hex('#ff5c7a')(`-${file.removed}`)}`,
+      );
     }
   }
 
@@ -326,7 +368,8 @@ export function renderDiffViewer(files: DiffFileSummary[], diff: string): void {
   const lines = diff.split(/\r?\n/).slice(0, 360);
   for (const raw of lines) {
     const text = truncateText(raw, width(132) - 4);
-    if (raw.startsWith('+++') || raw.startsWith('---') || raw.startsWith('diff --git')) console.log(`  ${chalk.hex('#d7a3ff')(text)}`);
+    if (raw.startsWith('+++') || raw.startsWith('---') || raw.startsWith('diff --git'))
+      console.log(`  ${chalk.hex('#d7a3ff')(text)}`);
     else if (raw.startsWith('@@')) console.log(`  ${chalk.hex('#74d7ff')(text)}`);
     else if (raw.startsWith('+')) console.log(`  ${chalk.hex('#82f7a6')(text)}`);
     else if (raw.startsWith('-')) console.log(`  ${chalk.hex('#ff5c7a')(text)}`);
@@ -340,25 +383,34 @@ export function renderDiffViewer(files: DiffFileSummary[], diff: string): void {
 export function renderMemoryExplorer(project: any, query = ''): void {
   nav('CodeThon', 'Memory Explorer');
   if (!project) {
-    console.log(`  ${chalk.hex('#899691')('No active project memory. Run')} ${chalk.hex('#74d7ff')('/init')} ${chalk.hex('#899691')('inside ct, or')} ${chalk.hex('#74d7ff')('ct init')} ${chalk.hex('#899691')('from your shell.')}`);
+    console.log(
+      `  ${chalk.hex('#899691')('No active project memory. Run')} ${chalk.hex('#74d7ff')('/init')} ${chalk.hex('#899691')('inside ct, or')} ${chalk.hex('#74d7ff')('ct init')} ${chalk.hex('#899691')('from your shell.')}`,
+    );
     return;
   }
 
   const nodes = Array.isArray(project.memoryGraph) ? project.memoryGraph : [];
   const filtered = query
-    ? nodes.filter((node: any) => `${node.type} ${node.content} ${(node.tags || []).join(' ')}`.toLowerCase().includes(query.toLowerCase()))
+    ? nodes.filter((node: any) =>
+        `${node.type} ${node.content} ${(node.tags || []).join(' ')}`.toLowerCase().includes(query.toLowerCase()),
+      )
     : nodes;
   const byType = nodes.reduce((acc: Record<string, number>, node: any) => {
     acc[node.type] = (acc[node.type] || 0) + 1;
     return acc;
   }, {});
 
-  twoCol('Project Memory', [
-    `Project      ${project.name}`,
-    `Nodes        ${nodes.length}`,
-    `Filtered     ${filtered.length}`,
-    `Query        ${query || 'none'}`,
-  ], 'Types', Object.entries(byType).map(([type, count]) => `${type.padEnd(12)} ${count}`));
+  twoCol(
+    'Project Memory',
+    [
+      `Project      ${project.name}`,
+      `Nodes        ${nodes.length}`,
+      `Filtered     ${filtered.length}`,
+      `Query        ${query || 'none'}`,
+    ],
+    'Types',
+    Object.entries(byType).map(([type, count]) => `${type.padEnd(12)} ${count}`),
+  );
 
   line('Stored Knowledge');
   if (filtered.length === 0) {
@@ -367,47 +419,65 @@ export function renderMemoryExplorer(project: any, query = ''): void {
   }
   for (const node of filtered.slice(0, 24)) {
     const tags = (node.tags || []).length > 0 ? chalk.hex('#899691')(` #${node.tags.join(' #')}`) : '';
-    console.log(`  ${chalk.hex('#74d7ff')(String(node.type).padEnd(10))} ${chalk.hex('#f7fff9')(truncateText(node.content, 82))}`);
+    console.log(
+      `  ${chalk.hex('#74d7ff')(String(node.type).padEnd(10))} ${chalk.hex('#f7fff9')(truncateText(node.content, 82))}`,
+    );
     console.log(`  ${chalk.hex('#899691')(String(node.id))} ${tags}`);
   }
 }
 
 export function renderAnalyticsDashboard(summary: AnalyticsSummary): void {
   nav('CodeThon', 'Analytics');
-  twoCol('Execution', [
-    `Runs         ${summary.totalRuns}`,
-    `Completed    ${summary.completedRuns}`,
-    `Failed       ${summary.failedRuns}`,
-    `Cancelled    ${summary.cancelledRuns}`,
-    `Success      ${summary.successRate}%`,
-  ], 'Runtime', [
-    `Avg Time     ${summary.averageDurationSeconds}s`,
-    `Events       ${summary.totalEvents}`,
-    `Files        ${summary.filesChanged}`,
-    `Commands     ${summary.commandsExecuted}`,
-    `Checkpoints  ${summary.checkpoints}`,
-  ]);
+  twoCol(
+    'Execution',
+    [
+      `Runs         ${summary.totalRuns}`,
+      `Completed    ${summary.completedRuns}`,
+      `Failed       ${summary.failedRuns}`,
+      `Cancelled    ${summary.cancelledRuns}`,
+      `Success      ${summary.successRate}%`,
+    ],
+    'Runtime',
+    [
+      `Avg Time     ${summary.averageDurationSeconds}s`,
+      `Events       ${summary.totalEvents}`,
+      `Files        ${summary.filesChanged}`,
+      `Commands     ${summary.commandsExecuted}`,
+      `Checkpoints  ${summary.checkpoints}`,
+    ],
+  );
 
   line('Performance Bars');
   bar('Success Rate', summary.successRate, 100);
-  bar('Verification Pass', summary.commandsExecuted === 0 ? 100 : Math.round(((summary.commandsExecuted - summary.commandFailures) / summary.commandsExecuted) * 100), 100);
+  bar(
+    'Verification Pass',
+    summary.commandsExecuted === 0
+      ? 100
+      : Math.round(((summary.commandsExecuted - summary.commandFailures) / summary.commandsExecuted) * 100),
+    100,
+  );
   bar('Recovery Events', Math.min(summary.recoveries, 20), 20);
 }
 
 export function renderRepositoryGraph(summary: RepositoryGraphSummary): void {
   nav('CodeThon', 'Repository Graph');
-  twoCol('Repository', [
-    `Root         ${summary.root}`,
-    `Stack        ${summary.techStack.join(', ') || 'Unknown'}`,
-    `Entries      ${summary.entryPoints.length}`,
-    `Deps         ${summary.dependencies.length}`,
-  ], 'Architecture', [
-    `Routes       ${summary.routes.length}`,
-    `API          ${summary.apiRoutes.length}`,
-    `Components   ${summary.components.length}`,
-    `Services     ${summary.services.length}`,
-    `Data         ${summary.dataFiles.length}`,
-  ]);
+  twoCol(
+    'Repository',
+    [
+      `Root         ${summary.root}`,
+      `Stack        ${summary.techStack.join(', ') || 'Unknown'}`,
+      `Entries      ${summary.entryPoints.length}`,
+      `Deps         ${summary.dependencies.length}`,
+    ],
+    'Architecture',
+    [
+      `Routes       ${summary.routes.length}`,
+      `API          ${summary.apiRoutes.length}`,
+      `Components   ${summary.components.length}`,
+      `Services     ${summary.services.length}`,
+      `Data         ${summary.dataFiles.length}`,
+    ],
+  );
 
   renderRepositoryMap(summary);
 
@@ -465,10 +535,14 @@ function renderSideBySideDiff(diff: string): void {
   const col = Math.max(28, Math.floor((w - 5) / 2));
   line('Side-by-side Preview');
   console.log(`  ${theme.style('┌' + '─'.repeat(col + 2) + '┬' + '─'.repeat(col + 2) + '┐', 'border')}`);
-  console.log(`  ${theme.style('│', 'border')} ${theme.style(pad('Before', col), 'accent', 'bold')} ${theme.style('│', 'border')} ${theme.style(pad('After', col), 'accent', 'bold')} ${theme.style('│', 'border')}`);
+  console.log(
+    `  ${theme.style('│', 'border')} ${theme.style(pad('Before', col), 'accent', 'bold')} ${theme.style('│', 'border')} ${theme.style(pad('After', col), 'accent', 'bold')} ${theme.style('│', 'border')}`,
+  );
   console.log(`  ${theme.style('├' + '─'.repeat(col + 2) + '┼' + '─'.repeat(col + 2) + '┤', 'border')}`);
   for (const [left, right] of rows) {
-    console.log(`  ${theme.style('│', 'border')} ${pad(truncateText(left, col), col)} ${theme.style('│', 'border')} ${pad(truncateText(right, col), col)} ${theme.style('│', 'border')}`);
+    console.log(
+      `  ${theme.style('│', 'border')} ${pad(truncateText(left, col), col)} ${theme.style('│', 'border')} ${pad(truncateText(right, col), col)} ${theme.style('│', 'border')}`,
+    );
   }
   console.log(`  ${theme.style('└' + '─'.repeat(col + 2) + '┴' + '─'.repeat(col + 2) + '┘', 'border')}`);
   if (diff.split(/\r?\n/).length > rows.length) {
@@ -479,18 +553,34 @@ function renderSideBySideDiff(diff: string): void {
 function renderRepositoryMap(summary: RepositoryGraphSummary): void {
   line('Architecture Map');
   console.log(`  ${chalk.hex('#74d7ff')('Repository')}`);
-  console.log(`  ${chalk.hex('#899691')('├─')} ${chalk.hex('#f7fff9')('Entry points')} ${chalk.hex('#899691')(`(${summary.entryPoints.length})`)}`);
-  console.log(`  ${chalk.hex('#899691')('│  ├─')} ${chalk.hex('#f7fff9')('Routes')} ${chalk.hex('#899691')(`(${summary.routes.length})`)} ${chalk.hex('#899691')('render UI and pages')}`);
-  console.log(`  ${chalk.hex('#899691')('│  │  └─')} ${chalk.hex('#f7fff9')('Components')} ${chalk.hex('#899691')(`(${summary.components.length})`)} ${chalk.hex('#899691')('compose reusable interface pieces')}`);
-  console.log(`  ${chalk.hex('#899691')('│  └─')} ${chalk.hex('#f7fff9')('API routes')} ${chalk.hex('#899691')(`(${summary.apiRoutes.length})`)} ${chalk.hex('#899691')('handle server-side requests')}`);
-  console.log(`  ${chalk.hex('#899691')('├─')} ${chalk.hex('#f7fff9')('Services / utilities')} ${chalk.hex('#899691')(`(${summary.services.length})`)} ${chalk.hex('#899691')('shared runtime behavior')}`);
-  console.log(`  ${chalk.hex('#899691')('├─')} ${chalk.hex('#f7fff9')('Data layer')} ${chalk.hex('#899691')(`(${summary.dataFiles.length})`)} ${chalk.hex('#899691')('database, schema, and persistence files')}`);
-  console.log(`  ${chalk.hex('#899691')('└─')} ${chalk.hex('#f7fff9')('Dependencies')} ${chalk.hex('#899691')(`(${summary.dependencies.length})`)} ${chalk.hex('#899691')('external packages')}`);
+  console.log(
+    `  ${chalk.hex('#899691')('├─')} ${chalk.hex('#f7fff9')('Entry points')} ${chalk.hex('#899691')(`(${summary.entryPoints.length})`)}`,
+  );
+  console.log(
+    `  ${chalk.hex('#899691')('│  ├─')} ${chalk.hex('#f7fff9')('Routes')} ${chalk.hex('#899691')(`(${summary.routes.length})`)} ${chalk.hex('#899691')('render UI and pages')}`,
+  );
+  console.log(
+    `  ${chalk.hex('#899691')('│  │  └─')} ${chalk.hex('#f7fff9')('Components')} ${chalk.hex('#899691')(`(${summary.components.length})`)} ${chalk.hex('#899691')('compose reusable interface pieces')}`,
+  );
+  console.log(
+    `  ${chalk.hex('#899691')('│  └─')} ${chalk.hex('#f7fff9')('API routes')} ${chalk.hex('#899691')(`(${summary.apiRoutes.length})`)} ${chalk.hex('#899691')('handle server-side requests')}`,
+  );
+  console.log(
+    `  ${chalk.hex('#899691')('├─')} ${chalk.hex('#f7fff9')('Services / utilities')} ${chalk.hex('#899691')(`(${summary.services.length})`)} ${chalk.hex('#899691')('shared runtime behavior')}`,
+  );
+  console.log(
+    `  ${chalk.hex('#899691')('├─')} ${chalk.hex('#f7fff9')('Data layer')} ${chalk.hex('#899691')(`(${summary.dataFiles.length})`)} ${chalk.hex('#899691')('database, schema, and persistence files')}`,
+  );
+  console.log(
+    `  ${chalk.hex('#899691')('└─')} ${chalk.hex('#f7fff9')('Dependencies')} ${chalk.hex('#899691')(`(${summary.dependencies.length})`)} ${chalk.hex('#899691')('external packages')}`,
+  );
 }
 
 function bar(label: string, value: number, max: number): void {
   const ratio = max === 0 ? 0 : Math.max(0, Math.min(1, value / max));
   const filled = Math.round(ratio * 32);
   const empty = 32 - filled;
-  console.log(`  ${label.padEnd(20)} ${chalk.hex('#82f7a6')('█'.repeat(filled))}${chalk.hex('#899691')('░'.repeat(empty))} ${value}${max === 100 ? '%' : ''}`);
+  console.log(
+    `  ${label.padEnd(20)} ${chalk.hex('#82f7a6')('█'.repeat(filled))}${chalk.hex('#899691')('░'.repeat(empty))} ${value}${max === 100 ? '%' : ''}`,
+  );
 }

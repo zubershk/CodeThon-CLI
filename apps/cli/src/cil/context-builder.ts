@@ -1,4 +1,3 @@
-import type { ProjectState, SprintPhase } from '@codethon/shared-types';
 import { StateManager } from './state-manager';
 import { SprintManager } from './sprint-manager';
 import { BlockerDetector } from './blocker-detector';
@@ -70,7 +69,9 @@ export class ContextBuilder {
       const total = project.roadmap.milestones.length;
       parts.push(`Progress: ${done}/${total} milestones complete`);
       project.roadmap.milestones.forEach((m) => {
-        parts.push(`  ${m.status === 'done' ? '[done]' : m.status === 'in_progress' ? '[active]' : '[todo]'} ${m.title} (${m.priority})`);
+        parts.push(
+          `  ${m.status === 'done' ? '[done]' : m.status === 'in_progress' ? '[active]' : '[todo]'} ${m.title} (${m.priority})`,
+        );
       });
       parts.push('');
     }
@@ -113,7 +114,9 @@ export class ContextBuilder {
       parts.push('## Deployment');
       parts.push(`Platform: ${project.deploymentStatus.platform}`);
       parts.push(`Live URL: ${project.deploymentStatus.url || 'Not yet deployed'}`);
-      parts.push(`Build: ${project.deploymentStatus.buildPassing === true ? 'Passing' : project.deploymentStatus.buildPassing === false ? 'Failing' : 'Not checked'}`);
+      parts.push(
+        `Build: ${project.deploymentStatus.buildPassing === true ? 'Passing' : project.deploymentStatus.buildPassing === false ? 'Failing' : 'Not checked'}`,
+      );
       parts.push('');
     }
 
@@ -146,7 +149,9 @@ export class ContextBuilder {
     if (project.memoryGraph && project.memoryGraph.length > 0) {
       const blockerPatterns = project.memoryGraph.filter((n) => n.type === 'blocker').length;
       const fixPatterns = project.memoryGraph.filter((n) => n.type === 'fix').length;
-      parts.push(`Memory: ${project.memoryGraph.length} nodes tracked (${blockerPatterns} blockers, ${fixPatterns} fixes)`);
+      parts.push(
+        `Memory: ${project.memoryGraph.length} nodes tracked (${blockerPatterns} blockers, ${fixPatterns} fixes)`,
+      );
       parts.push('');
     }
 
@@ -160,9 +165,13 @@ export class ContextBuilder {
     // ── User Skill Adaptation ──
     const skillLevel = project.experienceLevel;
     if (skillLevel === 'beginner') {
-      parts.push('## Important: This user is a BEGINNER. Provide step-by-step instructions with explanations. Avoid jargon. Include exact commands to run.');
+      parts.push(
+        '## Important: This user is a BEGINNER. Provide step-by-step instructions with explanations. Avoid jargon. Include exact commands to run.',
+      );
     } else if (skillLevel === 'intermediate') {
-      parts.push('## Note: This user has INTERMEDIATE experience. Provide clear instructions but you can use standard terminology.');
+      parts.push(
+        '## Note: This user has INTERMEDIATE experience. Provide clear instructions but you can use standard terminology.',
+      );
     }
 
     return parts.join('\n');

@@ -14,7 +14,7 @@ const mockState = vi.hoisted(() => ({
   turns: [] as Turn[],
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,
@@ -37,7 +37,12 @@ vi.mock('../src/llm/index', () => ({
     streamEvents: async function* () {
       const turn = mockState.turns.shift() ?? { content: 'DONE: fallback complete' };
       if (turn.toolCall) {
-        yield { type: 'tool-call', toolCallId: turn.toolCall.id, toolName: turn.toolCall.tool, input: turn.toolCall.args };
+        yield {
+          type: 'tool-call',
+          toolCallId: turn.toolCall.id,
+          toolName: turn.toolCall.tool,
+          input: turn.toolCall.args,
+        };
       }
       if (turn.content) yield { type: 'text', text: turn.content };
       yield { type: 'finish', finishReason: 'stop', usage: turn.usage };
@@ -75,7 +80,11 @@ afterEach(() => {
   if (suiteHome === undefined) delete process.env.CODETHON_HOME;
   else process.env.CODETHON_HOME = suiteHome;
   for (const d of tempDirs.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 });
 
@@ -92,7 +101,9 @@ async function runPrintExecute(askMode: boolean) {
   try {
     const result = await executeCommand(GOAL, askMode, false, true, undefined, {
       printMode: true,
-      writeStdout: text => { stdoutChunks.push(text); },
+      writeStdout: (text) => {
+        stdoutChunks.push(text);
+      },
     });
     return { result, stdout: stdoutChunks.join(''), stderr: stderrChunks.join('') };
   } finally {
@@ -141,14 +152,21 @@ describe('PrintModeApprovalPort (#106)', () => {
     const seen: string[] = [];
     const writes: string[] = [];
     const port = new PrintModeApprovalPort({
-      onRequest: req => seen.push(`requested:${req.id}`),
+      onRequest: (req) => seen.push(`requested:${req.id}`),
       onResolved: (req, granted, cancelled) => seen.push(`resolved:${req.id}:${granted}:${cancelled}`),
-      write: text => { writes.push(text); },
+      write: (text) => {
+        writes.push(text);
+      },
     });
 
     const granted = await port.request({
-      id: 'a1', tool: 'write_file', permission: 'write', risk: 'low',
-      targetPath: 'x.txt', description: 'Modify: x.txt', details: 'd',
+      id: 'a1',
+      tool: 'write_file',
+      permission: 'write',
+      risk: 'low',
+      targetPath: 'x.txt',
+      description: 'Modify: x.txt',
+      details: 'd',
     });
 
     expect(granted).toBe(false);
@@ -160,7 +178,12 @@ describe('PrintModeApprovalPort (#106)', () => {
 describe('formatPrintSummary (#106)', () => {
   it('scrubs tool markup from the summary line', () => {
     const text = formatPrintSummary(
-      { success: true, iterations: 2, elapsed: 3, summary: 'Done. TOOL_CALL: {"id":"1","tool":"write_file","args":{"path":"x"}}' },
+      {
+        success: true,
+        iterations: 2,
+        elapsed: 3,
+        summary: 'Done. TOOL_CALL: {"id":"1","tool":"write_file","args":{"path":"x"}}',
+      },
       'sess-1',
       'journal/dir',
     );

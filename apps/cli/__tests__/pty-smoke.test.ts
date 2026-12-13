@@ -21,9 +21,7 @@ const enabled = process.env.CODETHON_PTY_TESTS === '1';
 
 // Dynamic, optional: node-pty is a dev-only spike and is not installed
 // by default (`npm ci` stays free of native build steps).
-const ptyMod: any = enabled
-  ? await import('node-pty').catch(() => null)
-  : null;
+const ptyMod: any = enabled ? await import('node-pty').catch(() => null) : null;
 
 const DIST_INDEX = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 const NODE = process.execPath;
@@ -38,7 +36,9 @@ interface PtyProcess {
 
 function collect(proc: PtyProcess): { text: () => string } {
   let buf = '';
-  proc.onData(d => { buf += d; });
+  proc.onData((d) => {
+    buf += d;
+  });
   return { text: () => buf };
 }
 
@@ -46,13 +46,18 @@ function waitFor(pred: () => boolean, timeoutMs = 10_000): Promise<void> {
   return new Promise((resolve, reject) => {
     const start = Date.now();
     const timer = setInterval(() => {
-      if (pred()) { clearInterval(timer); resolve(); }
-      else if (Date.now() - start > timeoutMs) { clearInterval(timer); reject(new Error('timed out waiting for PTY output')); }
+      if (pred()) {
+        clearInterval(timer);
+        resolve();
+      } else if (Date.now() - start > timeoutMs) {
+        clearInterval(timer);
+        reject(new Error('timed out waiting for PTY output'));
+      }
     }, 25);
   });
 }
 
-const delay = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
+const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 describe.skipIf(!enabled || !ptyMod)('PTY smoke (gated, advisory #108)', () => {
   it('runs ct --version under a real PTY', async () => {

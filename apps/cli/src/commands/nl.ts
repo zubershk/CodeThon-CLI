@@ -66,7 +66,10 @@ export async function naturalLanguageCommand(input: string, options?: { history?
 
   try {
     const check = validateProviderConfig();
-    if (!check.ok) { spinner.fail(check.message); return { success: false, message: check.message, data: null }; }
+    if (!check.ok) {
+      spinner.fail(check.message);
+      return { success: false, message: check.message, data: null };
+    }
     const config = getLLMConfig();
     const provider = createProvider(config);
 

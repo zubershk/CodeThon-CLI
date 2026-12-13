@@ -4,7 +4,12 @@ import { logger } from '../utils';
 import { setLLMConfig, getLLMConfig } from '../utils/config';
 import { PROVIDER_SETUP } from '../utils/api-error';
 import { printActionHints, printHero } from '../utils/experience';
-import { formatContextWindow, getModelsForProvider, getProviderProfile, PROVIDER_ORDER } from '../utils/provider-catalog';
+import {
+  formatContextWindow,
+  getModelsForProvider,
+  getProviderProfile,
+  PROVIDER_ORDER,
+} from '../utils/provider-catalog';
 import { promptConfirm, promptInput, promptSelect } from '../utils/prompt';
 
 interface ProviderChoice {
@@ -13,7 +18,7 @@ interface ProviderChoice {
   short: string;
 }
 
-const PROVIDER_CHOICES: ProviderChoice[] = PROVIDER_ORDER.map(provider => {
+const PROVIDER_CHOICES: ProviderChoice[] = PROVIDER_ORDER.map((provider) => {
   const profile = getProviderProfile(provider)!;
   return {
     name: `${profile.name.padEnd(10, ' ')} — ${profile.bestFor}\n          ${profile.website}`,
@@ -21,8 +26,6 @@ const PROVIDER_CHOICES: ProviderChoice[] = PROVIDER_ORDER.map(provider => {
     short: profile.name,
   };
 });
-
-
 
 async function validateApiKey(provider: string, apiKey: string): Promise<string | null> {
   const setup = PROVIDER_SETUP[provider];
@@ -49,7 +52,7 @@ async function validateApiKey(provider: string, apiKey: string): Promise<string 
 
   try {
     const headers: Record<string, string> = {
-      'Authorization': `Bearer ${apiKey}`,
+      Authorization: `Bearer ${apiKey}`,
     };
     if (provider === 'anthropic') {
       headers['x-api-key'] = apiKey;
@@ -135,11 +138,13 @@ export async function onboardCommand(reset?: boolean): Promise<CommandResult> {
     let validationError: string | null = 'initial';
     while (validationError !== null) {
       if (!apiKey) {
-        apiKey = (await promptInput({
-          message: `Enter your ${provider} API key`,
-          password: true,
-          validate: (value: string) => value.trim().length > 0 ? true : 'Please enter an API key',
-        })).trim();
+        apiKey = (
+          await promptInput({
+            message: `Enter your ${provider} API key`,
+            password: true,
+            validate: (value: string) => (value.trim().length > 0 ? true : 'Please enter an API key'),
+          })
+        ).trim();
       }
 
       logger.info(`\n  ${chalk.hex('#899691')('Validating API key...')}`);
@@ -164,7 +169,7 @@ export async function onboardCommand(reset?: boolean): Promise<CommandResult> {
   }
 
   // Step 3: Choose model
-  const models = getModelsForProvider(provider).map(model => ({
+  const models = getModelsForProvider(provider).map((model) => ({
     id: model.id,
     name: model.name,
     provider: model.provider,
@@ -174,7 +179,7 @@ export async function onboardCommand(reset?: boolean): Promise<CommandResult> {
     recommended: model.recommended,
   }));
   console.log('');
-  const modelChoices = models.map(m => {
+  const modelChoices = models.map((m) => {
     const ctx = formatContextWindow(m.contextWindow);
     const price = m.pricing === 'Free' ? chalk.hex('#82f7a6')('Free') : chalk.hex('#899691')(m.pricing);
     const badge = m.recommended ? chalk.bgHex('#82f7a6').hex('#00110b')(' BEST ') : '';
@@ -190,7 +195,7 @@ export async function onboardCommand(reset?: boolean): Promise<CommandResult> {
     message: 'Select a model:',
     choices: modelChoices,
   });
-  const selectedModel = models.find(entry => entry.id === model);
+  const selectedModel = models.find((entry) => entry.id === model);
 
   // Step 4: Save config
   setLLMConfig({
@@ -206,7 +211,9 @@ export async function onboardCommand(reset?: boolean): Promise<CommandResult> {
     try {
       const { storeSecret } = await import('../utils/keychain');
       await storeSecret(setup.envVar, apiKey);
-    } catch { /* non-critical */ }
+    } catch {
+      /* non-critical */
+    }
   }
 
   // Step 5: Run test request
@@ -246,14 +253,20 @@ export async function onboardCommand(reset?: boolean): Promise<CommandResult> {
 
   console.log('');
   logger.success('Configuration saved');
-  printActionHints('Suggested next actions', [
-    { command: 'init', description: 'Set up a project workspace or describe the one you want to build.' },
-    { command: 'plan', description: 'Generate a roadmap and architecture before writing code.' },
-    { command: 'execute "<goal>"', description: 'Give the agent a concrete task to work on.' },
-    { command: 'doctor', description: 'Run diagnostics if you want a full health check before starting.' },
-  ], '/');
+  printActionHints(
+    'Suggested next actions',
+    [
+      { command: 'init', description: 'Set up a project workspace or describe the one you want to build.' },
+      { command: 'plan', description: 'Generate a roadmap and architecture before writing code.' },
+      { command: 'execute "<goal>"', description: 'Give the agent a concrete task to work on.' },
+      { command: 'doctor', description: 'Run diagnostics if you want a full health check before starting.' },
+    ],
+    '/',
+  );
   console.log('');
-  logger.info(`  ${chalk.hex('#899691')('You can reopen the interactive REPL anytime with')} ${chalk.hex('#74d7ff')('ct')}${chalk.hex('#899691')('.')}`);
+  logger.info(
+    `  ${chalk.hex('#899691')('You can reopen the interactive REPL anytime with')} ${chalk.hex('#74d7ff')('ct')}${chalk.hex('#899691')('.')}`,
+  );
 
   return { success: true, message: 'Onboarding complete' };
 }

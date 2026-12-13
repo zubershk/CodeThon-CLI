@@ -2,7 +2,17 @@ import { generateObject, generateText, jsonSchema, streamText, tool, type Langua
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import type { LLMProvider, LLMRequest, LLMResponse, LLMStreamEvent, ProviderConfig, ProviderType, StructuredRequest, StructuredResponse, ToolCallInfo } from './index';
+import type {
+  LLMProvider,
+  LLMRequest,
+  LLMResponse,
+  LLMStreamEvent,
+  ProviderConfig,
+  ProviderType,
+  StructuredRequest,
+  StructuredResponse,
+  ToolCallInfo,
+} from './index';
 import { ProviderError, isAbortError } from './errors';
 import { FALLBACK_PRICING, getDefaultModelId, getModelInfo, resolveModelInfo } from '../model-registry';
 
@@ -22,14 +32,22 @@ const DISPLAY_NAMES: Record<ProviderType, string> = {
 function envApiKey(provider: ProviderType, config: ProviderConfig): string {
   if (config.apiKey) return config.apiKey;
   switch (provider) {
-    case 'openai': return process.env.OPENAI_API_KEY || '';
-    case 'anthropic': return process.env.ANTHROPIC_API_KEY || '';
-    case 'groq': return process.env.GROQ_API_KEY || '';
-    case 'deepseek': return process.env.DEEPSEEK_API_KEY || '';
-    case 'together': return process.env.TOGETHER_API_KEY || '';
-    case 'nvidia': return process.env.NVIDIA_API_KEY || process.env.OPENAI_API_KEY || '';
-    case 'ollama': return 'ollama';
-    case 'local-server': return 'not-needed';
+    case 'openai':
+      return process.env.OPENAI_API_KEY || '';
+    case 'anthropic':
+      return process.env.ANTHROPIC_API_KEY || '';
+    case 'groq':
+      return process.env.GROQ_API_KEY || '';
+    case 'deepseek':
+      return process.env.DEEPSEEK_API_KEY || '';
+    case 'together':
+      return process.env.TOGETHER_API_KEY || '';
+    case 'nvidia':
+      return process.env.NVIDIA_API_KEY || process.env.OPENAI_API_KEY || '';
+    case 'ollama':
+      return 'ollama';
+    case 'local-server':
+      return 'not-needed';
   }
 }
 
@@ -75,13 +93,16 @@ export function providerBaseUrl(provider: ProviderType, config: ProviderConfig):
 function toProviderError(error: unknown, displayName: string): Error {
   if (isAbortError(error)) return error as Error;
   if (error instanceof ProviderError) return error;
-  const status = (error as { statusCode?: number; status?: number })?.statusCode ?? (error as { status?: number })?.status;
+  const status =
+    (error as { statusCode?: number; status?: number })?.statusCode ?? (error as { status?: number })?.status;
   const headers = (error as { responseHeaders?: Record<string, string> })?.responseHeaders;
   const message = error instanceof Error ? error.message : String(error);
-  return new ProviderError(
-    status ? `${displayName} API error ${status}: ${message}` : message,
-    { statusCode: status, retryAfterMs: ProviderError.parseRetryAfterMs(headers, message), provider: displayName, cause: error },
-  );
+  return new ProviderError(status ? `${displayName} API error ${status}: ${message}` : message, {
+    statusCode: status,
+    retryAfterMs: ProviderError.parseRetryAfterMs(headers, message),
+    provider: displayName,
+    cause: error,
+  });
 }
 
 /**
@@ -97,12 +118,12 @@ export function anthropicCacheProviderOptions(
   providerType: ProviderType,
   enabled: boolean,
 ): { anthropic: { cacheControl: { type: 'ephemeral' } } } | undefined {
-  return enabled && providerType === 'anthropic'
-    ? { anthropic: { cacheControl: { type: 'ephemeral' } } }
-    : undefined;
+  return enabled && providerType === 'anthropic' ? { anthropic: { cacheControl: { type: 'ephemeral' } } } : undefined;
 }
 
-function mapUsage(usage: { inputTokens?: number; outputTokens?: number; totalTokens?: number } | undefined): LLMResponse['usage'] {
+function mapUsage(
+  usage: { inputTokens?: number; outputTokens?: number; totalTokens?: number } | undefined,
+): LLMResponse['usage'] {
   if (!usage) return undefined;
   const promptTokens = usage.inputTokens ?? 0;
   const completionTokens = usage.outputTokens ?? 0;
@@ -159,13 +180,21 @@ export class AiSdkProvider implements LLMProvider {
       case 'groq':
         return createOpenAICompatible({ name: 'groq', baseURL: providerBaseUrl('groq', config), apiKey })(this.modelId);
       case 'deepseek':
-        return createOpenAICompatible({ name: 'deepseek', baseURL: providerBaseUrl('deepseek', config), apiKey })(this.modelId);
+        return createOpenAICompatible({ name: 'deepseek', baseURL: providerBaseUrl('deepseek', config), apiKey })(
+          this.modelId,
+        );
       case 'together':
-        return createOpenAICompatible({ name: 'together', baseURL: providerBaseUrl('together', config), apiKey })(this.modelId);
+        return createOpenAICompatible({ name: 'together', baseURL: providerBaseUrl('together', config), apiKey })(
+          this.modelId,
+        );
       case 'nvidia':
-        return createOpenAICompatible({ name: 'nvidia', baseURL: providerBaseUrl('nvidia', config), apiKey })(this.modelId);
+        return createOpenAICompatible({ name: 'nvidia', baseURL: providerBaseUrl('nvidia', config), apiKey })(
+          this.modelId,
+        );
       case 'ollama':
-        return createOpenAICompatible({ name: 'ollama', baseURL: providerBaseUrl('ollama', config), apiKey })(this.modelId);
+        return createOpenAICompatible({ name: 'ollama', baseURL: providerBaseUrl('ollama', config), apiKey })(
+          this.modelId,
+        );
       case 'local-server':
         return createOpenAICompatible({
           name: 'local-server',
@@ -178,16 +207,18 @@ export class AiSdkProvider implements LLMProvider {
   }
 
   private toModelMessages(request: LLMRequest): any[] {
-    return request.messages.map(m => {
+    return request.messages.map((m) => {
       if (m.role === 'tool') {
         return {
           role: 'tool',
-          content: [{
-            type: 'tool-result',
-            toolCallId: m.toolCallId || '',
-            toolName: m.toolName || '',
-            output: { type: 'text', value: m.content },
-          }],
+          content: [
+            {
+              type: 'tool-result',
+              toolCallId: m.toolCallId || '',
+              toolName: m.toolName || '',
+              output: { type: 'text', value: m.content },
+            },
+          ],
         };
       }
       if (m.role === 'assistant' && m.toolCalls?.length) {
@@ -195,7 +226,12 @@ export class AiSdkProvider implements LLMProvider {
           role: 'assistant',
           content: [
             ...(m.content ? [{ type: 'text', text: m.content }] : []),
-            ...m.toolCalls.map(tc => ({ type: 'tool-call', toolCallId: tc.toolCallId, toolName: tc.toolName, input: tc.input })),
+            ...m.toolCalls.map((tc) => ({
+              type: 'tool-call',
+              toolCallId: tc.toolCallId,
+              toolName: tc.toolName,
+              input: tc.input,
+            })),
           ],
         };
       }
@@ -205,10 +241,12 @@ export class AiSdkProvider implements LLMProvider {
 
   private toAiSdkTools(request: LLMRequest) {
     if (!request.tools?.length) return undefined;
-    return Object.fromEntries(request.tools.map(def => [
-      def.name,
-      tool({ description: def.description, inputSchema: jsonSchema(def.parameters as any) }),
-    ]));
+    return Object.fromEntries(
+      request.tools.map((def) => [
+        def.name,
+        tool({ description: def.description, inputSchema: jsonSchema(def.parameters as any) }),
+      ]),
+    );
   }
 
   private toAiSdkToolChoice(request: LLMRequest) {
@@ -229,7 +267,7 @@ export class AiSdkProvider implements LLMProvider {
         abortSignal: request.abortSignal,
         providerOptions: anthropicCacheProviderOptions(this.providerType, this.promptCacheEnabled),
       });
-      const toolCalls: ToolCallInfo[] = (result.toolCalls ?? []).map(tc => ({
+      const toolCalls: ToolCallInfo[] = (result.toolCalls ?? []).map((tc) => ({
         toolCallId: tc.toolCallId,
         toolName: tc.toolName,
         input: tc.input,
@@ -245,7 +283,7 @@ export class AiSdkProvider implements LLMProvider {
     }
   }
 
-  async generateObject<T = unknown>(request: StructuredRequest<T>): Promise<StructuredResponse<T>> {
+  async generateObject<T = unknown>(request: StructuredRequest): Promise<StructuredResponse<T>> {
     try {
       const result = await generateObject({
         model: this.model,
