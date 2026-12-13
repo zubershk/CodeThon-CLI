@@ -22,7 +22,6 @@ export interface LLMConfig {
 interface ConfigSchema {
   llm: LLMConfig;
   recentRepos: string[];
-  theme: 'dark' | 'light';
 }
 
 // Lazily created so CODETHON_HOME set by a host/test before first use is honoured.
@@ -41,7 +40,6 @@ function getStore(): Conf<ConfigSchema> {
           maxTokens: 4096,
         },
         recentRepos: [],
-        theme: 'dark',
       },
     });
   }
@@ -228,14 +226,6 @@ export function setLLMConfig(config: Partial<LLMConfig>): void {
   const current = getStore().get('llm');
   const { apiKey: _, ...safeConfig } = config;
   getStore().set('llm', { ...current, ...safeConfig });
-}
-
-export function getThemeMode(): 'dark' | 'light' {
-  return getStore().get('theme') || 'dark';
-}
-
-export function setThemeMode(mode: 'dark' | 'light'): void {
-  getStore().set('theme', mode);
 }
 
 export function getProjectsDir(): string {

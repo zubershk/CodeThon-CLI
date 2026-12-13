@@ -76,11 +76,10 @@ function loadDotenv(startDir: string): void {
 loadDotenv(process.cwd());
 
 // Auto-detect repo root and restore session context
-import { getLLMConfig, getRepoRoot, getThemeMode, validateProviderConfig } from './utils/config';
+import { getLLMConfig, getRepoRoot, validateProviderConfig } from './utils/config';
 import { migrateLegacyStores } from './sessions/legacy-migration';
 import { printActionHints, printHero } from './utils/experience';
 import { commandLabelFromArgv, findScopedCommandSuggestions, firstPositionalArg, formatCliUsage, hasCliFlag } from './utils/command-registry';
-import { theme } from './ui/theme';
 const repoRoot = getRepoRoot();
 if (repoRoot) {
   // One-time (idempotent) import of legacy journals/checkpoints/project
@@ -533,8 +532,6 @@ program.exitOverride();
   } catch {
     // Secret hydration is best-effort.
   }
-
-  theme.setMode(getThemeMode());
 
   const { showSplash, showMiniSplash } = await import('./utils/splash');
   const outputFlag = parseOutputFlag(process.argv.slice(2));
