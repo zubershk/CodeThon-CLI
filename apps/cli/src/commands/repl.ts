@@ -9,6 +9,7 @@ import { theme } from '../ui/theme';
 import { buildPromptLayout, padByDisplayWidth, stripAnsi, truncateText } from '../ui/terminal-text';
 import { buildSuggestedActions } from '../utils/experience';
 import { maybeGenerateSessionTitle } from '../sessions/auto-title';
+import { resolveUserCommandInvocation } from './markdown-commands';
 import { getProviderDisplayName } from '../utils/provider-catalog';
 import {
   AI_COMMAND_NAMES,
@@ -953,10 +954,33 @@ async function handleInput(input: string): Promise<void> {
       const handler = CMD_HANDLERS[cmd];
       if (handler) {
         await invokeHandler(handler, args);
-      } else if (args.length === 0) {
-        showCommandSuggestions(cmd);
       } else {
-        logger.warn(`Unknown: ${cmd}. Try /help.`);
+        // Markdown user commands (#149): built-ins win above; user
+        // commands expand templates and route to NL or execute.
+        const invocation = resolveUserCommandInvocation(cmd.slice(1), args.join(' '), { cwd: process.cwd() });
+        if (invocation?.kind === 'error') {
+          logger.warn(invocation.message);
+        } else if (invocation) {
+          if (!(await ensureReplAiReady(cmd))) {
+            return;
+          }
+          if (invocation.kind === 'execute') {
+            await invokeHandler(executeCommand, [
+              invocation.text,
+              askMode,
+              dryRunMode,
+              true,
+              undefined,
+              { executionContext: invocation.executionContext, modelOverride: invocation.modelOverride },
+            ]);
+          } else {
+            await invokeHandler(() => runReplNlTurn(invocation.text), []);
+          }
+        } else if (args.length === 0) {
+          showCommandSuggestions(cmd);
+        } else {
+          logger.warn(`Unknown: ${cmd}. Try /help.`);
+        }
       }
     }
   } else if (/^ct\s+/i.test(trimmed)) {

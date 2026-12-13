@@ -41,12 +41,10 @@ function unquote(value: string): string {
   return trimmed;
 }
 
-/** Parse one preset file. Returns null (with warning reason) when malformed. */
-export function parseAgentPresetFile(
+/** Shared frontmatter subset parser (#149 reuses it for slash commands). */
+export function parseFrontmatter(
   content: string,
-  name: string,
-  source: string,
-): { preset: AgentPreset } | { error: string } {
+): { fields: Record<string, string>; body: string } | { error: string } {
   const lines = content.split(/\r?\n/);
   const fields: Record<string, string> = {};
   let bodyStart = 0;
@@ -59,6 +57,18 @@ export function parseAgentPresetFile(
     }
     bodyStart = end + 1;
   }
+  return { fields, body: lines.slice(bodyStart).join('\n').trim() };
+}
+
+/** Parse one preset file. Returns null (with warning reason) when malformed. */
+export function parseAgentPresetFile(
+  content: string,
+  name: string,
+  source: string,
+): { preset: AgentPreset } | { error: string } {
+  const parsed = parseFrontmatter(content);
+  if ('error' in parsed) return parsed;
+  const { fields, body } = parsed;
   const permissionRaw = fields.permission?.toLowerCase();
   const permission: McpPermission | undefined =
     permissionRaw === 'allow' || permissionRaw === 'ask' || permissionRaw === 'deny' ? permissionRaw : undefined;
@@ -71,7 +81,7 @@ export function parseAgentPresetFile(
       permission,
       maxIterations: Number.isFinite(maxIterationsRaw) && maxIterationsRaw > 0 ? maxIterationsRaw : undefined,
       hidden: fields.hidden?.toLowerCase() === 'true',
-      systemPrompt: lines.slice(bodyStart).join('\n').trim(),
+      systemPrompt: body,
       source,
     },
   };

@@ -255,6 +255,10 @@ The model can delegate a bounded sub-goal with `task {prompt, title?, maxIterati
 
 Reusable subagent presets live in `.codethon/agents/*.md` (project, walking up from the cwd; nearest wins) and `~/.codethon/agents/*.md` (global). Frontmatter: `description`, `model` (`provider/model`), `permission` (`allow|ask|deny`), `maxIterations`, `hidden`; the body is the preset's system prompt. Nested paths become names (`team/reviewer.md` → `team/reviewer`). Invoke by name via the `task` tool's `agent` parameter; unknown names return a structured error listing visible presets.
 
+### Markdown slash commands
+
+User commands live in `.codethon/commands/*.md` (project, walking up from the cwd; nearest wins) and `~/.codethon/commands/*.md` (global). Frontmatter: `description`, `agent` (preset name), `model` (`provider/model`). The body is a prompt template with `$ARGUMENTS` and `$1..$9` expansion (whitespace-split). Built-ins always win name collisions. Plain commands expand into a normal prompt; commands with `agent`/`model` run through the execute path with the preset's context/model applied. Templates are prompts only — shell-output injection is not supported. Editor-protocol sessions list user commands in `available_commands_update` and expand `/name args` prompts the same way.
+
 ### Saved approvals
 
 Answer `always` at an approval prompt to persist an allow rule (`~/.codethon/approvals.json`, project-scoped). Deny rules always win over allows, `reject-all` denies every pending prompt, and print mode ignores rules (it always denies). Manage rules with:
