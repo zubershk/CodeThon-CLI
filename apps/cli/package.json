@@ -1,6 +1,6 @@
 {
   "name": "codethon-cli",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "AI-native execution orchestration for developers and hackathon builders — plan, build, debug, and ship from your terminal.",
   "bin": {
     "ct": "dist/index.js"
