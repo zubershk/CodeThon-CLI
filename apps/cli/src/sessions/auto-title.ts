@@ -40,6 +40,7 @@ async function defaultGenerateTitle(context: { userText: string; assistantText: 
     modelId: config.model || undefined,
     apiKey: config.apiKey,
     baseURL: config.baseURL,
+    variant: config.variant,
     temperature: 0,
     maxTokens: 32,
   } as Parameters<typeof createProvider>[0]);

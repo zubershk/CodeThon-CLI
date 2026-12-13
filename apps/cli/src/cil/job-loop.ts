@@ -1,7 +1,7 @@
 import { createProvider, LLMRouter, CostTracker } from '../llm/index';
 import type { LLMProvider, LLMMessage, LLMUsage } from '../llm/index';
 import { getLLMConfig, validateProviderConfig } from '../utils/config';
-import { getDefaultModelId, getModelInfo, resolveModelInfo } from '../llm/model-registry';
+import { getDefaultModelId, getModelInfo, resolveModelInfo, splitModelVariant } from '../llm/model-registry';
 import { estimateTokens } from '../llm/token-counter';
 import { ContextManager, estimateMessagesTokens } from '../context/context-manager';
 import type { ProviderType } from '../llm/providers/index';
@@ -515,6 +515,7 @@ export class JobLoop {
           modelId: this.modelOverride?.modelId || config.model || 'gpt-4o-mini',
           apiKey: config.apiKey,
           baseURL: config.baseURL,
+          variant: config.variant,
           temperature: config.temperature,
           maxTokens: config.maxTokens,
         });
@@ -753,6 +754,7 @@ export class JobLoop {
       modelId: this.modelOverride?.modelId || config.model || 'gpt-4o-mini',
       apiKey: config.apiKey,
       baseURL: config.baseURL,
+      variant: config.variant,
       temperature: config.temperature,
       maxTokens: config.maxTokens,
     });
@@ -764,7 +766,9 @@ export class JobLoop {
     if (!this.contextManager) {
       const config = getLLMConfig();
       const providerType = (this.modelOverride?.provider ?? config.provider) as ProviderType;
-      const modelId = this.modelOverride?.modelId || config.model || getDefaultModelId(providerType);
+      const modelId = splitModelVariant(
+        this.modelOverride?.modelId || config.model || getDefaultModelId(providerType),
+      ).modelId;
       this.contextManager = new ContextManager({
         provider: providerType,
         modelId,

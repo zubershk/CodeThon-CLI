@@ -6,7 +6,13 @@ import { buildStructuredCompactionSummary, JobLoop, type SubagentEvent } from '.
 import { getToolLabel, getToolRegistration } from '../cil/tools';
 import { canonicalProjectKey, getLLMConfig } from '../utils/config';
 import { SessionStore, type LoadedSession } from '../sessions/session-store';
-import { listModels, resolveModelInfo, getModelInfo } from '../llm/model-registry';
+import {
+  listModels,
+  resolveModelInfo,
+  getModelInfo,
+  splitModelVariant,
+  validateModelVariant,
+} from '../llm/model-registry';
 import { loadMcpServers, type McpServerConfig } from '../mcp/mcp-config';
 import { ApprovalRuleStore, PolicyApprovalPort } from '../utils/approval-rules';
 import type { ApprovalPort, ApprovalPortRequest } from '../utils/approval-port';
@@ -324,11 +330,14 @@ export class AcpServer {
     const config = getLLMConfig();
     const current = session?.modelOverride
       ? `${session.modelOverride.provider}/${session.modelOverride.modelId}`
-      : `${config.provider}/${config.model || ''}`;
-    const options = listModels().map((m) => ({
-      value: `${m.provider}/${m.modelId}`,
-      name: m.displayName,
-    }));
+      : `${config.provider}/${config.model || ''}${config.variant ? `#${config.variant}` : ''}`;
+    const options = listModels().flatMap((m) => [
+      { value: `${m.provider}/${m.modelId}`, name: m.displayName },
+      ...(m.variants ?? []).map((v) => ({
+        value: `${m.provider}/${m.modelId}#${v}`,
+        name: `${m.displayName} (${v})`,
+      })),
+    ]);
     return [
       {
         id: 'model',
@@ -502,11 +511,18 @@ export class AcpServer {
     }
     const slash = params.value.indexOf('/');
     const provider = slash > 0 ? params.value.slice(0, slash) : '';
-    const modelId = slash > 0 ? params.value.slice(slash + 1) : '';
+    const rawModel = slash > 0 ? params.value.slice(slash + 1) : '';
+    const { modelId, variant } = splitModelVariant(rawModel);
     if (!provider || !modelId || !getModelInfo(provider as never, modelId)) {
       throw Object.assign(new Error(`Unknown model: ${params.value}`), { rpcCode: -32602 });
     }
-    session.modelOverride = { provider, modelId };
+    const variantError = validateModelVariant(provider as never, modelId, variant);
+    if (variantError) {
+      throw Object.assign(new Error(variantError), { rpcCode: -32602 });
+    }
+    // Keep the #variant suffix in the override modelId: the provider
+    // splits and applies it (#165); configOptions echo it back verbatim.
+    session.modelOverride = { provider, modelId: variant ? `${modelId}#${variant}` : modelId };
     void id;
     return { configOptions: this.configOptionsFor(session) };
   }

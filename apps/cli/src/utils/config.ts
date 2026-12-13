@@ -5,6 +5,7 @@ import type { ProviderType } from '../llm/providers/index';
 import { getOnboardingState } from '../features/onboarding';
 import { getCodeThonHome } from './home';
 import { writeFileAtomic } from './file-utils';
+import { splitModelVariant } from '../llm/model-registry';
 import type { FormatterConfig } from './formatters';
 export { getCodeThonHome } from './home';
 
@@ -17,6 +18,8 @@ export interface LLMConfig {
   model?: string;
   /** Custom endpoint override, persisted in user config (#121). Env vars win (see PROVIDER_BASE_URL_ENV). */
   baseURL?: string;
+  /** Reasoning-effort variant parsed from a `model#variant` suffix (#165). */
+  variant?: string;
   temperature?: number;
   maxTokens?: number;
 }
@@ -221,7 +224,18 @@ export function getLLMConfig(): LLMConfig {
   }
   const baseEnvKey = PROVIDER_BASE_URL_ENV[config.provider];
   const envBaseURL = (baseEnvKey ? process.env[baseEnvKey] : undefined) || process.env.CODETHON_BASE_URL || undefined;
-  return { ...config, apiKey: apiKey || config.apiKey, baseURL: envBaseURL || config.baseURL };
+  // Variant suffix (#165): stored `model#variant` splits into a clean
+  // model id (every downstream lookup expects it) + the variant field.
+  const split: { modelId: string | undefined; variant?: string } = config.model
+    ? splitModelVariant(config.model)
+    : { modelId: config.model };
+  return {
+    ...config,
+    apiKey: apiKey || config.apiKey,
+    baseURL: envBaseURL || config.baseURL,
+    model: split.modelId,
+    variant: split.variant ?? config.variant,
+  };
 }
 
 const LOCAL_PROVIDERS = new Set(['ollama', 'local-server']);

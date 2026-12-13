@@ -18,6 +18,7 @@ export function createProvider(config: LLMConfig): import('../../llm/providers/i
     modelId: config.model || getDefaultModelId(config.provider as import('../../llm/providers/index').ProviderType),
     apiKey: config.apiKey,
     baseURL: config.baseURL,
+    variant: config.variant,
     temperature: config.temperature,
     maxTokens: config.maxTokens,
   });

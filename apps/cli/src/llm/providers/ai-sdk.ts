@@ -14,7 +14,14 @@ import type {
   ToolCallInfo,
 } from './index';
 import { ProviderError, isAbortError } from './errors';
-import { FALLBACK_PRICING, getDefaultModelId, getModelInfo, resolveModelInfo } from '../model-registry';
+import {
+  FALLBACK_PRICING,
+  getDefaultModelId,
+  getModelInfo,
+  resolveModelInfo,
+  splitModelVariant,
+  validateModelVariant,
+} from '../model-registry';
 
 type Costs = { input: number; output: number };
 
@@ -114,6 +121,32 @@ function toProviderError(error: unknown, displayName: string): Error {
  * with anthropic cache format are a documented follow-up) and opt-out
  * via CODETHON_PROMPT_CACHE=0.
  */
+/**
+ * Variant → providerOptions mapping (#165). Only OpenAI variants are
+ * wired today (declared in the registry); other providers return
+ * undefined and callers surface `variantApplied=false` honestly.
+ */
+export function variantProviderOptions(
+  providerType: ProviderType,
+  variant: string | undefined,
+): { openai: { reasoningEffort: string } } | undefined {
+  if (!variant) return undefined;
+  if (providerType === 'openai') return { openai: { reasoningEffort: variant } };
+  return undefined;
+}
+
+/** Merge cache + variant provider options; undefined when neither applies (#165). */
+export function mergedProviderOptions(
+  providerType: ProviderType,
+  promptCacheEnabled: boolean,
+  variant?: string,
+): { anthropic?: { cacheControl: { type: 'ephemeral' } }; openai?: { reasoningEffort: string } } | undefined {
+  const anthropic = anthropicCacheProviderOptions(providerType, promptCacheEnabled);
+  const variantOpts = variantProviderOptions(providerType, variant);
+  if (!anthropic && !variantOpts) return undefined;
+  return { ...anthropic, ...variantOpts };
+}
+
 export function anthropicCacheProviderOptions(
   providerType: ProviderType,
   enabled: boolean,
@@ -140,6 +173,10 @@ export class AiSdkProvider implements LLMProvider {
   readonly name: string;
   readonly supportsTools: boolean;
   readonly supportsStructuredOutputs: boolean;
+  /** Reasoning-effort variant (#165), when set via `#variant` suffix or config. */
+  readonly variant?: string;
+  /** Whether the variant actually maps to provider options for this provider. */
+  readonly variantApplied: boolean;
   private readonly model: LanguageModel;
   private readonly modelId: string;
   private readonly displayName: string;
@@ -151,7 +188,15 @@ export class AiSdkProvider implements LLMProvider {
 
   constructor(config: ProviderConfig) {
     this.name = config.provider;
-    this.modelId = config.modelId || getDefaultModelId(config.provider);
+    // Variant suffix (#165): `model#variant` splits here so every
+    // downstream modelId lookup sees the clean id; explicit
+    // config.variant wins over the suffix.
+    const split = splitModelVariant(config.modelId || getDefaultModelId(config.provider));
+    this.modelId = split.modelId;
+    this.variant = config.variant ?? split.variant;
+    const variantError = validateModelVariant(config.provider, this.modelId, this.variant);
+    if (variantError) throw new Error(variantError);
+    this.variantApplied = variantProviderOptions(config.provider, this.variant) !== undefined;
     // resolveModelInfo (#121): exact registry hit, else capability
     // fallback for custom models instead of silent false defaults.
     const info = resolveModelInfo(config.provider, this.modelId);
@@ -265,7 +310,7 @@ export class AiSdkProvider implements LLMProvider {
         tools: this.toAiSdkTools(request),
         toolChoice: this.toAiSdkToolChoice(request),
         abortSignal: request.abortSignal,
-        providerOptions: anthropicCacheProviderOptions(this.providerType, this.promptCacheEnabled),
+        providerOptions: mergedProviderOptions(this.providerType, this.promptCacheEnabled, this.variant),
       });
       const toolCalls: ToolCallInfo[] = (result.toolCalls ?? []).map((tc) => ({
         toolCallId: tc.toolCallId,
@@ -293,7 +338,7 @@ export class AiSdkProvider implements LLMProvider {
         temperature: request.temperature ?? this.defaultTemperature,
         maxOutputTokens: request.maxTokens ?? this.defaultMaxTokens,
         abortSignal: request.abortSignal,
-        providerOptions: anthropicCacheProviderOptions(this.providerType, this.promptCacheEnabled),
+        providerOptions: mergedProviderOptions(this.providerType, this.promptCacheEnabled, this.variant),
       });
       return {
         object: result.object as T,
@@ -315,7 +360,7 @@ export class AiSdkProvider implements LLMProvider {
         tools: this.toAiSdkTools(request),
         toolChoice: this.toAiSdkToolChoice(request),
         abortSignal: request.abortSignal,
-        providerOptions: anthropicCacheProviderOptions(this.providerType, this.promptCacheEnabled),
+        providerOptions: mergedProviderOptions(this.providerType, this.promptCacheEnabled, this.variant),
       });
       for await (const part of result.fullStream) {
         switch (part.type) {

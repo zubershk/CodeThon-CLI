@@ -11,6 +11,8 @@ export interface ModelInfo {
   supportsTools: boolean;
   supportsStructuredOutputs?: boolean;
   recommended?: boolean;
+  /** Declared reasoning-effort variants selectable via `model#variant` (#165). */
+  variants?: string[];
 }
 
 export const PROVIDER_ENV_KEYS: Partial<Record<ProviderType, string>> = {
@@ -41,6 +43,7 @@ export const MODEL_REGISTRY: ModelInfo[] = [
     supportsTools: true,
     supportsStructuredOutputs: true,
     recommended: true,
+    variants: ['low', 'medium', 'high'],
   },
   {
     provider: 'openai',
@@ -51,6 +54,7 @@ export const MODEL_REGISTRY: ModelInfo[] = [
     pricing: { input: 0.15, output: 0.6 },
     supportsTools: true,
     supportsStructuredOutputs: true,
+    variants: ['low', 'medium', 'high'],
   },
   {
     provider: 'openai',
@@ -61,6 +65,7 @@ export const MODEL_REGISTRY: ModelInfo[] = [
     pricing: { input: 2.5, output: 10 },
     supportsTools: true,
     supportsStructuredOutputs: true,
+    variants: ['low', 'medium', 'high'],
   },
   {
     provider: 'openai',
@@ -71,6 +76,7 @@ export const MODEL_REGISTRY: ModelInfo[] = [
     pricing: { input: 15, output: 60 },
     supportsTools: true,
     supportsStructuredOutputs: true,
+    variants: ['low', 'medium', 'high'],
   },
   {
     provider: 'openai',
@@ -81,6 +87,7 @@ export const MODEL_REGISTRY: ModelInfo[] = [
     pricing: { input: 3, output: 12 },
     supportsTools: true,
     supportsStructuredOutputs: true,
+    variants: ['low', 'medium', 'high'],
   },
   // Anthropic
   {
@@ -297,6 +304,29 @@ export function getDefaultModelId(provider: ProviderType): string {
 
 export function supportsNativeTools(provider: ProviderType, modelId: string): boolean {
   return resolveModelInfo(provider, modelId).supportsTools;
+}
+
+/** Split a `model#variant` suffix off a model id (#165). */
+export function splitModelVariant(modelId: string): { modelId: string; variant?: string } {
+  const hash = modelId.lastIndexOf('#');
+  if (hash <= 0 || hash === modelId.length - 1) return { modelId };
+  return { modelId: modelId.slice(0, hash), variant: modelId.slice(hash + 1) };
+}
+
+/**
+ * Validate a variant against the registry (#165). Returns an error
+ * message or null when acceptable. Unknown (custom) models accept any
+ * variant — their providers may support effort levels we don't track.
+ * Known models reject undeclared variants (including models with no
+ * declared variants at all).
+ */
+export function validateModelVariant(provider: ProviderType, modelId: string, variant?: string): string | null {
+  if (!variant) return null;
+  const info = getModelInfo(provider, modelId);
+  if (!info) return null;
+  if (info.variants && info.variants.includes(variant)) return null;
+  const available = info.variants && info.variants.length > 0 ? info.variants.join(', ') : '(none declared)';
+  return `Unknown variant "${variant}" for ${provider}/${modelId}. Available: ${available}`;
 }
 
 /**

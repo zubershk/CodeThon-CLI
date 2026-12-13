@@ -270,6 +270,7 @@ export interface LLMConfig {
   apiKey?: string;
   model?: string;
   baseURL?: string;
+  variant?: string;
   temperature?: number;
   maxTokens?: number;
 }
