@@ -257,7 +257,7 @@ The model can delegate a bounded sub-goal with `task {prompt, title?, maxIterati
 
 ### Agent presets (markdown)
 
-Reusable subagent presets live in `.codethon/agents/*.md` (project, walking up from the cwd; nearest wins) and `~/.codethon/agents/*.md` (global). Frontmatter: `description`, `model` (`provider/model`), `permission` (`allow|ask|deny`), `maxIterations`, `hidden`; the body is the preset's system prompt. Nested paths become names (`team/reviewer.md` → `team/reviewer`). Invoke by name via the `task` tool's `agent` parameter; unknown names return a structured error listing visible presets.
+Reusable subagent presets live in `.codethon/agents/*.md` (project, walking up from the cwd; nearest wins) and `~/.codethon/agents/*.md` (global). Frontmatter: `description`, `model` (`provider/model`), `permission` (`allow|ask|deny`), `maxIterations`, `hidden`; the body is the preset's system prompt. Nested paths become names (`team/reviewer.md` → `team/reviewer`). Invoke by name via the `task` tool's `agent` parameter; unknown names return a structured error listing visible presets. In the REPL and editor prompts, a leading `@<preset> <prompt>` routes directly to a preset run (unknown presets error visibly with the available list).
 
 ### Markdown slash commands
 

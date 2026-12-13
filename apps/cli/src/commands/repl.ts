@@ -11,6 +11,7 @@ import { buildSuggestedActions } from '../utils/experience';
 import { maybeGenerateSessionTitle } from '../sessions/auto-title';
 import { resolveUserCommandInvocation } from './markdown-commands';
 import { discoverSkills, resolveSkillInvocation } from '../skills/skills';
+import { discoverAgentPresets, parseAgentMention, parseModelRef } from '../agents/agent-presets';
 import { loadLayeredConfig, outputReserveForConfig } from '../utils/layered-config';
 import { resolveModelInfo } from '../llm/model-registry';
 import { getProviderDisplayName } from '../utils/provider-catalog';
@@ -1092,6 +1093,37 @@ async function handleInput(input: string): Promise<void> {
         }
       }
       return;
+    }
+
+    // @agent mentions (#160): route to execute with preset context/model.
+    if (trimmed.startsWith('@')) {
+      const mention = parseAgentMention(trimmed, discoverAgentPresets({ cwd: process.cwd() }));
+      if (mention && 'error' in mention) {
+        logger.warn(mention.error);
+        return;
+      }
+      if (mention) {
+        if (!mention.rest) {
+          logger.warn(`Usage: @${mention.preset.name} <prompt>`);
+          return;
+        }
+        if (!(await ensureReplAiReady(`@${mention.preset.name}`))) {
+          return;
+        }
+        const presetModel = mention.preset.model ? parseModelRef(mention.preset.model) : null;
+        await invokeHandler(executeCommand, [
+          mention.rest,
+          askMode,
+          dryRunMode,
+          true,
+          undefined,
+          {
+            executionContext: mention.preset.systemPrompt || undefined,
+            modelOverride: presetModel ?? undefined,
+          },
+        ]);
+        return;
+      }
     }
 
     if (args.length === 0) {
