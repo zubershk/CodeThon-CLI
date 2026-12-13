@@ -5,6 +5,8 @@ import { sanitizeEnv } from '../utils/env';
 import { buildFileDiffApproval } from '../utils/approval';
 import { CliApprovalPort, type ApprovalPort } from '../utils/approval-port';
 import type { McpToolManager } from '../mcp/mcp-manager';
+import { formatFileAfterEdit, type FormatterConfig } from '../utils/formatters';
+import { getFormatterConfig } from '../utils/config';
 
 /** LLM-supplied command timeouts are untrusted input: default 30s, clamp to [1s, 300s]. */
 export function clampCommandTimeout(value: unknown): number {
@@ -301,6 +303,7 @@ export class ToolExecutor {
   private readonly approvalPort: ApprovalPort;
   private readonly mcpManager?: McpToolManager;
   private readonly taskRunner?: TaskRunner;
+  private readonly formatterConfig?: FormatterConfig | (() => FormatterConfig);
 
   constructor(
     projectRoot: string,
@@ -309,6 +312,7 @@ export class ToolExecutor {
     approvalPort?: ApprovalPort,
     mcpManager?: McpToolManager,
     taskRunner?: TaskRunner,
+    formatterConfig?: FormatterConfig | (() => FormatterConfig),
   ) {
     this.projectRoot = path.resolve(projectRoot);
     this.askMode = askMode;
@@ -316,6 +320,29 @@ export class ToolExecutor {
     this.approvalPort = approvalPort ?? new CliApprovalPort();
     this.mcpManager = mcpManager;
     this.taskRunner = taskRunner;
+    this.formatterConfig = formatterConfig;
+  }
+
+  /**
+   * Format-on-edit (#129): run configured formatters after a write.
+   * Never throws and never fails the write — outcomes are notes.
+   */
+  private async formatNote(filePath: string): Promise<string> {
+    try {
+      const config =
+        typeof this.formatterConfig === 'function'
+          ? (this.formatterConfig as () => FormatterConfig)()
+          : (this.formatterConfig ?? getFormatterConfig());
+      const outcome = await formatFileAfterEdit(filePath, config, {
+        cwd: this.projectRoot,
+        signal: this.abortSignal,
+      });
+      if (outcome.formattedBy) return ` · formatted with ${outcome.formattedBy}`;
+      if (outcome.note) return ` (formatter: ${outcome.note})`;
+      return '';
+    } catch {
+      return '';
+    }
   }
 
   /** Static tool definitions plus any live MCP tools (#122). The `task`
@@ -589,7 +616,12 @@ export class ToolExecutor {
       this.fileHistory.set(filePath, fs.readFileSync(filePath, 'utf-8'));
     }
     fs.writeFileSync(filePath, call.args.content, 'utf-8');
-    return { id: call.id, tool: call.tool, output: `Wrote ${requestedPath} (${call.args.content.length} bytes)` };
+    const formatSuffix = await this.formatNote(filePath);
+    return {
+      id: call.id,
+      tool: call.tool,
+      output: `Wrote ${requestedPath} (${call.args.content.length} bytes)${formatSuffix}`,
+    };
   }
 
   private async editFile(call: ToolCall): Promise<ToolResult> {
@@ -667,7 +699,8 @@ export class ToolExecutor {
 
     this.fileHistory.set(filePath, current);
     fs.writeFileSync(filePath, proposed, 'utf-8');
-    return { id: call.id, tool: call.tool, output: `Edited ${requestedPath} (1 replacement)` };
+    const formatSuffix = await this.formatNote(filePath);
+    return { id: call.id, tool: call.tool, output: `Edited ${requestedPath} (1 replacement)${formatSuffix}` };
   }
 
   private formatTodos(): string {

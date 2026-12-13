@@ -5,6 +5,7 @@ import type { ProviderType } from '../llm/providers/index';
 import { getOnboardingState } from '../features/onboarding';
 import { getCodeThonHome } from './home';
 import { writeFileAtomic } from './file-utils';
+import type { FormatterConfig } from './formatters';
 export { getCodeThonHome } from './home';
 
 /** Compat snapshot evaluated at import time. Prefer getCodeThonHome()/getConfigPath() for the live value. */
@@ -23,6 +24,7 @@ export interface LLMConfig {
 interface ConfigSchema {
   llm: LLMConfig;
   recentRepos: string[];
+  formatter?: FormatterConfig;
 }
 
 // Lazily created so CODETHON_HOME set by a host/test before first use is honoured.
@@ -241,6 +243,16 @@ export function validateProviderConfig(): { ok: true } | { ok: false; message: s
     };
   }
   return { ok: true };
+}
+
+/** Format-on-edit config (#129). Disabled by default; CODETHON_FORMATTER=0 is a hard kill-switch. */
+export function getFormatterConfig(): FormatterConfig {
+  if (process.env.CODETHON_FORMATTER === '0') return false;
+  return getStore().get('formatter') ?? false;
+}
+
+export function setFormatterConfig(config: FormatterConfig): void {
+  getStore().set('formatter', config);
 }
 
 export function setLLMConfig(config: Partial<LLMConfig>): void {
