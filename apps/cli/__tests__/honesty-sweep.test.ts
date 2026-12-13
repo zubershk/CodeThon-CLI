@@ -121,3 +121,41 @@ describe('README honesty guards (#109)', () => {
     expect(index).not.toContain('opening the OLED workspace');
   });
 });
+
+describe('P5 quality-gate wiring (#139)', () => {
+  it('gate scripts exist in apps/cli package.json', () => {
+    const pkg = JSON.parse(readRepo('apps/cli/package.json')) as { scripts: Record<string, string> };
+    expect(pkg.scripts.lint).toContain('oxlint');
+    expect(pkg.scripts.format).toContain('prettier');
+    expect(pkg.scripts['format:check']).toContain('prettier --check');
+    expect(pkg.scripts['test:coverage']).toContain('--coverage');
+    expect(pkg.scripts.typecheck).toContain('tsconfig.test.json');
+    expect(pkg.scripts.prepack).toContain('npm test');
+  });
+
+  it('single root lockfile: no nested lockfile, no recursive postinstall', () => {
+    expect(fs.existsSync(path.join(repoRoot, 'apps/cli/package-lock.json'))).toBe(false);
+    const rootPkg = JSON.parse(readRepo('package.json')) as {
+      workspaces?: string[];
+      scripts: Record<string, string>;
+    };
+    expect(rootPkg.workspaces).toContain('apps/cli');
+    expect(rootPkg.scripts.postinstall).toBeUndefined();
+  });
+
+  it('CI wires coverage job, install-smoke job, and windows brutal e2e', () => {
+    const ci = readRepo('.github/workflows/ci.yml');
+    expect(ci).toContain('test:coverage');
+    expect(ci).toContain('install-smoke');
+    expect(ci).toContain('brutal-e2e.ps1 -Fast');
+    expect(ci).toContain('cache-dependency-path: package-lock.json');
+  });
+
+  it('ROADMAP marks P5 complete and CONTRIBUTING describes the gates', () => {
+    expect(readRepo('docs/ROADMAP.md')).toContain('| Complete | Quality gates:');
+    const contrib = readRepo('CONTRIBUTING.md');
+    expect(contrib).toContain('npm run lint');
+    expect(contrib).toContain('format:check');
+    expect(contrib).toContain('npm-workspaces');
+  });
+});

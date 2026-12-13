@@ -337,7 +337,14 @@ npm install
 npm run build
 npm test
 npm run typecheck
+npm run lint
+npm run format:check
 ```
+
+The repo is an npm-workspaces monorepo: the single root install covers
+`apps/cli` (one lockfile at the root). Quality gates (typecheck incl.
+tests, lint, format check, coverage thresholds, behavioral e2e) run in
+CI on every PR — see `CONTRIBUTING.md`.
 
 Run the local build:
 
