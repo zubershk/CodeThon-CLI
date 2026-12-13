@@ -7,6 +7,7 @@ import { PROVIDER_SETUP } from '../utils/api-error';
 import { printActionHints, printHero } from '../utils/experience';
 import { formatContextWindow, getProviderDisplayName, hasProviderCredential } from '../utils/provider-catalog';
 import { promptConfirm, promptSelect } from '../utils/prompt';
+import { getModelInfo } from '../llm/model-registry';
 
 const PROVIDER_LABELS: Record<string, string> = {
   openai: 'OpenAI',
@@ -94,6 +95,13 @@ export async function modelCommand(): Promise<CommandResult> {
   logger.labelValue('Context', `${formatContextWindow(modelInfo.contextWindow)} tokens`);
   logger.labelValue('Max Output', `${(modelInfo.maxOutput / 1024).toFixed(1)}K tokens`);
   logger.labelValue('Pricing', modelInfo.pricing === 'Free' ? chalk.hex('#82f7a6')('Free') : modelInfo.pricing);
+  const registryInfo = getModelInfo(provider, selectedModel);
+  if (registryInfo?.variants?.length) {
+    logger.labelValue(
+      'Variants',
+      `${registryInfo.variants.join(', ')} (append #<variant> to the model id in config to use)`,
+    );
+  }
 
   if (setup?.envVar && !process.env[setup.envVar]) {
     logger.divider();

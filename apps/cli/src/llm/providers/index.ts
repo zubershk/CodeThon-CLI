@@ -83,9 +83,11 @@ export type ProviderType =
 
 export interface ProviderConfig {
   provider: ProviderType;
+  /** May carry a `#variant` suffix; the provider splits/validates it (#165). */
   modelId: string;
   apiKey?: string;
   baseURL?: string;
+  variant?: string;
   temperature?: number;
   maxTokens?: number;
   costPer1MTokens?: { input: number; output: number };
