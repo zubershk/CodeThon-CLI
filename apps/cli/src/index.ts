@@ -570,6 +570,21 @@ program
   .action((args: string[]) => runHandler(() => approvalsCommand(args || [])));
 
 program
+  .command('acp')
+  .description('Run as an Agent Client Protocol agent over stdio (for editor clients)')
+  .option(
+    '--print-logs',
+    'write diagnostics to stderr (already the only log channel; accepted for client compatibility)',
+  )
+  .action(async () => {
+    // Direct stdio transport — deliberately NOT runHandler: stdout must
+    // carry protocol messages only, with no banners or wrappers (#128).
+    const { AcpServer } = await import('./acp/acp-server');
+    const server = new AcpServer({ input: process.stdin, output: process.stdout });
+    await server.run();
+  });
+
+program
   .command('replay')
   .description('Replay the latest or selected execution journal event timeline')
   .argument('[runId]', 'execution run id')

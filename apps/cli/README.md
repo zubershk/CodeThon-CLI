@@ -243,6 +243,10 @@ Configure user-level stdio MCP servers in `~/.codethon/mcp.json`:
 - Stdio transport only. HTTP servers and project-level config are not supported — repo files must never auto-spawn commands.
 - Server environments are sanitized (plus your per-server `env`), tool output is capped, and a crashed server reconnects with bounded backoff. One broken server degrades to a warning; the run continues.
 
+### Editor protocol (`ct acp`)
+
+`ct acp` runs CodeThon as an Agent Client Protocol (ACP) agent over stdio for editor clients (e.g. Zed): sessions (new/load/resume/fork/list/close/delete), prompts with streamed tool-call updates, and permission requests (allow once / always allow / reject) answered by the editor. Stdout carries protocol messages only; sessions persist in the same session store as the terminal CLI. Image prompt blocks are acknowledged but not passed to the model, and there is no `--login` terminal-auth flow yet — configure credentials with `ct auth add` first.
+
 ### Subagents (`task` tool)
 
 The model can delegate a bounded sub-goal with `task {prompt, title?, maxIterations?}`. The subagent runs in an isolated child session with its own iteration budget (default 12, max 20), the same approval gate, and returns structured JSON evidence (`success`, `summary`, `artifacts`, `checks`, `usage`, `sessionId`). Nesting is refused (depth 1), parent cancel propagates, and children do not inherit MCP servers.
