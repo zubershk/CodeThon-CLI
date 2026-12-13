@@ -2,7 +2,7 @@ import chalk from 'chalk';
 import type { RuntimeEvent } from '../events/types';
 import type { ExecutionRunMeta } from '../journal/execution-journal';
 import { theme } from './theme';
-import { stripAnsi, truncateText } from './terminal-text';
+import { padByDisplayWidth, stripAnsi, truncateText } from './terminal-text';
 
 interface SessionRow {
   run: ExecutionRunMeta;
@@ -68,8 +68,7 @@ function width(max = 112): number {
 }
 
 function pad(text: string, target: number): string {
-  const clean = stripAnsi(text);
-  return text + ' '.repeat(Math.max(0, target - clean.length));
+  return padByDisplayWidth(text, target);
 }
 
 function line(label = '', max = 112): void {
