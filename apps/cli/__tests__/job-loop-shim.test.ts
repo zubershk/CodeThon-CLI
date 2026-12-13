@@ -8,16 +8,20 @@ const mockState = vi.hoisted(() => ({
   requests: [] as Array<{ messages: Array<{ role: string; content: string }> }>,
 }));
 
-vi.mock('../src/utils/config', () => ({
-  getLLMConfig: () => ({
-    provider: 'ollama',
-    apiKey: '',
-    model: 'codellama',
-    temperature: 0.3,
-    maxTokens: 4000,
-  }),
-  validateProviderConfig: () => ({ ok: true }),
-}));
+vi.mock('../src/utils/config', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/utils/config')>();
+  return {
+    ...actual,
+    getLLMConfig: () => ({
+      provider: 'ollama' as const,
+      apiKey: '',
+      model: 'codellama',
+      temperature: 0.3,
+      maxTokens: 4000,
+    }),
+    validateProviderConfig: () => ({ ok: true as const }),
+  };
+});
 
 vi.mock('../src/llm/index', () => ({
   createProvider: () => ({

@@ -44,6 +44,7 @@ vi.mock('../src/llm/index', () => ({
 import { ExecutionLedger } from '../src/cil/execution-ledger';
 import { JobLoop } from '../src/cil/job-loop';
 import { getCodeThonHome } from '../src/utils/home';
+import { canonicalProjectKey } from '../src/utils/config';
 
 let tmp: string;
 
@@ -100,7 +101,7 @@ describe('JobLoop budgets', () => {
       'TOOL_CALL: {"id":"1","tool":"read_file","args":{"path":"missing-a.txt"}}',
       'TOOL_CALL: {"id":"2","tool":"read_file","args":{"path":"missing-b.txt"}}',
     ];
-    const key = crypto.createHash('sha256').update(path.resolve(work)).digest('hex').slice(0, 16);
+    const key = crypto.createHash('sha256').update(canonicalProjectKey(work)).digest('hex').slice(0, 16);
     const checkpointPath = path.join(getCodeThonHome(), 'checkpoints', `execute-${key}.json`);
 
     const loop = new JobLoop(work, 5, false, false, false, { maxTokens: 1000 });

@@ -11,16 +11,20 @@ const mockState = vi.hoisted(() => ({
   capturedContent: null as string | null,
 }));
 
-vi.mock('../src/utils/config', () => ({
-  getLLMConfig: () => ({
-    provider: 'openai',
-    apiKey: 'test-key',
-    model: 'test-model',
-    temperature: 0.3,
-    maxTokens: 4000,
-  }),
-  validateProviderConfig: () => ({ ok: true }),
-}));
+vi.mock('../src/utils/config', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/utils/config')>();
+  return {
+    ...actual,
+    getLLMConfig: () => ({
+      provider: 'openai' as const,
+      apiKey: 'test-key',
+      model: 'test-model',
+      temperature: 0.3,
+      maxTokens: 4000,
+    }),
+    validateProviderConfig: () => ({ ok: true as const }),
+  };
+});
 
 vi.mock('../src/llm/index', () => ({
   createProvider: () => ({
@@ -46,6 +50,7 @@ vi.mock('../src/llm/index', () => ({
 import { AgentRuntime } from '../src/runtime/agent-runtime';
 import { ExecutionJournal } from '../src/journal/execution-journal';
 import { getCodeThonHome } from '../src/utils/home';
+import { canonicalProjectKey } from '../src/utils/config';
 import { JobLoop } from '../src/cil/job-loop';
 import { TEMPLATES } from '../src/templates/templates';
 import { redactSecrets } from '../src/security/redact';
@@ -154,7 +159,7 @@ describe('JobLoop checkpoint relocation, redaction and pruning', () => {
       'TOOL_CALL: {"id":"1","tool":"read_file","args":{"path":"missing-a.txt"}}',
       'TOOL_CALL: {"id":"2","tool":"read_file","args":{"path":"missing-b.txt"}}',
     ];
-    const key = crypto.createHash('sha256').update(path.resolve(testDir)).digest('hex').slice(0, 16);
+    const key = crypto.createHash('sha256').update(canonicalProjectKey(testDir)).digest('hex').slice(0, 16);
     const checkpointPath = path.join(getCodeThonHome(), 'checkpoints', `execute-${key}.json`);
 
     const loop = new JobLoop(testDir, 2);

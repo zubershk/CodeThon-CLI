@@ -65,8 +65,9 @@ function getSessionFile(): string {
   return path.join(getCodeThonHome(), 'sessions.json');
 }
 
-// Fallback for non-repo environments (tests, CLI outside git)
-let _fallbackProjectId: string | null = null;
+// Non-git identity is the deterministic canonical fallback key (see
+// canonicalProjectKey); no identity is kept in process memory, so two
+// processes outside a repo agree across restarts via sessions.json.
 
 interface SessionMap {
   [repoRoot: string]: {
@@ -78,8 +79,9 @@ interface SessionMap {
 function loadSessions(): SessionMap {
   const sessionFile = getSessionFile();
   if (!fs.existsSync(sessionFile)) return {};
+  let parsed: SessionMap;
   try {
-    return JSON.parse(fs.readFileSync(sessionFile, 'utf-8'));
+    parsed = JSON.parse(fs.readFileSync(sessionFile, 'utf-8'));
   } catch {
     // Back up the corrupt file once so the next save cannot silently
     // discard every repo->project mapping without a trace.
@@ -90,14 +92,38 @@ function loadSessions(): SessionMap {
     console.error(`[codethon] warning: corrupt sessions file at ${sessionFile}; backing up to ${backupPath} and starting empty`);
     return {};
   }
+  // Compat shim: legacy entries were keyed by raw unresolved paths.
+  // Normalize to canonical keys on read; on key collision keep the most
+  // recently used entry. The next save persists only canonical keys.
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  const normalized: SessionMap = {};
+  for (const [key, entry] of Object.entries(parsed)) {
+    if (!entry || typeof entry.projectId !== 'string') continue;
+    const canon = normalizeSessionKey(key);
+    const existing = normalized[canon];
+    if (!existing || (entry.lastUsed || '') > (existing.lastUsed || '')) {
+      normalized[canon] = entry;
+    }
+  }
+  return normalized;
 }
 
 function saveSessions(sessions: SessionMap): void {
   writeFileAtomic(getSessionFile(), JSON.stringify(sessions, null, 2));
 }
 
-export function getRepoRoot(startDir?: string): string | null {
-  let dir = startDir ? path.resolve(startDir) : process.cwd();
+function realpathOrResolved(p: string): string {
+  const resolved = path.resolve(p);
+  try { return fs.realpathSync(resolved); } catch { return resolved; }
+}
+
+/**
+ * Canonical worktree root for startDir: walk up from the realpath of the
+ * start directory to the first entry containing a .git entry (a directory
+ * in a normal clone, a file in a linked worktree). Null outside a worktree.
+ */
+function findWorktreeRoot(startDir?: string): string | null {
+  let dir = realpathOrResolved(startDir ?? process.cwd());
   while (true) {
     if (fs.existsSync(path.join(dir, '.git'))) return dir;
     const parent = path.dirname(dir);
@@ -106,28 +132,36 @@ export function getRepoRoot(startDir?: string): string | null {
   }
 }
 
+export function getRepoRoot(startDir?: string): string | null {
+  return findWorktreeRoot(startDir);
+}
+
+/**
+ * The one canonical identity key for a project: the realpath of its
+ * worktree root, so symlinks, relative spellings, and subdirectories of
+ * the same repo all resolve to a single key. Outside a git worktree the
+ * key is the realpath of the start directory itself - deterministic across
+ * processes and restarts (persisted via sessions.json), with the documented
+ * limitation that sibling subdirectories of a non-git tree are distinct keys.
+ */
+export function canonicalProjectKey(startDir?: string): string {
+  return findWorktreeRoot(startDir) ?? realpathOrResolved(startDir ?? process.cwd());
+}
+
+function normalizeSessionKey(key: string): string {
+  return canonicalProjectKey(key);
+}
+
 export function getSessionProjectId(repoRoot?: string): string | null {
-  const root = repoRoot || getRepoRoot();
-  if (!root) return _fallbackProjectId;
-  const sessions = loadSessions();
-  return sessions[root]?.projectId || null;
+  return loadSessions()[canonicalProjectKey(repoRoot)]?.projectId || null;
 }
 
 export function setSessionProjectId(projectId: string, repoRoot?: string): void {
-  const root = repoRoot || getRepoRoot();
-  if (!root) { _fallbackProjectId = projectId; return; }
   const sessions = loadSessions();
-  sessions[root] = { projectId, lastUsed: new Date().toISOString() };
-
-  // Keep only recent repos (last 10)
-  const entries = Object.entries(sessions).sort((a, b) => b[1].lastUsed.localeCompare(a[1].lastUsed));
-  if (entries.length > 10) {
-    const pruned: SessionMap = {};
-    for (let i = 0; i < 10; i++) pruned[entries[i][0]] = entries[i][1];
-    saveSessions(pruned);
-  } else {
-    saveSessions(sessions);
-  }
+  sessions[canonicalProjectKey(repoRoot)] = { projectId, lastUsed: new Date().toISOString() };
+  // No silent pruning: retention/GC is an explicit, reported policy
+  // (P2 hardening slice), never a side effect of registering a repo.
+  saveSessions(sessions);
 }
 
 export function listRecentRepos(): { repoRoot: string; projectId: string; lastUsed: string }[] {
@@ -140,28 +174,18 @@ export function listRecentRepos(): { repoRoot: string; projectId: string; lastUs
 // ─── Backward compat shims ─────────────────────────────────────────
 
 export function getCurrentProjectId(): string | null {
-  const root = getRepoRoot();
-  if (!root) return _fallbackProjectId;
-  return getSessionProjectId(root);
+  return getSessionProjectId();
 }
 
 export function setCurrentProjectId(projectId: string | null, repoRoot?: string): void {
-  const root = repoRoot || getRepoRoot();
-  if (!root) { _fallbackProjectId = projectId; return; }
+  const key = canonicalProjectKey(repoRoot);
   const sessions = loadSessions();
   if (projectId) {
-    sessions[root] = { projectId, lastUsed: new Date().toISOString() };
+    sessions[key] = { projectId, lastUsed: new Date().toISOString() };
   } else {
-    delete sessions[root];
+    delete sessions[key];
   }
-  const entries = Object.entries(sessions).sort((a, b) => b[1].lastUsed.localeCompare(a[1].lastUsed));
-  if (entries.length > 10) {
-    const pruned: SessionMap = {};
-    for (let i = 0; i < 10; i++) pruned[entries[i][0]] = entries[i][1];
-    saveSessions(pruned);
-  } else {
-    saveSessions(sessions);
-  }
+  saveSessions(sessions);
 }
 
 // ─── LLM config ────────────────────────────────────────────────────
