@@ -5,6 +5,9 @@ import { ProjectAnalyzer } from '../agents/project-analyzer';
 import { StateManager } from '../cil/state-manager';
 import { stripAnsi, truncateText } from '../ui/terminal-text';
 import { sanitizeEnv } from '../utils/env';
+import { getLLMConfig } from '../utils/config';
+import { getDefaultModelId } from '../llm/model-registry';
+import { resolveModelWindow } from './context-manager';
 
 export interface ExecutionContextSnapshot {
   generatedAt: string;
@@ -20,6 +23,8 @@ export interface ExecutionContextSnapshot {
   memoryEntries: string[];
   tokenEstimate: number;
   contextPercent: number;
+  /** Active model's context window the percent is computed against. */
+  contextWindow: number;
   summary: string;
 }
 
@@ -52,7 +57,9 @@ export async function buildExecutionContextSnapshot(goal: string, root = process
   const candidateFiles = rankCandidateFiles(goal, files, changedFiles, Array.from(keyFiles.keys()));
   const memoryEntries = readMemoryEntries(goal);
   const tokenEstimate = estimateTokens(goal, candidateFiles, memoryEntries, packageInfo.scripts, techStack);
-  const contextPercent = Math.min(100, Math.round((tokenEstimate / 128000) * 100));
+  const llmConfig = getLLMConfig();
+  const contextWindow = resolveModelWindow(llmConfig.provider, llmConfig.model || getDefaultModelId(llmConfig.provider)).contextWindow;
+  const contextPercent = Math.min(100, Math.round((tokenEstimate / contextWindow) * 100));
   const projectName = path.basename(root);
 
   return {
@@ -69,6 +76,7 @@ export async function buildExecutionContextSnapshot(goal: string, root = process
     memoryEntries,
     tokenEstimate,
     contextPercent,
+    contextWindow,
     summary: summarizeSnapshot(projectName, techStack, candidateFiles, changedFiles, memoryEntries),
   };
 }
@@ -79,7 +87,7 @@ export function formatExecutionContextForPrompt(snapshot: ExecutionContextSnapsh
     `Generated: ${snapshot.generatedAt}`,
     `Repository: ${snapshot.root}`,
     `Detected Stack: ${snapshot.techStack.join(', ') || 'Unknown'}`,
-    `Estimated Context Use: ${snapshot.contextPercent}% (${snapshot.tokenEstimate.toLocaleString()} tokens)`,
+    `Estimated Context Use: ${snapshot.contextPercent}% (${snapshot.tokenEstimate.toLocaleString()} of ${snapshot.contextWindow.toLocaleString()} tokens)`,
     '',
     '### Task-Relevant Files',
     ...listOrNone(snapshot.candidateFiles, 18),
