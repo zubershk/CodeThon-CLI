@@ -12,6 +12,7 @@ export interface ExecutionCheck {
   label: string;
   success: boolean;
   detail: string;
+  command?: string;
 }
 
 export interface ExecutionSnapshot {
@@ -40,11 +41,14 @@ export class ExecutionLedger {
   private toolCount = 0;
   private readonly requestedFiles: string[];
 
-  constructor(private readonly goal: string) {
+  constructor(
+    private readonly goal: string,
+    private readonly requiredVerificationCommands: string[] = [],
+  ) {
     this.requestedFiles = this.extractRequestedFiles(goal);
   }
 
-  recordResult(result: ToolResult): void {
+  recordResult(result: ToolResult, command?: string): void {
     this.toolCount++;
 
     if (result.error) {
@@ -54,6 +58,7 @@ export class ExecutionLedger {
         label: this.humanTool(result.tool),
         success: false,
         detail: result.error,
+        ...(command ? { command } : {}),
       });
       return;
     }
@@ -75,6 +80,7 @@ export class ExecutionLedger {
       label: this.humanTool(result.tool),
       success: true,
       detail: this.summarizeOutput(result.output),
+      ...(command ? { command } : {}),
     });
   }
 
@@ -105,7 +111,14 @@ export class ExecutionLedger {
       hasVerificationIntent: VERIFY_RE.test(lower),
       hasDocumentIntent: DOCUMENT_RE.test(lower),
       requestedArtifactsReady: this.requestedFiles.length > 0 && this.allRequestedFilesWritten(realArtifacts),
-      successfulVerifier: this.checks.some(check => check.success && check.tool === 'run_command'),
+      missingRequiredVerifications: this.requiredVerificationCommands.filter(required =>
+        !this.checks.some(check => check.success && check.tool === 'run_command' && (check.command || '').includes(required)),
+      ),
+      successfulVerifier: this.requiredVerificationCommands.length > 0
+        ? this.requiredVerificationCommands.every(required =>
+            this.checks.some(check => check.success && check.tool === 'run_command' && (check.command || '').includes(required)),
+          )
+        : this.checks.some(check => check.success && check.tool === 'run_command'),
       // A failure only blocks while it is still the latest outcome for its
       // tool: a later success of the same tool (self-repair) clears it.
       blockingErrors: (() => {
@@ -128,7 +141,13 @@ export class ExecutionLedger {
     const missing: string[] = [];
     if (a.realArtifacts.length === 0) missing.push('no files have been written yet');
     if (a.blockingErrors.length > 0) missing.push(`unresolved errors: ${a.blockingErrors.slice(-3).join('; ')}`);
-    if (a.hasVerificationIntent && !a.successfulVerifier) missing.push('a successful verification command (build/test/lint/typecheck) has not run yet');
+    if (a.hasVerificationIntent && !a.successfulVerifier) {
+      if (a.missingRequiredVerifications.length > 0) {
+        missing.push(`missing successful verification command(s): ${a.missingRequiredVerifications.join(', ')}`);
+      } else {
+        missing.push('a successful verification command (build/test/lint/typecheck) has not run yet');
+      }
+    }
     if (!a.hasVerificationIntent && a.realArtifacts.length > 0 && !(a.requestedArtifactsReady || (a.hasCreateIntent && a.hasDocumentIntent))) {
       missing.push('the requested deliverables have not all been written yet');
     }
@@ -171,6 +190,7 @@ export class ExecutionLedger {
     return [
       'Execution evidence so far:',
       artifacts.length > 0 ? `- Files delivered: ${artifacts.join(', ')}` : '- Files delivered: none yet',
+      this.requiredVerificationCommands.length > 0 ? `- Required verification commands: ${this.requiredVerificationCommands.join(', ')}` : '',
       checks.length > 0 ? `- Recent checks: ${checks.join(' | ')}` : '',
       snapshot.errors.length > 0 ? `- Open issues: ${snapshot.errors.slice(-4).join(' | ')}` : '',
       'Completion rule: if the requested deliverables are present and no required verification is missing, output DONE: with a concise user-facing summary now. Continue only for missing files, failed checks, or explicit verification work.',
