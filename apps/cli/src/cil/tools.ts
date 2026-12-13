@@ -289,6 +289,9 @@ export class ToolExecutor {
 
   getProjectRoot(): string { return this.projectRoot; }
 
+  /** Live session todo list (consumed by compaction summaries). */
+  getTodos(): readonly TodoItem[] { return this.todos; }
+
   private stringArg(call: ToolCall, keys: string[], arrayKeys: string[] = []): string | null {
     const args = call.args || {};
     for (const key of keys) {
