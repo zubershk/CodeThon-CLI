@@ -33,6 +33,7 @@ export { profileCommand } from './profile';
 export { checkpointCommand, checkpointCommandWithFlags } from './checkpoint';
 export { inspectCommand, replayCommand } from './journal';
 export { sessionsCommand, sessionsCliCommand, sessionsExportCommand } from './sessions';
+export { approvalsCommand } from './approvals';
 export { graphCommand } from './graph';
 export { memoryCommand } from './memory';
 export { onboardCommand } from './onboard';

@@ -41,6 +41,7 @@ import {
   profileCommand,
   checkpointCommand,
   sessionsCliCommand,
+  approvalsCommand,
   inspectCommand,
   replayCommand,
   graphCommand,
@@ -491,6 +492,12 @@ program
   .option('--out <file>', 'write the export to a file instead of stdout')
   .action((args: string[], opts?: { prune?: boolean; export?: boolean; format?: string; out?: string }) => runHandler(() =>
     sessionsCliCommand(args || [], { prune: opts?.prune === true, export: opts?.export === true, format: opts?.format, out: opts?.out })));
+
+program
+  .command('approvals')
+  .description('List or revoke saved approval rules for this project')
+  .argument('[args...]', 'subcommand args: list | revoke <rule-id>')
+  .action((args: string[]) => runHandler(() => approvalsCommand(args || [])));
 
 program
   .command('replay')

@@ -92,6 +92,7 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
       { name: 'git', usage: 'git', slash: '/git', description: 'Git status, diff, branch, review, and PR helpers.', category: 'Inspect' },
       { name: 'test', usage: 'test', slash: '/test', description: 'Generate tests, inspect coverage, and run test workflows.', category: 'Inspect' },
       { name: 'sessions', usage: 'sessions [export <id> [--format md|json] [--out <file>] | --prune]', slash: '/sessions', description: 'List persisted sessions, prune expired ones, or export a transcript.', category: 'Inspect' },
+      { name: 'approvals', usage: 'approvals [list | revoke <rule-id>]', slash: '/approvals', description: 'List or revoke saved approval rules for this project.', category: 'Inspect' },
       { name: 'inspect', usage: 'inspect [runId]', slash: '/inspect [runId]', description: 'Inspect a persisted execution journal.', category: 'Inspect' },
       { name: 'replay', usage: 'replay [runId]', slash: '/replay [runId]', description: 'Replay an execution event timeline.', category: 'Inspect' },
     ],

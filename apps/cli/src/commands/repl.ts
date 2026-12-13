@@ -24,7 +24,7 @@ import {
   clearCommand, diffCommand, analyticsCommand, analyzeCommand, buildCommand, autofixCommand, runCommand,
   executeCommand, doctorCommand, explainCommand, summarizeCommand, recoverCommand,
   gitCommand, testGenCommand, profileCommand, checkpointCommand, inspectCommand, replayCommand, graphCommand, memoryCommand, onboardCommand,
-  authAddCommand, authListCommand, authTestCommand, authSwitchCommand, authRemoveCommand, authLogoutCommand, sessionsCommand,
+  authAddCommand, authListCommand, authTestCommand, authSwitchCommand, authRemoveCommand, authLogoutCommand, sessionsCommand, approvalsCommand,
 } from './index';
 import { showCategorizedReplHelp } from '../utils/help';
 import { PromptCancelledError, promptConfirm, promptLine, resetSimplePromptSession } from '../utils/prompt';
@@ -59,7 +59,7 @@ const CMD_HANDLERS: Record<string, (...a: any[]) => any> = {
   '/autofix': autofixCommand, '/status': statusCommand, '/memory': memoryCommand,
   '/analytics': analyticsCommand, '/graph': graphCommand,
   '/git': gitCommand, '/test': testGenCommand, '/profile': profileCommand,
-  '/checkpoint': checkpointCommand, '/sessions': sessionsCommand, '/inspect': inspectCommand, '/replay': replayCommand,
+  '/checkpoint': checkpointCommand, '/sessions': sessionsCommand, '/approvals': approvalsCommand, '/inspect': inspectCommand, '/replay': replayCommand,
   '/auto': executeCommand, '/onboard': onboardCommand,
 };
 
@@ -80,7 +80,7 @@ const CT_HANDLERS: Record<string, { fn: (...a: any[]) => any; needsArg: boolean 
   explain: { fn: explainCommand, needsArg: true },
   git: { fn: gitCommand, needsArg: false }, test: { fn: testGenCommand, needsArg: false },
   profile: { fn: profileCommand, needsArg: false }, checkpoint: { fn: checkpointCommand, needsArg: false },
-  sessions: { fn: sessionsCommand, needsArg: false }, inspect: { fn: inspectCommand, needsArg: false }, replay: { fn: replayCommand, needsArg: false },
+  sessions: { fn: sessionsCommand, needsArg: false }, approvals: { fn: approvalsCommand, needsArg: false }, inspect: { fn: inspectCommand, needsArg: false }, replay: { fn: replayCommand, needsArg: false },
   memory: { fn: memoryCommand, needsArg: false }, analytics: { fn: analyticsCommand, needsArg: false }, graph: { fn: graphCommand, needsArg: false },
   onboard: { fn: onboardCommand, needsArg: false },
   auth: { fn: authListCommand, needsArg: false },

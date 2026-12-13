@@ -150,7 +150,7 @@ export class ScrollbackPresenter {
       req.targetPath ? `  ${truncateText(req.targetPath, 100)}` : null,
       req.command ? `  $ ${truncateText(req.command, 100)}` : null,
       ...(req.diffSummary ? req.diffSummary.split('\n').slice(0, 30).map(l => this.mode.surface === 'screen-reader' ? `  ${l}` : `  │ ${l}`) : []),
-      '  [y] approve · anything else rejects',
+      '  [y] approve · [always] approve + remember · [reject-all] reject all · anything else rejects',
     ];
     this.writeBlock(lines.filter(Boolean).join('\n') + '\n');
   }
