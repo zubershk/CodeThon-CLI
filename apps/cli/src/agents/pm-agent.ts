@@ -1,6 +1,5 @@
 import { BaseAgent } from './base-agent';
 import { PM_AGENT_PROMPT } from '../prompts';
-import type { AgentOutput } from '@codethon/shared-types';
 import { StateManager } from '../cil/state-manager';
 
 export class PMAgent extends BaseAgent {
@@ -11,16 +10,13 @@ export class PMAgent extends BaseAgent {
     this.state = new StateManager();
   }
 
-  async run(userInput?: string): Promise<AgentOutput> {
-    const output = await super.run('roadmap', userInput);
-    // Extract and save roadmap structure
+  protected override async onComplete(response: string): Promise<void> {
     const project = this.state.getProjectOrThrow();
     project.roadmap = {
       milestones: [],
-      overview: output.summary,
+      overview: this.extractSummary(response),
       generatedAt: new Date().toISOString(),
     };
     this.state.saveRoadmap(project.roadmap);
-    return output;
   }
 }

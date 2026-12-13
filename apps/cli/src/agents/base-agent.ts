@@ -5,9 +5,7 @@ import { getLLMConfig, validateProviderConfig } from '../utils/config';
 import { formatApiError, friendlyAgentError, isAuthError } from '../utils/api-error';
 import { SYSTEM_PROMPT } from '../prompts';
 import { ContextBuilder } from '../cil/context-builder';
-import { TOOL_DEFINITIONS, ToolExecutor, formatToolCallForPrompt } from '../cil/tools';
-import type { ToolCall, ToolResult } from '../cil/tools';
-import { parseTextToolCalls } from '../cil/text-tool-protocol';
+import { ToolExecutor } from '../cil/tools';
 
 export class BaseAgentError extends Error {
   constructor(msg: string, public readonly cause?: unknown) {
@@ -31,29 +29,18 @@ export class BaseAgent {
   protected systemPrompt: string;
   protected contextBuilder: ContextBuilder;
   protected toolExecutor: ToolExecutor | null = null;
-  protected enableTools: boolean;
 
-  constructor(agentPrompt: string, useTools = false) {
+  // `useTools` is deprecated and ignored: tool execution belongs to the
+  // JobLoop runtime (native or text-shim), not persona agents. Kept in the
+  // signature for call-site compatibility.
+  constructor(agentPrompt: string, _useTools = false) {
     const config = getLLMConfig();
     try {
       this.provider = createProvider(config);
     } catch (e) {
       // provider creation will fail at runtime when used
     }
-    this.enableTools = useTools;
-    let fullPrompt = `${SYSTEM_PROMPT}\n\n${agentPrompt}`;
-
-    if (useTools) {
-      fullPrompt += `\n\nYou have access to tools. To call a tool, output exactly one line in this format:
-TOOL_CALL: {"id":"<unique-id>","tool":"<tool-name>","args":{...}}
-
-The tools available are:
-${formatToolCallForPrompt()}
-
-After your tool call, you will receive the result and can continue. You can make multiple tool calls. When done, provide your final answer.`;
-    }
-
-    this.systemPrompt = fullPrompt;
+    this.systemPrompt = `${SYSTEM_PROMPT}\n\n${agentPrompt}`;
     this.contextBuilder = new ContextBuilder();
   }
 
@@ -88,19 +75,9 @@ After your tool call, you will receive the result and can continue. You can make
       wrapProviderError(e);
     }
 
-    if (this.enableTools && this.toolExecutor) {
-      try {
-        const finalContent = await this.runWithTools(provider, messages);
-        return {
-          summary: this.extractSummary(finalContent),
-          details: finalContent,
-          data: { raw: finalContent },
-        };
-      } catch (e) { wrapProviderError(e); }
-    }
-
     try {
       const response = await provider.generate({ messages });
+      await this.onComplete(response.content);
       return {
         summary: this.extractSummary(response.content),
         details: response.content,
@@ -123,13 +100,6 @@ After your tool call, you will receive the result and can continue. You can make
       wrapProviderError(e);
     }
 
-    if (this.enableTools && this.toolExecutor) {
-      try {
-        const full = await this.runWithTools(provider, messages, onToken);
-        return full;
-      } catch (e) { wrapProviderError(e); }
-    }
-
     try {
       if (provider.stream) {
         let full = '';
@@ -137,64 +107,19 @@ After your tool call, you will receive the result and can continue. You can make
           full += token;
           onToken(token);
         }
+        await this.onComplete(full);
         return full;
       }
 
       const response = await provider.generate({ messages });
       onToken(response.content);
+      await this.onComplete(response.content);
       return response.content;
     } catch (e) { wrapProviderError(e); }
   }
 
-  private async runWithTools(provider: LLMProvider, messages: LLMMessage[], onToken?: (token: string) => void): Promise<string> {
-    const MAX_TOOL_LOOPS = 8;
-    let fullResponse = '';
-
-    for (let loop = 0; loop < MAX_TOOL_LOOPS; loop++) {
-      let response: string;
-      if (provider.stream && loop === 0) {
-        let acc = '';
-        for await (const token of provider.stream({ messages })) {
-          acc += token;
-          onToken?.(token);
-        }
-        response = acc;
-      } else {
-        const result = await provider.generate({ messages });
-        response = result.content;
-        if (onToken && loop === 0) {
-          onToken(response);
-        }
-      }
-
-      const toolCalls = parseTextToolCalls(response);
-      if (toolCalls.length === 0) {
-        fullResponse = response;
-        break;
-      }
-
-      const results = await Promise.all(
-        toolCalls.map(call => this.toolExecutor!.execute(call))
-      );
-
-      messages.push({ role: 'assistant', content: response });
-      for (const result of results) {
-        const tag = result.error ? 'TOOL_ERROR' : 'TOOL_RESULT';
-        messages.push({
-          role: 'user',
-          content: `${tag}: ${JSON.stringify(result)}`,
-        });
-        if (onToken) {
-          onToken(`\n  ${result.error ? '\u2717' : '\u2713'} [${result.tool}] ${result.output.slice(0, 100)}${result.output.length > 100 ? '...' : ''}\n`);
-        }
-      }
-
-      fullResponse = response;
-    }
-
-    return fullResponse;
-  }
-
+  /** Post-generation persistence hook. Subclasses override to save structured output (roadmap/architecture) regardless of run() vs runStream(). */
+  protected async onComplete(_response: string): Promise<void> {}
   protected extractSummary(content: string): string {
     const lines = content.split('\n').filter((l) => l.trim());
     for (const line of lines) {

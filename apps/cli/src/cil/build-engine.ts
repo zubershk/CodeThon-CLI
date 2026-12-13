@@ -36,6 +36,51 @@ interface BuildAction {
   newString?: string;
 }
 
+const BUILD_PLAN_SCHEMA = {
+  type: 'object',
+  properties: {
+    goal: { type: 'string' },
+    steps: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          type: { type: 'string', enum: ['create', 'modify', 'delete', 'install', 'command'] },
+          file: { type: 'string' },
+          description: { type: 'string' },
+          code: { type: 'string' },
+          command: { type: 'string' },
+        },
+        required: ['type', 'description'],
+      },
+    },
+  },
+  required: ['goal', 'steps'],
+} as const;
+
+const FIX_PLAN_SCHEMA = {
+  type: 'object',
+  properties: {
+    actions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          type: { type: 'string', enum: ['file', 'shell'] },
+          description: { type: 'string' },
+          filePath: { type: 'string' },
+          content: { type: 'string' },
+          command: { type: 'string' },
+          oldString: { type: 'string' },
+          newString: { type: 'string' },
+        },
+        required: ['type', 'description'],
+      },
+    },
+  },
+  required: ['actions'],
+} as const;
+
 export class BuildEngine {
   private analyzer: ProjectAnalyzer;
   private provider: LLMProvider;
@@ -268,7 +313,7 @@ IMPORTANT: Generate COMPLETE file contents in "code" field.
 For "create", provide the full file content.
 For "modify", read the existing file first and update it.
 
-Return ONLY valid JSON. No markdown backticks.`,
+Your reply is constrained to the build_plan schema.`,
     ].join('\n');
 
     const messages: LLMMessage[] = [
@@ -277,16 +322,29 @@ Return ONLY valid JSON. No markdown backticks.`,
     ];
 
     try {
+      if (this.provider.generateObject) {
+        const structured = await this.provider.generateObject<BuildPlan>({
+          messages,
+          schema: BUILD_PLAN_SCHEMA,
+          schemaName: 'build_plan',
+          temperature: 0.2,
+          maxTokens: 8000,
+        });
+        const plan = structured.object;
+        if (!plan || typeof plan.goal !== 'string' || !Array.isArray(plan.steps)) {
+          throw new Error('Build plan object is missing goal/steps');
+        }
+        return plan;
+      }
       const response = await this.provider.generate({ messages, temperature: 0.2, maxTokens: 8000 });
       const json = response.content.replace(/```json\s*|\s*```/g, '').trim();
-      return JSON.parse(json) as BuildPlan;
-    } catch {
-      return {
-        goal,
-        steps: [
-          { type: 'create', file: 'README.md', description: 'Create README', code: `# ${analysis.name}\n\n${goal}\n` },
-        ],
-      };
+      const plan = JSON.parse(json) as BuildPlan;
+      if (!plan || typeof plan.goal !== 'string' || !Array.isArray(plan.steps)) {
+        throw new Error('Build plan object is missing goal/steps');
+      }
+      return plan;
+    } catch (e: any) {
+      throw new Error(`Build plan generation failed: ${e?.message || String(e)}`);
     }
   }
 
@@ -338,11 +396,27 @@ Return ONLY valid JSON. No markdown backticks.`,
     ];
 
     try {
+      if (this.provider.generateObject) {
+        const structured = await this.provider.generateObject<{ actions: BuildAction[] }>({
+          messages,
+          schema: FIX_PLAN_SCHEMA,
+          schemaName: 'fix_plan',
+          temperature: 0.1,
+          maxTokens: 8000,
+        });
+        if (!structured.object || !Array.isArray(structured.object.actions)) {
+          throw new Error('Fix plan object is missing actions');
+        }
+        return structured.object.actions;
+      }
       const response = await this.provider.generate({ messages, temperature: 0.1, maxTokens: 8000 });
       const json = response.content.replace(/```json\s*|\s*```/g, '').trim();
-      return JSON.parse(json) as BuildAction[];
-    } catch {
-      return [];
+      const parsed = JSON.parse(json);
+      const actions = Array.isArray(parsed) ? parsed : parsed?.actions;
+      if (!Array.isArray(actions)) throw new Error('Fix plan is not an actions array');
+      return actions as BuildAction[];
+    } catch (e: any) {
+      throw new Error(`Fix plan generation failed: ${e?.message || String(e)}`);
     }
   }
 
