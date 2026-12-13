@@ -14,6 +14,7 @@ import { truncateText } from '../ui/terminal-text';
 import { CODETHON_VERSION } from '../utils/version';
 import { maybeGenerateSessionTitle } from '../sessions/auto-title';
 import { discoverUserCommands, resolveUserCommandInvocation } from '../commands/markdown-commands';
+import { discoverSkills, resolveSkillInvocation } from '../skills/skills';
 
 /**
  * ACP (Agent Client Protocol) agent over stdio (#128): NDJSON
@@ -348,9 +349,15 @@ export class AcpServer {
           description: c.description || `User command /${c.name}`,
         }))
       : [];
+    const skills = session
+      ? [...discoverSkills({ cwd: session.cwd }).values()].map((s) => ({
+          name: s.name,
+          description: s.description || `Skill ${s.name}`,
+        }))
+      : [];
     this.sessionUpdate(sessionId, {
       sessionUpdate: 'available_commands_update',
-      availableCommands: [{ name: 'compact', description: 'Compact the session' }, ...userCommands],
+      availableCommands: [{ name: 'compact', description: 'Compact the session' }, ...userCommands, ...skills],
     });
   }
 
@@ -744,6 +751,12 @@ export class AcpServer {
             }
           } else {
             promptText = invocation.text;
+          }
+        } else {
+          // Skills (#151): `/skill-name rest` prepends the skill body.
+          const skillInvocation = resolveSkillInvocation(promptText, discoverSkills({ cwd: session.cwd }));
+          if (skillInvocation) {
+            promptText = skillInvocation.text;
           }
         }
       }

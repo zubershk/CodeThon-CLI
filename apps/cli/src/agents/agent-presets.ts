@@ -87,7 +87,7 @@ export function parseAgentPresetFile(
   };
 }
 
-function collectMarkdownFiles(dir: string, out: string[] = []): string[] {
+export function collectMarkdownFiles(dir: string, out: string[] = []): string[] {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });

@@ -300,6 +300,10 @@ Reusable subagent presets live in `.codethon/agents/*.md` (project, walking up f
 
 User commands live in `.codethon/commands/*.md` (project, walking up from the cwd; nearest wins) and `~/.codethon/commands/*.md` (global). Frontmatter: `description`, `agent` (preset name), `model` (`provider/model`). The body is a prompt template with `$ARGUMENTS` and `$1..$9` expansion (whitespace-split). Built-ins always win name collisions. Plain commands expand into a normal prompt; commands with `agent`/`model` run through the execute path with the preset's context/model applied. Templates are prompts only — shell-output injection is not supported. Editor-protocol sessions list user commands in `available_commands_update` and expand `/name args` prompts the same way.
 
+### Skills
+
+Skills are reusable instruction bundles at `.codethon/skills/<name>/SKILL.md` (project, walking up from the cwd; nearest wins) and `~/.codethon/skills/<name>/SKILL.md` (global). Frontmatter: `name` (defaults to the directory name), `description`. Invoke as `/<name> <rest...>` in the REPL or an editor-protocol prompt: the skill body is prepended as context and the remainder becomes the prompt. Skills shape prompts only — they carry no execution semantics of their own.
+
 ### Saved approvals
 
 Answer `always` at an approval prompt to persist an allow rule (`~/.codethon/approvals.json`, project-scoped). Deny rules always win over allows, `reject-all` denies every pending prompt, and print mode ignores rules (it always denies). Manage rules with:
