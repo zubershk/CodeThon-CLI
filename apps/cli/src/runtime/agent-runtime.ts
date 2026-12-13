@@ -323,6 +323,24 @@ export class AgentRuntime {
     this.emit('STEERING_INJECTED', `Steering applied: ${text.slice(0, 80)}`, { data: { text } });
   }
 
+  /** Subagent lifecycle (#123): journaled so delegated work is auditable. */
+  emitSubagentEvent(event: { kind: 'started' | 'completed' | 'failed'; prompt: string; title?: string; sessionId?: string; success?: boolean; summary?: string; iterations?: number }): void {
+    const type = event.kind === 'started' ? 'SUBAGENT_STARTED' : event.kind === 'completed' ? 'SUBAGENT_COMPLETED' : 'SUBAGENT_FAILED';
+    const label = event.title || event.prompt;
+    const message = event.kind === 'started'
+      ? `Subagent started: ${label.slice(0, 80)}`
+      : `Subagent ${event.kind}: ${label.slice(0, 60)}${event.summary ? ` — ${event.summary.slice(0, 80)}` : ''}`;
+    this.emit(type, message, {
+      data: {
+        sessionId: event.sessionId,
+        title: event.title,
+        prompt: event.prompt.slice(0, 200),
+        success: event.success,
+        iterations: event.iterations,
+      },
+    });
+  }
+
   private markSessionStatus(status: SessionStatus): void {
     try { this.sessionStore.updateMeta(this.sessionMeta.sessionId, { status }); } catch { /* best effort */ }
   }
