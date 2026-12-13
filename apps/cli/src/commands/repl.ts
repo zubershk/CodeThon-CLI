@@ -233,7 +233,9 @@ export function historyFromSession(loaded: LoadedSession): LLMMessage[] {
 function latestReplSessionId(store: SessionStore): string | undefined {
   const candidates = store.listSessions()
     .filter(m => m.kind === 'repl')
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)
+      || b.createdAt.localeCompare(a.createdAt)
+      || b.sessionId.localeCompare(a.sessionId));
   return candidates[0]?.sessionId;
 }
 
