@@ -31,6 +31,18 @@ vi.mock('../src/llm/index', () => ({
     supportsTools: mockState.mode === 'abort',
     streamEvents: async function* (req: { abortSignal?: AbortSignal }) {
       mockState.capturedSignal = req.abortSignal ?? null;
+      if (mockState.mode === 'retry-text') {
+        // The text path now consumes the typed stream (finish carries
+        // usage); mirror the legacy stream mock's retry sequence here.
+        mockState.streamAttempts++;
+        if (mockState.streamAttempts === 1) {
+          yield { type: 'text', text: 'partial-' };
+          throw mockState.make503();
+        }
+        yield { type: 'text', text: 'TOOL_CALL: {"id":"1","tool":"write_file","args":{"path":"dup.txt","content":"dup content"}}' };
+        yield { type: 'finish', finishReason: 'stop' };
+        return;
+      }
       yield { type: 'text', text: 'partial' };
       await new Promise<void>((_, reject) => {
         if (req.abortSignal?.aborted) {

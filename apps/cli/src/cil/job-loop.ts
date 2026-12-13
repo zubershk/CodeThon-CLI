@@ -1,6 +1,8 @@
 import { createProvider, LLMRouter, CostTracker } from '../llm/index';
 import type { LLMProvider, LLMMessage, LLMUsage } from '../llm/index';
 import { canonicalProjectKey, getLLMConfig, validateProviderConfig } from '../utils/config';
+import { getModelInfo } from '../llm/model-registry';
+import type { ProviderType } from '../llm/providers/index';
 import { ToolExecutor, toProviderToolDefinitions, isParallelSafeTool } from './tools';
 import type { ToolCall, ToolResult } from './tools';
 import { searchWeb, crawlUrl } from '../utils/web-search';
@@ -38,6 +40,29 @@ export interface JobResult {
   errors: string[];
   elapsed: number;
   receipt?: ExecutionReceipt;
+  /** Cumulative usage for the run (seeded totals included on resume). */
+  usage?: TurnUsage;
+}
+
+/**
+ * One generation turn's usage, or the cumulative totals of the same shape.
+ * `estimated` is true when token counts were estimated from text volume
+ * (provider reported none) or when no price source was available for the
+ * dollar figure — never a silent fabricated zero.
+ */
+export interface TurnUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  costUsd: number;
+  estimated: boolean;
+}
+
+export interface JobLoopOptions {
+  /** Called once per generation turn with that turn's usage (e.g. persist to the session store). */
+  onUsageRecord?: (usage: TurnUsage, iteration: number) => void;
+  /** Totals carried over from a previous (persisted) segment of the same run; budgets and results accumulate on top. */
+  initialUsage?: Partial<TurnUsage>;
 }
 
 const EXECUTOR_PROMPT = `You are CodeThon, an autonomous execution agent.
@@ -78,6 +103,18 @@ export interface JobBudgets {
   maxCostUsd?: number;
 }
 
+/** Rough chars→tokens estimator, used only when a provider reports no usage (the turn is then flagged estimated). */
+function estimateTokens(chars: number): number {
+  return Math.ceil(chars / 4);
+}
+
+/** Registry-priced cost for a model, or undefined when the model is unknown to the registry. */
+function registryCostUsd(providerName: string, modelId: string, inputTokens: number, outputTokens: number): number | undefined {
+  const pricing = getModelInfo(providerName as ProviderType, modelId)?.pricing;
+  if (!pricing) return undefined;
+  return (inputTokens * pricing.input + outputTokens * pricing.output) / 1_000_000;
+}
+
 export class JobLoop {
   private provider: LLMProvider | null = null;
   private router: LLMRouter | null = null;
@@ -95,14 +132,30 @@ export class JobLoop {
   private cancelReason: string | null = null;
   private abortController: AbortController | null = null;
   private readonly budgets: JobBudgets;
+  private readonly usageSeed: TurnUsage;
+  private readonly onUsageRecord?: (usage: TurnUsage, iteration: number) => void;
   private tokensUsed = 0;
+  private promptTokensUsed = 0;
+  private completionTokensUsed = 0;
   private costUsedUsd = 0;
+  private usageEstimated = false;
   private ledger: ExecutionLedger | null = null;
   private injectedExecutionContext = '';
 
-  constructor(projectRoot: string, maxIterations = 20, askMode = false, dryRun = false, useFallback = false, budgets: JobBudgets = {}) {
+  constructor(projectRoot: string, maxIterations = 20, askMode = false, dryRun = false, useFallback = false, budgets: JobBudgets = {}, options: JobLoopOptions = {}) {
     this.useFallback = useFallback;
     this.budgets = budgets;
+    this.onUsageRecord = options.onUsageRecord;
+    const seed = options.initialUsage ?? {};
+    const seedPrompt = seed.promptTokens ?? 0;
+    const seedCompletion = seed.completionTokens ?? 0;
+    this.usageSeed = {
+      promptTokens: seedPrompt,
+      completionTokens: seedCompletion,
+      totalTokens: seed.totalTokens ?? seedPrompt + seedCompletion,
+      costUsd: seed.costUsd ?? 0,
+      estimated: seed.estimated ?? false,
+    };
     this.executor = new ToolExecutor(projectRoot, askMode, dryRun);
     this.maxIterations = maxIterations;
 
@@ -144,6 +197,7 @@ export class JobLoop {
       summary,
       errors,
       elapsed: Math.floor((Date.now() - this.startTime) / 1000),
+      usage: this.usageSnapshot(),
     };
   }
 
@@ -342,6 +396,67 @@ export class JobLoop {
     return null;
   }
 
+  private usageSnapshot(): TurnUsage {
+    return {
+      promptTokens: this.promptTokensUsed,
+      completionTokens: this.completionTokensUsed,
+      totalTokens: this.tokensUsed,
+      costUsd: this.costUsedUsd,
+      estimated: this.usageEstimated,
+    };
+  }
+
+  /**
+   * Fold one generation turn into the cumulative counters (budgets read
+   * the same counters) and notify the optional usage sink. Provider-
+   * reported usage is taken as-is; absent usage is estimated from text
+   * volume and flagged. A generation may also carry its own priced cost
+   * (router fallback, priced per actual model) which wins over the
+   * configured provider's getCost.
+   */
+  private accountGeneration(
+    generated: { content: string; usage?: LLMUsage; usageEstimated?: boolean; costUsd?: number },
+    provider: LLMProvider,
+    iteration: number,
+  ): void {
+    let promptTokens: number;
+    let completionTokens: number;
+    let totalTokens: number;
+    let estimated = generated.usageEstimated === true;
+    if (generated.usage) {
+      promptTokens = generated.usage.promptTokens;
+      completionTokens = generated.usage.completionTokens;
+      totalTokens = generated.usage.totalTokens || promptTokens + completionTokens;
+    } else {
+      estimated = true;
+      completionTokens = estimateTokens(generated.content.length);
+      promptTokens = estimateTokens(this.conversation.reduce((s, m) => s + m.content.length, 0));
+      totalTokens = promptTokens + completionTokens;
+    }
+    let costUsd = generated.costUsd;
+    if (costUsd === undefined) {
+      if (typeof provider.getCost === 'function') {
+        costUsd = provider.getCost(promptTokens, completionTokens);
+      } else {
+        costUsd = 0;
+        estimated = true;
+      }
+    }
+    this.promptTokensUsed += promptTokens;
+    this.completionTokensUsed += completionTokens;
+    this.tokensUsed += totalTokens;
+    this.costUsedUsd += costUsd;
+    if (estimated) this.usageEstimated = true;
+    if (this.onUsageRecord) {
+      const turn: TurnUsage = { promptTokens, completionTokens, totalTokens, costUsd, estimated };
+      try {
+        this.onUsageRecord(turn, iteration);
+      } catch (err) {
+        console.error(`[codethon] warning: usage record persistence failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+
   private executionLedger(): ExecutionLedger {
     if (!this.ledger) this.ledger = new ExecutionLedger(this.goal, this.requiredVerificationCommands());
     return this.ledger;
@@ -359,8 +474,11 @@ export class JobLoop {
     this.cancelReason = null;
     this.abortController = new AbortController();
     this.executor.abortSignal = this.abortController.signal;
-    this.tokensUsed = 0;
-    this.costUsedUsd = 0;
+    this.promptTokensUsed = this.usageSeed.promptTokens;
+    this.completionTokensUsed = this.usageSeed.completionTokens;
+    this.tokensUsed = this.usageSeed.totalTokens;
+    this.costUsedUsd = this.usageSeed.costUsd;
+    this.usageEstimated = this.usageSeed.estimated;
     this.ledger = new ExecutionLedger(goal, this.requiredVerificationCommands());
 
     // Fail early if provider can't be initialized
@@ -370,7 +488,7 @@ export class JobLoop {
       const msg = formatApiError(e) || e.message || String(e);
       errors.push(msg);
       onStatus?.({ iteration: 0, phase: 'done', description: msg, done: true, error: msg });
-      return { success: false, iterations: 0, summary: msg, errors, elapsed: 0 };
+      return { success: false, iterations: 0, summary: msg, errors, elapsed: 0, usage: this.usageSnapshot() };
     }
 
     this.projectContext = [
@@ -440,7 +558,7 @@ export class JobLoop {
           error: budgetExceeded,
           totalElapsed: Math.floor((Date.now() - this.startTime) / 1000),
         });
-        return { success: false, iterations: iteration, summary: budgetExceeded, errors, elapsed: Math.floor((Date.now() - this.startTime) / 1000) };
+        return { success: false, iterations: iteration, summary: budgetExceeded, errors, elapsed: Math.floor((Date.now() - this.startTime) / 1000), usage: this.usageSnapshot() };
       }
 
       const iterStart = Date.now();
@@ -459,12 +577,14 @@ export class JobLoop {
         const provider = this.ensureProvider();
         // Buffer tokens per attempt: a retry must never replay tokens the
         // user already saw from the failed attempt.
-        const runGeneration = async (): Promise<{ content: string; toolCalls: ToolCall[] | null; usage?: LLMUsage }> => {
+        const runGeneration = async (): Promise<{ content: string; toolCalls: ToolCall[] | null; usage?: LLMUsage; usageEstimated?: boolean; costUsd?: number }> => {
           const buffered: string[] = [];
           const collect = (token: string) => { buffered.push(token); };
           let resultContent: string;
           let calls: ToolCall[] | null = null;
           let usage: LLMUsage | undefined;
+          let usageEstimated: boolean | undefined;
+          let costUsd: number | undefined;
           if (!this.useFallback && provider.supportsTools && provider.streamEvents) {
             const native = await this.generateNative(collect);
             resultContent = native.content;
@@ -474,19 +594,16 @@ export class JobLoop {
             const generatedText = await this.generateWithStream(collect);
             resultContent = generatedText.content;
             usage = generatedText.usage;
+            usageEstimated = generatedText.usageEstimated;
+            costUsd = generatedText.costUsd;
           }
           for (const token of buffered) onToken?.(token);
-          return { content: resultContent, toolCalls: calls, usage };
+          return { content: resultContent, toolCalls: calls, usage, usageEstimated, costUsd };
         };
         const generated = await this.withRetry(runGeneration, 'LLM generate');
         content = generated.content;
         nativeToolCalls = generated.toolCalls;
-        if (generated.usage) {
-          this.tokensUsed += generated.usage.totalTokens;
-          if (typeof provider.getCost === 'function') {
-            this.costUsedUsd += provider.getCost(generated.usage.promptTokens, generated.usage.completionTokens);
-          }
-        }
+        this.accountGeneration(generated, provider, iteration);
       } catch (e: any) {
         if (this.cancelReason) {
           const summary = this.cancelReason;
@@ -504,7 +621,7 @@ export class JobLoop {
         errors.push(friendly);
         onStatus?.({ iteration, phase: 'done', description: `LLM error: ${e.message}`, done: true, error: e.message });
         this.deleteCheckpoint();
-        return { success: false, iterations: iteration + 1, summary: friendly, errors, elapsed: Math.floor((Date.now() - this.startTime) / 1000) };
+        return { success: false, iterations: iteration + 1, summary: friendly, errors, elapsed: Math.floor((Date.now() - this.startTime) / 1000), usage: this.usageSnapshot() };
       }
 
       if (this.cancelReason) {
@@ -543,7 +660,7 @@ export class JobLoop {
             totalElapsed: elapsed,
           });
           this.deleteCheckpoint();
-          return { success: true, iterations: iteration + 1, summary: receipt.summary, errors, elapsed, receipt };
+          return { success: true, iterations: iteration + 1, summary: receipt.summary, errors, elapsed, receipt, usage: this.usageSnapshot() };
         }
         const missing = this.executionLedger().missingEvidence();
         this.conversation.push({ role: 'assistant', content });
@@ -579,7 +696,7 @@ export class JobLoop {
           error: summary,
           totalElapsed: elapsed,
         });
-        return { success: false, iterations: iteration + 1, summary, errors, elapsed };
+        return { success: false, iterations: iteration + 1, summary, errors, elapsed, usage: this.usageSnapshot() };
       }
 
       if (toolCalls.length > 0) {
@@ -744,6 +861,7 @@ export class JobLoop {
             errors,
             elapsed,
             receipt,
+            usage: this.usageSnapshot(),
           };
         }
 
@@ -777,7 +895,7 @@ export class JobLoop {
       totalElapsed: elapsed,
     });
 
-    return { success: false, iterations: this.maxIterations, summary, errors, elapsed };
+    return { success: false, iterations: this.maxIterations, summary, errors, elapsed, usage: this.usageSnapshot() };
   }
 
   private async generateNative(onToken?: (token: string) => void): Promise<{ content: string; toolCalls: ToolCall[]; usage?: LLMUsage }> {
@@ -810,7 +928,7 @@ export class JobLoop {
     return { content, toolCalls, usage };
   }
 
-  private async generateWithStream(onToken?: (token: string) => void): Promise<{ content: string; usage?: LLMUsage }> {
+  private async generateWithStream(onToken?: (token: string) => void): Promise<{ content: string; usage?: LLMUsage; usageEstimated?: boolean; costUsd?: number }> {
     const provider = this.ensureProvider();
 
     if (this.useFallback && this.router) {
@@ -821,10 +939,15 @@ export class JobLoop {
         { abortSignal: this.abortController?.signal },
       );
 
+      const tokensIn = result.usage?.promptTokens ?? estimateTokens(this.conversation.reduce((s, m) => s + m.content.length, 0));
+      const tokensOut = result.usage?.completionTokens ?? estimateTokens(result.response.length);
+      // Price the model that actually answered, from the registry. A
+      // zero cost here means a genuinely free registry model; an
+      // unregistered model records 0 but flags the turn estimated.
+      const priced = registryCostUsd(result.providerName, result.model, tokensIn, tokensOut);
+      const costUsd = priced ?? 0;
       if (this.costTracker) {
-        const tokensIn = result.usage?.promptTokens ?? Math.ceil(result.response.length / 4);
-        const tokensOut = result.usage?.completionTokens ?? tokensIn;
-        this.costTracker.recordUsage(result.model, result.providerName, tokensIn, tokensOut, 0);
+        this.costTracker.recordUsage(result.model, result.providerName, tokensIn, tokensOut, costUsd);
       }
 
       if (onToken) {
@@ -835,7 +958,44 @@ export class JobLoop {
           onToken(char);
         }
       }
-      return { content: result.response, usage: result.usage };
+      return {
+        content: result.response,
+        usage: {
+          promptTokens: tokensIn,
+          completionTokens: tokensOut,
+          totalTokens: result.usage?.totalTokens || tokensIn + tokensOut,
+        },
+        usageEstimated: !result.usage || priced === undefined,
+        costUsd,
+      };
+    }
+
+    if (onToken && provider.streamEvents) {
+      // Typed stream: text deltas plus a finish event carrying usage.
+      // (Provider stream() is exactly this stream minus the finish
+      // event, which is why the streamed-text path used to lose usage.)
+      let content = '';
+      let usage: LLMUsage | undefined;
+      const stream = provider.streamEvents({
+        messages: this.conversation,
+        temperature: 0.3,
+        maxTokens: 4000,
+        abortSignal: this.abortController?.signal,
+      });
+      for await (const event of stream) {
+        if (this.cancelReason) throw new Error(this.cancelReason);
+        if (event.type === 'text') {
+          content += event.text;
+          onToken(event.text);
+        } else if (event.type === 'finish') {
+          usage = event.usage;
+        } else if (event.type === 'error') {
+          throw event.error;
+        }
+        // tool-call events are not requested in text mode; ignore.
+      }
+      if (this.cancelReason) throw new Error(this.cancelReason);
+      return { content, usage };
     }
 
     if (onToken && provider.stream) {
