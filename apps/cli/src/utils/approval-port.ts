@@ -33,6 +33,27 @@ export function newApprovalId(): string {
   return `appr-${crypto.randomBytes(4).toString('hex')}`;
 }
 
+/**
+ * Print-mode approval port (#106): approvals fail closed regardless of
+ * TTY, with a clear stderr message. Optional callbacks let AgentRuntime
+ * journal REQUESTED/DENIED around the denial (execute path).
+ */
+export class PrintModeApprovalPort implements ApprovalPort {
+  constructor(private readonly opts?: {
+    onRequest?: (req: ApprovalPortRequest) => void;
+    onResolved?: (req: ApprovalPortRequest, granted: boolean, cancelled: boolean) => void;
+    write?: (text: string) => void;
+  }) {}
+
+  async request(req: ApprovalPortRequest, signal?: AbortSignal): Promise<boolean> {
+    this.opts?.onRequest?.(req);
+    const write = this.opts?.write ?? ((text: string) => process.stderr.write(text));
+    write(`  [codethon] approval denied in --print mode: ${req.description}\n`);
+    this.opts?.onResolved?.(req, false, signal?.aborted === true);
+    return false;
+  }
+}
+
 export class CliApprovalPort implements ApprovalPort {
   async request(req: ApprovalPortRequest, signal?: AbortSignal): Promise<boolean> {
     if (signal?.aborted) return false;

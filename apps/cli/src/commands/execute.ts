@@ -8,11 +8,21 @@ import type { ExecutionReceipt } from '../cil/execution-ledger';
 import { AgentRuntime } from '../runtime/agent-runtime';
 import { buildExecutionContextSnapshot, formatExecutionContextForPrompt, type ExecutionContextSnapshot } from '../context/execution-context';
 import { SessionStore } from '../sessions/session-store';
-import { ScrollbackPresenter, resolveDisplayContext } from '../tui/scrollback-presenter';
+import { ScrollbackPresenter, resolveDisplayContext, scrubToolMarkup } from '../tui/scrollback-presenter';
 import { canonicalProjectKey, getLLMConfig } from '../utils/config';
 import { logger } from '../utils';
 import { theme } from '../ui/theme';
 import { stripAnsi, truncateText } from '../ui/terminal-text';
+import { currentDisplayMode } from '../ui/display-mode';
+import { PrintModeApprovalPort } from '../utils/approval-port';
+
+/** Real-stdout writer captured at load, before --print/--output-json redirect wrappers patch process.stdout (#106). */
+const REAL_STDOUT_WRITE = process.stdout.write.bind(process.stdout);
+
+export interface ExecuteCommandOptions {
+  printMode?: boolean;
+  writeStdout?: (text: string) => void;
+}
 
 const HUMAN_TOOL: Record<string, string> = Object.fromEntries(
   listToolRegistrations().map(reg => [reg.name, reg.label]),
@@ -91,8 +101,27 @@ function fmtTime(seconds?: number): string {
 }
 
 function ringTerminal(): void {
+  // Bell follows the resolved display mode (#105): reduced-motion,
+  // dumb, CI, and screen-reader modes are silent. Print mode never
+  // rings (the bell byte would pollute the clean-stdout contract).
+  if (!currentDisplayMode().bell) return;
   if (!process.stdout.isTTY || process.env.CODETHON_NOTIFY === '0') return;
   process.stdout.write('\x07');
+}
+
+/** The only text --print mode writes to stdout (#106): status line, scrubbed summary, session/journal handles. */
+export function formatPrintSummary(
+  result: { success: boolean; iterations: number; elapsed: number; summary: string },
+  sessionId: string,
+  journalPath: string,
+): string {
+  const lines = [
+    `${result.success ? 'Execution complete' : 'Execution incomplete'} · ${result.iterations} step${result.iterations === 1 ? '' : 's'} · ${fmtTime(result.elapsed) || '0s'}`,
+  ];
+  const clean = scrubToolMarkup(result.summary || '');
+  if (clean) lines.push(clean);
+  lines.push(`Session: ${sessionId}`, `Journal: ${journalPath}`);
+  return lines.join('\n') + '\n';
 }
 
 function notifyExecutionResult(result: { success: boolean; iterations: number; elapsed: number; summary: string; receipt?: ExecutionReceipt }): void {
@@ -134,14 +163,24 @@ async function executeLineMode(
   promptContext: string,
   resume?: ExecuteResumeContext,
   presenter: ScrollbackPresenter = new ScrollbackPresenter(resolveDisplayContext()),
+  printMode = false,
+  writeStdout: (text: string) => void = text => { REAL_STDOUT_WRITE(text); },
 ): Promise<CommandResult> {
   const maxIterations = 40;
   const runtime = new AgentRuntime({ cwd: process.cwd(), command: 'execute', goal });
+  // --print (#106): approvals fail closed regardless of TTY, still
+  // journaled as first-class events through the runtime.
+  const approvalPort = printMode
+    ? new PrintModeApprovalPort({
+      onRequest: req => runtime.emitApprovalRequested(req),
+      onResolved: (req, granted, cancelled) => runtime.emitApprovalResolved(req, granted, cancelled),
+    })
+    : runtime.approvalPort;
   const loop = new JobLoop(
     process.cwd(), maxIterations, askMode, dryRun, false, {},
     {
       ...runSessionOptions(resume?.store ?? runtime.sessionStore, resume?.sessionId ?? runtime.sessionId),
-      approvalPort: runtime.approvalPort,
+      approvalPort,
       onSteeringEvent: (kind, text) => {
         if (kind === 'queued') runtime.emitSteeringQueued(text);
         else runtime.emitSteeringInjected(text);
@@ -203,7 +242,9 @@ async function executeLineMode(
   // Single stdin arbiter for the run (#101 approvals + #103 steering):
   // lines answer a pending approval first, otherwise queue as steering.
   runtime.attachPresenter(presenter);
-  const inputReader = process.stdin.isTTY ? readline.createInterface({ input: process.stdin, terminal: false }) : null;
+  // No stdin arbiter in --print mode: print runs are non-interactive
+  // (approvals deny, steering input is not consumed).
+  const inputReader = process.stdin.isTTY && !printMode ? readline.createInterface({ input: process.stdin, terminal: false }) : null;
   if (inputReader) {
     runtime.attachInputArbiter();
     inputReader.on('line', (line: string) => {
@@ -245,10 +286,17 @@ async function executeLineMode(
     presenter.flushTokens();
     runtime.complete(result);
     if (resume) markRunSession(resume.store, resume.sessionId, result.success);
-    logger.divider();
-    notifyExecutionResult(result);
-    presenter.renderReceipt(result, runtime.journalPathForDisplay());
-    console.log('');
+    if (printMode) {
+      // Progress + receipt render to the stderr-bound presenter; stdout
+      // carries only the final summary (#106).
+      presenter.renderReceipt(result, runtime.journalPathForDisplay());
+      writeStdout(formatPrintSummary(result, runtime.sessionId, runtime.journalPathForDisplay()));
+    } else {
+      logger.divider();
+      notifyExecutionResult(result);
+      presenter.renderReceipt(result, runtime.journalPathForDisplay());
+      console.log('');
+    }
 
     return {
       success: result.success,
@@ -270,23 +318,26 @@ export async function executeCommand(
   dryRun = false,
   tuiPreference = true,
   resume?: { sessionId?: string },
+  options?: ExecuteCommandOptions,
 ): Promise<CommandResult> {
+  const printMode = options?.printMode === true;
+  const fail = (message: string): CommandResult => {
+    if (printMode) process.stderr.write(`${message}\n`);
+    return { success: false, message };
+  };
   let resumeContext: ExecuteResumeContext | undefined;
   if (resume) {
     const store = new SessionStore(canonicalProjectKey(process.cwd()));
     const resolved = resolveExecuteResume(store, resume.sessionId);
     if (!resolved) {
-      return {
-        success: false,
-        message: resume.sessionId
-          ? `No resumable checkpoint for session ${resume.sessionId} (missing or already completed).`
-          : 'No resumable execution session found. Run a new execution first.',
-      };
+      return fail(resume.sessionId
+        ? `No resumable checkpoint for session ${resume.sessionId} (missing or already completed).`
+        : 'No resumable execution session found. Run a new execution first.');
     }
     resumeContext = resolved;
     if (!goal) goal = JobLoop.loadStoredCheckpoint(store, resolved.sessionId)?.goal ?? '';
     if (!goal) {
-      return { success: false, message: 'Resumable session has no recorded goal. Start a new execution instead.' };
+      return fail('Resumable session has no recorded goal. Start a new execution instead.');
     }
   }
   if (!goal) {
@@ -300,5 +351,19 @@ export async function executeCommand(
   const contextSnapshot = await buildExecutionContextSnapshot(goal, process.cwd());
   const promptContext = formatExecutionContextForPrompt(contextSnapshot);
 
-  return executeLineMode(goal, askMode, dryRun, modelLabel, contextSnapshot, promptContext, resumeContext);
+  // --print (#106): bind the presenter to stderr explicitly so progress
+  // never touches the piped-stdout contract, even without the CLI-level
+  // redirect wrapper.
+  const presenter = printMode
+    ? new ScrollbackPresenter(resolveDisplayContext({
+      stdout: process.stderr as unknown as NodeJS.WriteStream,
+      columns: process.stderr.columns ?? process.stdout.columns ?? 80,
+      isTTY: Boolean(process.stderr.isTTY),
+    }))
+    : undefined;
+
+  return executeLineMode(
+    goal, askMode, dryRun, modelLabel, contextSnapshot, promptContext, resumeContext,
+    presenter, printMode, options?.writeStdout,
+  );
 }

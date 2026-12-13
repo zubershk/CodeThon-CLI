@@ -42,6 +42,23 @@ export function parseOutputFlag(args: string[]): ParsedOutputFlag {
 }
 
 /**
+ * Scan user args for the global -p/--print flag (#106), with the same
+ * boundaries as parseOutputFlag: nothing after a literal `--`, and
+ * nothing after a `run` command (whose args belong to the wrapped
+ * command, e.g. `ct run ls -p`).
+ */
+export function hasPrintFlag(args: string[]): boolean {
+  let seenPositional = false;
+  for (const arg of args) {
+    if (arg === '--') break;
+    if (!seenPositional && arg === 'run') break;
+    if (arg === '-p' || arg === '--print') return true;
+    if (!arg.startsWith('-')) seenPositional = true;
+  }
+  return false;
+}
+
+/**
  * Run `fn` with everything written to stdout (console.*, logger,
  * process.stdout.write) redirected to stderr, restoring stdout afterwards.
  * Used in --output json mode so stdout carries exactly one JSON document:

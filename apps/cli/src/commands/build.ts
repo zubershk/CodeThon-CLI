@@ -4,8 +4,19 @@ import { BuildEngine } from '../cil/build-engine';
 import { StateManager } from '../cil/state-manager';
 import { logger } from '../utils';
 import { startAgent, succeedAgent, failAgent } from '../utils/agent-feed';
+import { PrintModeApprovalPort } from '../utils/approval-port';
 
-export async function buildCommand(goal?: string, askMode = false, dryRun = false): Promise<CommandResult> {
+/** Real-stdout writer captured at load, before redirect wrappers patch process.stdout (#106). */
+const REAL_STDOUT_WRITE = process.stdout.write.bind(process.stdout);
+
+export interface BuildCommandOptions {
+  printMode?: boolean;
+  writeStdout?: (text: string) => void;
+}
+
+export async function buildCommand(goal?: string, askMode = false, dryRun = false, options?: BuildCommandOptions): Promise<CommandResult> {
+  const printMode = options?.printMode === true;
+  const writeStdout = options?.writeStdout ?? ((text: string) => { REAL_STDOUT_WRITE(text); });
   logger.section('CodeThon CLI — Autonomous Builder');
 
   const state = new StateManager();
@@ -17,7 +28,8 @@ export async function buildCommand(goal?: string, askMode = false, dryRun = fals
   }
 
   const buildGoal = goal || project.idea || 'Build a complete working application';
-  const engine = new BuildEngine(process.cwd(), askMode, dryRun);
+  // --print (#106): approvals fail closed regardless of TTY.
+  const engine = new BuildEngine(process.cwd(), askMode, dryRun, printMode ? new PrintModeApprovalPort() : undefined);
 
   try {
     // Step 1: Analyze
@@ -49,6 +61,12 @@ export async function buildCommand(goal?: string, askMode = false, dryRun = fals
       `${chalk.hex('#74d7ff')('Commands executed')}: ${result.commandsRun}`,
       `${result.errors.length > 0 ? chalk.hex('#ff5c7a')('Errors') : chalk.hex('#82f7a6')('Errors')}: ${result.errors.length}`,
     ]);
+
+    if (printMode) {
+      // --print (#106): everything above went to stderr via the CLI
+      // redirect wrapper; stdout carries only this final summary.
+      writeStdout(`Build ${result.errors.length === 0 ? 'complete' : 'completed with errors'} · ${result.filesWritten} file${result.filesWritten === 1 ? '' : 's'} written · ${result.commandsRun} command${result.commandsRun === 1 ? '' : 's'} executed · ${result.errors.length} error${result.errors.length === 1 ? '' : 's'}\n`);
+    }
 
     state.updateProject({ outputs: [...(project.outputs || []), `Autonomous build: ${buildGoal}`] });
 
