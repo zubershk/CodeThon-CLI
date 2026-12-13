@@ -12,16 +12,28 @@ npm run build
 node apps/cli/dist/index.js help
 ```
 
+The repo is an npm-workspaces monorepo: one install at the root covers
+`apps/cli` (hoisted `node_modules`, single root lockfile). There is no
+second install inside `apps/cli`. The website in `website/` is a separate
+app with its own lockfile and is not installed by the root install.
+
 ## Required Checks
 
 Run these before opening a pull request:
 
 ```bash
-npm run typecheck
+npm run typecheck        # src + tests
+npm run lint             # oxlint --deny-warnings
+npm run format:check     # prettier (run `npm run format` in apps/cli to fix)
 npm test
+npm run test:coverage    # v8 coverage with ratchet thresholds (apps/cli)
 npm run build
 npm run smoke
+cd apps/cli && npm pack --dry-run   # runs the full prepack gate
 ```
+
+Root scripts delegate to `apps/cli`. CI enforces the same chain on every
+PR (plus a tarball install-smoke job and a Windows behavioural-e2e step).
 
 ## Issue-First Workflow
 
@@ -68,14 +80,21 @@ npm pack --dry-run
 
 - Keep changes scoped.
 - Prefer existing helpers in `src/utils`, `src/cil`, and `src/commands`.
-- Add or update tests when behavior changes.
+- Formatting/lint are machine-gated (`.prettierrc.json`, `.oxlintrc.json`
+  in `apps/cli`): run `npm run format` there before committing; do not
+  hand-fight the formatter in review.
+- Add or update tests when behavior changes. Coverage thresholds are a
+  ratchet — raise them as coverage grows, never lower silently.
 - Do not add new runtime dependencies unless the UX or safety gain is clear.
 
 ## Release Checklist
 
 1. `npm run typecheck`
-2. `npm test`
-3. `npm run build`
-4. `npm run smoke`
-5. `cd apps/cli && npm pack --dry-run`
-6. Test `node apps/cli/dist/index.js` in PowerShell and a Unix-like shell.
+2. `npm run lint`
+3. `npm run format:check`
+4. `npm test`
+5. `npm run test:coverage` (in `apps/cli`)
+6. `npm run build`
+7. `npm run smoke`
+8. `cd apps/cli && npm pack --dry-run`
+9. Test `node apps/cli/dist/index.js` in PowerShell and a Unix-like shell.
