@@ -2,11 +2,10 @@ import readline from 'readline';
 import chalk from 'chalk';
 import { cursorTo, moveCursor, clearScreenDown } from 'readline';
 import { StateManager } from '../cil/state-manager';
-import { getLLMConfig, getThemeMode, setThemeMode } from '../utils/config';
+import { getLLMConfig } from '../utils/config';
 import { logger } from '../utils';
 import { naturalLanguageCommand } from './nl';
 import { theme } from '../ui/theme';
-import { KeyBindingManager } from '../ui/keybindings';
 import { buildPromptLayout, padByDisplayWidth, segmentGraphemes, stringWidth, stripAnsi, truncateText } from '../ui/terminal-text';
 import { buildSuggestedActions } from '../utils/experience';
 import { getProviderDisplayName } from '../utils/provider-catalog';
@@ -169,7 +168,6 @@ let history: string[] = [];
 let historyIdx = 0;
 let askMode = false;
 let dryRunMode = false;
-const customKeys = new KeyBindingManager();
 let suggestions: { cmd: string; desc: string; insert?: string }[] = [];
 let selectedSuggestion = -1;
 let scrollOffset = 0;
@@ -1188,13 +1186,6 @@ function handleKeypress(str: string, key: any): void {
   }
 
   if (str && str.length === 1) {
-    // Check custom keybindings first so control characters don't get inserted as text
-    const customHandler = customKeys.lookup(key.name || '', !!key.ctrl, !!key.shift);
-    if (customHandler) {
-      customHandler();
-      renderInput();
-      return;
-    }
     // Ignore control characters that aren't bound
     if (key.ctrl) return;
     insertTextAtCursor(str);
@@ -1202,12 +1193,6 @@ function handleKeypress(str: string, key: any): void {
   }
 
   if (str && str.length > 1) {
-    const customHandler = customKeys.lookup(key.name || '', !!key.ctrl, !!key.shift);
-    if (customHandler) {
-      customHandler();
-      renderInput();
-      return;
-    }
     if (key.ctrl) return;
 
     const normalized = str
@@ -1237,7 +1222,6 @@ export async function replCommand(ask = false, dryRun = false, sessionOptions: R
     logger.warn(err instanceof Error ? err.message : String(err));
     replSessionState = openReplSession();
   }
-  theme.setMode(getThemeMode());
   if (replTrace.length === 0) {
     pushTrace('system', 'OLED workspace started. Type / for commands or ask in plain English.');
     pushTrace('system', 'Use Ctrl+K for palette, Tab to complete, ↑↓ for history and suggestions.');
@@ -1267,14 +1251,6 @@ export async function replCommand(ask = false, dryRun = false, sessionOptions: R
   suggestions = [];
   selectedSuggestion = -1;
   scrollOffset = 0;
-
-  // Register custom keybindings
-  customKeys.register('ctrl+p', () => {
-    theme.toggle();
-    setThemeMode(theme.isDark() ? 'dark' : 'light');
-    logger.info(`Theme: ${theme.isDark() ? 'dark' : 'light'}`);
-    pushTrace('system', `Theme switched to ${theme.isDark() ? 'OLED dark' : 'light'}`);
-  });
 
   if (!resizeHandlerBound) {
     process.stdout.on('resize', () => {

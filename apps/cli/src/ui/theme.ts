@@ -34,31 +34,21 @@ const OLED_DARK_THEME: ThemeColors = {
   accent: { r: 223, g: 255, b: 114 },
 };
 
+/**
+ * Fixed OLED-dark palette (P3-11): theme switching was removed rather
+ * than faked - setMode ignored its argument and toggle always selected
+ * dark. The palette stays as an internal constant for style/colors/rgb
+ * consumers; there is intentionally no mode API.
+ */
 export class Theme {
   private current: ThemeColors;
-  private mode: 'dark' | 'light';
 
-  constructor(mode: 'dark' | 'light' = 'dark') {
-    this.mode = 'dark';
+  constructor() {
     this.current = { ...OLED_DARK_THEME };
   }
 
   get colors(): ThemeColors {
     return this.current;
-  }
-
-  isDark(): boolean {
-    return this.mode === 'dark';
-  }
-
-  setMode(mode: 'dark' | 'light'): void {
-    void mode;
-    this.mode = 'dark';
-    this.current = { ...OLED_DARK_THEME };
-  }
-
-  toggle(): void {
-    this.setMode('dark');
   }
 
   rgb(color: RGB): string {
@@ -108,4 +98,4 @@ export class Theme {
   }
 }
 
-export const theme = new Theme(typeof process !== 'undefined' ? (process as any).env?.CODETHON_THEME || 'dark' : 'dark');
+export const theme = new Theme();
