@@ -124,6 +124,8 @@ export interface JobLoopOptions {
   subagentDepth?: number;
   /** Internal/test: disable the `task` tool runner entirely. */
   disableSubagents?: boolean;
+  /** Per-run provider/model override (#128 ACP session model selection). */
+  modelOverride?: { provider: string; modelId: string };
   /** Totals carried over from a previous (persisted) segment of the same run; budgets and results accumulate on top. */
   initialUsage?: Partial<TurnUsage>;
 }
@@ -423,6 +425,7 @@ export class JobLoop {
   private readonly subagentDepth: number;
   private readonly subagentSessionStore?: SessionStore;
   private readonly onSubagentEvent?: (event: SubagentEvent) => void;
+  private readonly modelOverride?: { provider: string; modelId: string };
   private currentIteration = 0;
   private steeringQueue: string[] = [];
   private tokensUsed = 0;
@@ -457,6 +460,7 @@ export class JobLoop {
     this.subagentDepth = options.subagentDepth ?? 0;
     this.subagentSessionStore = options.subagentSessionStore;
     this.onSubagentEvent = options.onSubagentEvent;
+    this.modelOverride = options.modelOverride;
     const seed = options.initialUsage ?? {};
     const seedPrompt = seed.promptTokens ?? 0;
     const seedCompletion = seed.completionTokens ?? 0;
@@ -487,8 +491,8 @@ export class JobLoop {
       try {
         const config = getLLMConfig();
         this.provider = createProvider({
-          provider: config.provider as any,
-          modelId: config.model || 'gpt-4o-mini',
+          provider: (this.modelOverride?.provider ?? config.provider) as any,
+          modelId: this.modelOverride?.modelId || config.model || 'gpt-4o-mini',
           apiKey: config.apiKey,
           baseURL: config.baseURL,
           temperature: config.temperature,
@@ -660,8 +664,8 @@ export class JobLoop {
     if (!check.ok) throw new Error(`\u26A0  ${check.message}`);
     const config = getLLMConfig();
     this.provider = createProvider({
-      provider: config.provider as any,
-      modelId: config.model || 'gpt-4o-mini',
+      provider: (this.modelOverride?.provider ?? config.provider) as any,
+      modelId: this.modelOverride?.modelId || config.model || 'gpt-4o-mini',
       apiKey: config.apiKey,
       baseURL: config.baseURL,
       temperature: config.temperature,
@@ -675,8 +679,11 @@ export class JobLoop {
     if (!this.contextManager) {
       const config = getLLMConfig();
       this.contextManager = new ContextManager({
-        provider: config.provider as ProviderType,
-        modelId: config.model || getDefaultModelId(config.provider as ProviderType),
+        provider: (this.modelOverride?.provider ?? config.provider) as ProviderType,
+        modelId:
+          this.modelOverride?.modelId ||
+          config.model ||
+          getDefaultModelId((this.modelOverride?.provider ?? config.provider) as ProviderType),
         // Every JobLoop generation request sends maxTokens: 4000, so that
         // is the response size the preflight budget must reserve.
         outputReserveTokens: 4000,
