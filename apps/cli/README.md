@@ -7,7 +7,7 @@ npm install -g codethon-cli
 ct
 ```
 
-Current package: `codethon-cli@1.1.0`
+Current package: `codethon-cli` (latest version: https://www.npmjs.com/package/codethon-cli)
 
 ## First Run
 

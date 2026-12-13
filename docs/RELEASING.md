@@ -40,6 +40,24 @@ After that, tag pushes publish automatically; manual dispatches publish
 only when the `publish` input is checked. Optionally enable required
 reviewers on the `npm-publish` GitHub Environment for a manual approval gate.
 
+## Versioning policy
+
+The single source of truth for the CLI version is the `version` field in
+`apps/cli/package.json` (`ct --version` derives from it at build time).
+Releases follow Semantic Versioning:
+
+| Bump | When |
+|---|---|
+| **major** (`2.0.0`) | Breaking changes: removed/changed CLI flags or semantics, config-format breaks, raised Node engine requirement |
+| **minor** (`1.2.0`) | Backward-compatible features (new commands/tools/providers, runtime improvements) |
+| **patch** (`1.1.1`) | Backward-compatible fixes only |
+
+Stable releases only today: tag `vX.Y.Z` on `main` after the bump PR merges
+and CI is green. Prerelease tags (`v1.3.0-beta.1`) are **not yet supported**
+by the release workflow (the version gate expects the tag to equal
+`package.json` exactly) — adding npm `next`-channel prereleases is a
+follow-up change to the workflow, not a manual workaround.
+
 ## Cutting a release
 
 ```bash
