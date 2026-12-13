@@ -53,6 +53,11 @@ file are detected and injected as an instruction update before the next prompt.
   system prompt, latest message) with per-model `cache.ttl` — this resolves
   the #79 prompt-cache decision toward *implement* (via AI SDK provider
   options), with `cacheFormat` escape hatches for proxies.
+  **Implemented in #79**: call-level `providerOptions.anthropic.cacheControl:
+  {type:'ephemeral'}` on generate/stream/generateObject (evidence:
+  `@ai-sdk/anthropic@4.0.120` `AnthropicLanguageModelOptions.cacheControl`,
+  `ai@7.1.5`), scoped to the first-party Anthropic provider, opt-out via
+  `CODETHON_PROMPT_CACHE=0`. Anthropic-format proxies remain a follow-up.
 - Not adopting: models.dev as a hard runtime dependency (our curated
   registry stays source of truth; a models.dev *sync* can be evaluated later),
   and the long tail of per-endpoint compatibility quirks beyond what our

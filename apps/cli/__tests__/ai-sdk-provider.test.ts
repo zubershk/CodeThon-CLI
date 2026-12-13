@@ -119,3 +119,48 @@ describe('cost and token counting', () => {
     expect(openai.countTokens('x'.repeat(400))).toBe(100);
   });
 });
+
+describe('prompt cache providerOptions (#79)', () => {
+  const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 };
+
+  it('passes ephemeral cacheControl for anthropic generate', async () => {
+    mocks.generateText.mockResolvedValue({ text: 'hi', usage });
+    const p = createProvider({ provider: 'anthropic', modelId: 'claude-sonnet-4-20250514', apiKey: 'test-key' });
+    await p.generate({ messages: [{ role: 'system', content: 'sys' }, { role: 'user', content: 'hi' }] });
+    expect(mocks.generateText.mock.calls[0][0].providerOptions).toEqual({
+      anthropic: { cacheControl: { type: 'ephemeral' } },
+    });
+  });
+
+  it('omits providerOptions for non-anthropic providers', async () => {
+    mocks.generateText.mockResolvedValue({ text: 'hi', usage });
+    const p = createProvider({ provider: 'openai', modelId: 'gpt-4o-mini', apiKey: 'test-key' });
+    await p.generate({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(mocks.generateText.mock.calls[0][0].providerOptions).toBeUndefined();
+  });
+
+  it('passes cacheControl on the streaming path too', async () => {
+    mocks.streamText.mockReturnValue({
+      fullStream: (async function* () {
+        yield { type: 'finish', finishReason: 'stop', totalUsage: usage };
+      })(),
+    });
+    const p = createProvider({ provider: 'anthropic', modelId: 'claude-sonnet-4-20250514', apiKey: 'test-key' });
+    for await (const _event of p.streamEvents!({ messages: [{ role: 'user', content: 'hi' }] })) { /* drain */ }
+    expect(mocks.streamText.mock.calls[0][0].providerOptions).toEqual({
+      anthropic: { cacheControl: { type: 'ephemeral' } },
+    });
+  });
+
+  it('respects the CODETHON_PROMPT_CACHE=0 opt-out', async () => {
+    process.env.CODETHON_PROMPT_CACHE = '0';
+    try {
+      mocks.generateText.mockResolvedValue({ text: 'hi', usage });
+      const p = createProvider({ provider: 'anthropic', modelId: 'claude-sonnet-4-20250514', apiKey: 'test-key' });
+      await p.generate({ messages: [{ role: 'user', content: 'hi' }] });
+      expect(mocks.generateText.mock.calls[0][0].providerOptions).toBeUndefined();
+    } finally {
+      delete process.env.CODETHON_PROMPT_CACHE;
+    }
+  });
+});

@@ -61,6 +61,37 @@ export interface LoadedSession {
   tornTail: boolean;
 }
 
+export interface PruneSessionsOptions {
+  /** Terminal sessions not updated within this window are candidates (default 90 days). */
+  maxAgeMs?: number;
+  /** Keep at most this many sessions total, removing oldest terminal ones first (default 500). */
+  maxCount?: number;
+  /** Report candidates without deleting anything. */
+  dryRun?: boolean;
+}
+
+export interface PruneReport {
+  candidates: string[];
+  removed: string[];
+  keptActive: number;
+  total: number;
+}
+
+export interface StoreHealth {
+  total: number;
+  byStatus: Record<string, number>;
+  byKind: Record<string, number>;
+  /** Meta files present on disk that listing could not read. */
+  corruptMetaFiles: number;
+  /** Unreadable event lines across scanned sessions (capped scan). */
+  corruptEventLines: number;
+  tornTailSessions: number;
+  scannedSessions: number;
+  locks: { total: number; stale: number };
+  migration: { lastRunAt: string; runsTracked: number } | null;
+  pruneCandidates: number;
+}
+
 export interface CreateSessionOptions {
   kind?: string;
   title?: string;
@@ -204,6 +235,49 @@ export class SessionStore {
       this.writeMeta(meta);
       return meta;
     });
+  }
+
+  /**
+   * Explicit retention prune (#79): removes terminal (non-open) sessions
+   * older than maxAgeMs and, if still over maxCount total, the oldest
+   * remaining terminal ones. Open sessions are never candidates. With
+   * dryRun, only reports candidates (doctor preview).
+   */
+  pruneSessions(options: PruneSessionsOptions = {}): PruneReport {
+    const now = Date.now();
+    const maxAgeMs = options.maxAgeMs ?? 90 * 24 * 60 * 60 * 1000;
+    const maxCount = options.maxCount ?? 500;
+    const all = this.listSessions();
+    const terminalOldestFirst = all
+      .filter(m => m.status !== 'open')
+      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.sessionId.localeCompare(b.sessionId));
+
+    const candidateSet = new Set<string>();
+    for (const m of terminalOldestFirst) {
+      if (now - Date.parse(m.updatedAt) > maxAgeMs) candidateSet.add(m.sessionId);
+    }
+    let remaining = all.length - candidateSet.size;
+    if (remaining > maxCount) {
+      for (const m of terminalOldestFirst) {
+        if (remaining <= maxCount) break;
+        if (!candidateSet.has(m.sessionId)) {
+          candidateSet.add(m.sessionId);
+          remaining--;
+        }
+      }
+    }
+
+    const candidates = [...candidateSet];
+    const removed: string[] = [];
+    if (!options.dryRun) {
+      for (const id of candidates) {
+        for (const p of [this.metaPath(id), this.eventsPath(id), this.lockPath(id)]) {
+          try { fs.rmSync(p, { force: true }); } catch { /* already gone */ }
+        }
+        removed.push(id);
+      }
+    }
+    return { candidates, removed, keptActive: all.filter(m => m.status === 'open').length, total: all.length };
   }
 
   /**
@@ -379,4 +453,77 @@ function releaseLockFile(lockPath: string, token: string): void {
   } catch {
     // Lock already gone or replaced; never delete another holder's lock.
   }
+}
+
+/**
+ * Read-only store health summary for `ct doctor` (#79). Scans at most
+ * `scanLimit` sessions for corrupt/torn event counts so doctor stays
+ * fast on large stores; meta/lock/migration state is counted directly
+ * from the project directory listing.
+ */
+export function summarizeStoreHealth(store: SessionStore, scanLimit = 200): StoreHealth {
+  const sessions = store.listSessions();
+  const byStatus: Record<string, number> = {};
+  const byKind: Record<string, number> = {};
+  for (const m of sessions) {
+    byStatus[m.status] = (byStatus[m.status] ?? 0) + 1;
+    byKind[m.kind] = (byKind[m.kind] ?? 0) + 1;
+  }
+
+  let corruptMetaFiles = 0;
+  let locksTotal = 0;
+  let locksStale = 0;
+  let migration: StoreHealth['migration'] = null;
+  const dir = store.projectDir;
+  if (fs.existsSync(dir)) {
+    const listed = new Set(sessions.map(m => m.sessionId));
+    for (const name of fs.readdirSync(dir)) {
+      if (name.endsWith('.meta.json')) {
+        const id = name.slice(0, -'.meta.json'.length);
+        if (!listed.has(id)) corruptMetaFiles++;
+      } else if (name.endsWith('.lock')) {
+        locksTotal++;
+        try {
+          const stat = fs.statSync(path.join(dir, name));
+          if (Date.now() - stat.mtimeMs > 30_000) locksStale++;
+        } catch { /* lock vanished mid-scan */ }
+      } else if (name === '.legacy-migration.json') {
+        try {
+          const marker = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf-8')) as {
+            lastRunAt?: unknown;
+            runs?: Record<string, unknown>;
+          };
+          migration = {
+            lastRunAt: typeof marker.lastRunAt === 'string' ? marker.lastRunAt : 'unknown',
+            runsTracked: marker.runs ? Object.keys(marker.runs).length : 0,
+          };
+        } catch {
+          migration = { lastRunAt: 'corrupt', runsTracked: 0 };
+        }
+      }
+    }
+  }
+
+  let corruptEventLines = 0;
+  let tornTailSessions = 0;
+  const scanned = sessions.slice(0, scanLimit);
+  for (const m of scanned) {
+    const loaded = store.loadSession(m.sessionId);
+    if (!loaded) continue;
+    corruptEventLines += loaded.corruptLines;
+    if (loaded.tornTail) tornTailSessions++;
+  }
+
+  return {
+    total: sessions.length,
+    byStatus,
+    byKind,
+    corruptMetaFiles,
+    corruptEventLines,
+    tornTailSessions,
+    scannedSessions: scanned.length,
+    locks: { total: locksTotal, stale: locksStale },
+    migration,
+    pruneCandidates: store.pruneSessions({ dryRun: true }).candidates.length,
+  };
 }
