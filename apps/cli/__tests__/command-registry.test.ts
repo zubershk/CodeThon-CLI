@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import {
+  COMMAND_CATEGORIES,
+  COMMAND_ENTRIES,
+  UNIQUE_COMMANDS,
+  commandLabelFromArgv,
+  findScopedCommandSuggestions,
+  firstPositionalArg,
+  hasCliFlag,
+  positionalArgs,
+} from '../src/utils/command-registry';
+
+describe('command registry completeness', () => {
+  it('includes auth remove and logout (previously collapsed by name dedupe)', () => {
+    const usages = COMMAND_ENTRIES.map(e => e.usage);
+    expect(usages).toContain('auth remove [provider]');
+    expect(usages).toContain('auth logout');
+    expect(UNIQUE_COMMANDS.map(e => e.usage)).toContain('auth remove [provider]');
+    expect(UNIQUE_COMMANDS.map(e => e.usage)).toContain('auth logout');
+  });
+
+  it('has no duplicate name+usage entries and every entry is complete', () => {
+    const keys = COMMAND_ENTRIES.map(e => `${e.name}:${e.usage}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const entry of COMMAND_ENTRIES) {
+      expect(entry.usage.length).toBeGreaterThan(0);
+      expect(entry.slash.length).toBeGreaterThan(0);
+      expect(entry.description.length).toBeGreaterThan(0);
+      expect(COMMAND_CATEGORIES.some(c => c.name === entry.category)).toBe(true);
+    }
+  });
+
+  it('surfaces auth subcommands in suggestions', () => {
+    const suggestions = findScopedCommandSuggestions('auth', 'cli');
+    const usages = suggestions.map(e => e.usage);
+    expect(usages).toContain('auth remove [provider]');
+    expect(usages).toContain('auth logout');
+  });
+});
+
+describe('positionalArgs / firstPositionalArg', () => {
+  it('skips flags and their values', () => {
+    expect(positionalArgs(['--output', 'json', 'git', 'status'])).toEqual(['git', 'status']);
+    expect(positionalArgs(['-o', 'json', 'status'])).toEqual(['status']);
+    expect(positionalArgs(['status', '-o', 'json'])).toEqual(['status']);
+    expect(positionalArgs(['--output=json', 'status'])).toEqual(['status']);
+    expect(positionalArgs(['-ojson', 'status'])).toEqual(['status']);
+  });
+
+  it('returns undefined first positional for flags-only invocations', () => {
+    expect(firstPositionalArg([])).toBeUndefined();
+    expect(firstPositionalArg(['--ask'])).toBeUndefined();
+    expect(firstPositionalArg(['--dry-run', '-a'])).toBeUndefined();
+    expect(firstPositionalArg(['--ask', 'run', 'ls'])).toBe('run');
+  });
+
+  it('stops at --', () => {
+    expect(positionalArgs(['status', '--', '-o', 'json'])).toEqual(['status']);
+  });
+});
+
+describe('hasCliFlag', () => {
+  it('detects long, equals and clustered short forms', () => {
+    expect(hasCliFlag(['--ask'], '--ask', '-a')).toBe(true);
+    expect(hasCliFlag(['-a'], '--ask', '-a')).toBe(true);
+    expect(hasCliFlag(['-an'], '--ask', '-a')).toBe(true);
+    expect(hasCliFlag(['--dry-run=true'], '--dry-run', '-n')).toBe(true);
+    expect(hasCliFlag(['status'], '--ask', '-a')).toBe(false);
+  });
+});
+
+describe('commandLabelFromArgv', () => {
+  it('skips option values before the command', () => {
+    expect(commandLabelFromArgv(['--output', 'json', 'git', 'status'])).toBe('ct git status');
+    expect(commandLabelFromArgv(['-o', 'bogus', 'plan', 'my', 'goal'])).toBe('ct plan');
+    expect(commandLabelFromArgv(['status', '-o', 'json'])).toBe('ct status');
+    expect(commandLabelFromArgv([])).toBe('ct');
+    expect(commandLabelFromArgv(['auth', 'remove'])).toBe('ct auth remove');
+  });
+});
