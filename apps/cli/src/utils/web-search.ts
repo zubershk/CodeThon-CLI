@@ -19,7 +19,8 @@ export interface CrawledPage {
   links: { text: string; href: string }[];
 }
 
-const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+const USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const MAX_RESPONSE_SIZE = 5 * 1024 * 1024; // 5MB cap
 
 function safeLookup(hostname: string, options: dns.LookupOptions, callback: (...args: any[]) => void): void {
@@ -51,34 +52,41 @@ async function fetchUrl(url: string): Promise<{ body: string; contentType: strin
 
   return new Promise((resolve, reject) => {
     const mod = url.startsWith('https') ? https : http;
-    const req = mod.get(url, {
-      lookup: safeLookup,
-      headers: {
-        'User-Agent': USER_AGENT,
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
+    const req = mod.get(
+      url,
+      {
+        lookup: safeLookup,
+        headers: {
+          'User-Agent': USER_AGENT,
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+        timeout: 20000,
       },
-      timeout: 20000,
-    }, (res) => {
-      const ct = res.headers['content-type'] || '';
-      const chunks: Buffer[] = [];
-      let totalSize = 0;
-      res.on('data', (c: Buffer) => {
-        totalSize += c.length;
-        if (totalSize > MAX_RESPONSE_SIZE) {
-          req.destroy();
-          reject(new Error('Response too large (>5MB)'));
-          return;
-        }
-        chunks.push(c);
-      });
-      res.on('end', () => {
-        const body = Buffer.concat(chunks).toString('utf-8');
-        resolve({ body, contentType: Array.isArray(ct) ? ct[0] : ct });
-      });
-    });
+      (res) => {
+        const ct = res.headers['content-type'] || '';
+        const chunks: Buffer[] = [];
+        let totalSize = 0;
+        res.on('data', (c: Buffer) => {
+          totalSize += c.length;
+          if (totalSize > MAX_RESPONSE_SIZE) {
+            req.destroy();
+            reject(new Error('Response too large (>5MB)'));
+            return;
+          }
+          chunks.push(c);
+        });
+        res.on('end', () => {
+          const body = Buffer.concat(chunks).toString('utf-8');
+          resolve({ body, contentType: Array.isArray(ct) ? ct[0] : ct });
+        });
+      },
+    );
     req.on('error', reject);
-    req.on('timeout', () => { req.destroy(); reject(new Error('Request timed out')); });
+    req.on('timeout', () => {
+      req.destroy();
+      reject(new Error('Request timed out'));
+    });
   });
 }
 
@@ -150,14 +158,18 @@ export async function searchWeb(query: string): Promise<SearchResult[]> {
     const { body } = await fetchUrl(`https://html.duckduckgo.com/html/?q=${encoded}`);
     const results = extractSearchResults(body, 'ddg');
     if (results.length > 0) return results;
-  } catch { /* fall through */ }
+  } catch {
+    /* fall through */
+  }
 
   // Fallback to Bing
   try {
     const { body } = await fetchUrl(`https://www.bing.com/search?q=${encoded}`);
     const results = extractSearchResults(body, 'bing');
     if (results.length > 0) return results;
-  } catch { /* both failed */ }
+  } catch {
+    /* both failed */
+  }
 
   return [];
 }
@@ -171,25 +183,44 @@ export async function crawlUrl(url: string): Promise<CrawledPage> {
     const { body, contentType } = await fetchUrl(url);
 
     if (!contentType.includes('text/html') && !contentType.includes('text/plain')) {
-      return { url, title: '', description: `[Non-HTML content: ${contentType}]`, headings: [], paragraphs: [], text: '', links: [] };
+      return {
+        url,
+        title: '',
+        description: `[Non-HTML content: ${contentType}]`,
+        headings: [],
+        paragraphs: [],
+        text: '',
+        links: [],
+      };
     }
 
     const title = extractTitle(body);
     const description = extractMeta(body, 'description') || extractMeta(body, 'og:description') || '';
     const headings = extractAll(body, /<h[12][^>]*>([\s\S]*?)<\/h[12]>/gi);
-    const paragraphs = extractAll(body, /<p[^>]*>([\s\S]*?)<\/p>/gi).filter(p => p.length > 20);
+    const paragraphs = extractAll(body, /<p[^>]*>([\s\S]*?)<\/p>/gi).filter((p) => p.length > 20);
     const links = extractLinks(body, url);
 
     const meaningfulText = [
       title ? `# ${title}` : '',
       description ? `> ${description}` : '',
-      ...headings.map(h => `## ${h}`),
-      ...paragraphs.map(p => p),
-    ].filter(Boolean).join('\n\n').slice(0, 8000);
+      ...headings.map((h) => `## ${h}`),
+      ...paragraphs.map((p) => p),
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+      .slice(0, 8000);
 
     return { url, title, description, headings, paragraphs, text: meaningfulText, links };
   } catch (e: any) {
-    return { url, title: '', description: `Failed to fetch: ${e.message}`, headings: [], paragraphs: [], text: '', links: [] };
+    return {
+      url,
+      title: '',
+      description: `Failed to fetch: ${e.message}`,
+      headings: [],
+      paragraphs: [],
+      text: '',
+      links: [],
+    };
   }
 }
 
@@ -221,7 +252,7 @@ function extractAll(html: string, regex: RegExp): string[] {
   return results;
 }
 
-function extractLinks(html: string, baseUrl: string): { text: string; href: string }[] {
+function extractLinks(html: string, _baseUrl: string): { text: string; href: string }[] {
   const links: { text: string; href: string }[] = [];
   const aRegex = /<a[^>]*href=["']([^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
   let m: RegExpExecArray | null;

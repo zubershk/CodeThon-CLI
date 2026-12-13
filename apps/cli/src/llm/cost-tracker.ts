@@ -19,13 +19,7 @@ export class CostTracker {
   private usage: TokenUsageRecord[] = [];
   private sessionStart = Date.now();
 
-  recordUsage(
-    model: string,
-    provider: string,
-    inputTokens: number,
-    outputTokens: number,
-    cost: number,
-  ): void {
+  recordUsage(model: string, provider: string, inputTokens: number, outputTokens: number, cost: number): void {
     this.usage.push({
       timestamp: Date.now(),
       model,

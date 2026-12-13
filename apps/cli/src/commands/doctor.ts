@@ -82,7 +82,12 @@ function checkNode(): DoctorCheck {
   if (major >= 18) {
     return { name: 'Node.js installed', status: 'pass', message: `${v}` };
   }
-  return { name: 'Node.js installed', status: 'fail', message: `${v} (need 18+)`, fix: 'Install Node.js 18+ from https://nodejs.org' };
+  return {
+    name: 'Node.js installed',
+    status: 'fail',
+    message: `${v} (need 18+)`,
+    fix: 'Install Node.js 18+ from https://nodejs.org',
+  };
 }
 
 function checkGit(): DoctorCheck {
@@ -131,9 +136,19 @@ async function checkAuth(): Promise<DoctorCheck> {
       const url = config.baseURL || (config.provider === 'ollama' ? 'http://localhost:11434' : 'http://localhost:1234');
       const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
       if (res.ok) return { name: `${config.provider} running`, status: 'pass', message: 'Connected' };
-      return { name: `${config.provider} running`, status: 'fail', message: 'Not responding', fix: `Start ${config.provider}` };
+      return {
+        name: `${config.provider} running`,
+        status: 'fail',
+        message: 'Not responding',
+        fix: `Start ${config.provider}`,
+      };
     } catch {
-      return { name: `${config.provider} running`, status: 'fail', message: 'Not reachable', fix: `Start ${config.provider}` };
+      return {
+        name: `${config.provider} running`,
+        status: 'fail',
+        message: 'Not reachable',
+        fix: `Start ${config.provider}`,
+      };
     }
   }
 
@@ -153,13 +168,14 @@ async function checkAuth(): Promise<DoctorCheck> {
 
   // Custom endpoint (#121): probe the configured baseURL, not the
   // provider's public API. Anthropic keeps its SDK endpoint shape.
-  const url = (config.baseURL && config.provider !== 'anthropic')
-    ? `${config.baseURL.replace(/\/+$/, '')}/models`
-    : urls[config.provider];
+  const url =
+    config.baseURL && config.provider !== 'anthropic'
+      ? `${config.baseURL.replace(/\/+$/, '')}/models`
+      : urls[config.provider];
   if (!url) return { name: `${config.provider} key valid`, status: 'warn', message: 'No test endpoint' };
 
   try {
-    const headers: Record<string, string> = { 'Authorization': `Bearer ${apiKey}` };
+    const headers: Record<string, string> = { Authorization: `Bearer ${apiKey}` };
     if (config.provider === 'anthropic') {
       headers['x-api-key'] = apiKey;
       headers['anthropic-version'] = '2023-06-01';
@@ -174,15 +190,18 @@ async function checkAuth(): Promise<DoctorCheck> {
     }
     return { name: `${config.provider} key valid`, status: 'warn', message: `HTTP ${res.status}` };
   } catch {
-    return { name: `${config.provider} key valid`, status: 'fail', message: 'Connection failed', fix: 'Check internet connection' };
+    return {
+      name: `${config.provider} key valid`,
+      status: 'fail',
+      message: 'Connection failed',
+      fix: 'Check internet connection',
+    };
   }
 }
 
 function checkNetwork(): DoctorCheck {
   try {
-    const command = process.platform === 'win32'
-      ? 'ping -n 1 -w 3000 1.1.1.1'
-      : 'ping -c 1 -W 3 1.1.1.1';
+    const command = process.platform === 'win32' ? 'ping -n 1 -w 3000 1.1.1.1' : 'ping -c 1 -W 3 1.1.1.1';
     execSync(command, { encoding: 'utf-8', timeout: 5000, stdio: 'ignore', env: sanitizeEnv() });
     return { name: 'Internet available', status: 'pass', message: 'Connected' };
   } catch {
@@ -200,31 +219,57 @@ function checkProject(): DoctorCheck[] {
   const projectRoot = candidate.root;
   const pkg = candidate.pkg;
   const rootLabel = relativeRoot(projectRoot);
-  checks.push({ name: 'Project detected', status: 'pass', message: rootLabel === '.' ? 'package.json found' : `package.json found in ${rootLabel}` });
+  checks.push({
+    name: 'Project detected',
+    status: 'pass',
+    message: rootLabel === '.' ? 'package.json found' : `package.json found in ${rootLabel}`,
+  });
 
   try {
     const deps = dependencyCount(pkg);
-    checks.push({ name: 'Dependencies', status: deps > 0 ? 'pass' : 'warn', message: deps > 0 ? `${deps} packages` : 'None declared', fix: deps > 0 ? undefined : 'Run npm install <package>' });
+    checks.push({
+      name: 'Dependencies',
+      status: deps > 0 ? 'pass' : 'warn',
+      message: deps > 0 ? `${deps} packages` : 'None declared',
+      fix: deps > 0 ? undefined : 'Run npm install <package>',
+    });
   } catch {
     checks.push({ name: 'package.json', status: 'fail', message: 'Invalid JSON', fix: 'Fix package.json syntax' });
   }
 
   // Check for npm install
-  if (fs.existsSync(path.join(projectRoot, 'node_modules')) || fs.existsSync(path.join(process.cwd(), 'node_modules'))) {
+  if (
+    fs.existsSync(path.join(projectRoot, 'node_modules')) ||
+    fs.existsSync(path.join(process.cwd(), 'node_modules'))
+  ) {
     checks.push({ name: 'node_modules', status: 'pass', message: 'Installed' });
   } else {
-    checks.push({ name: 'node_modules', status: 'warn', message: 'Not installed', fix: rootLabel === '.' ? 'Run npm install' : `Run npm install in ${rootLabel}` });
+    checks.push({
+      name: 'node_modules',
+      status: 'warn',
+      message: 'Not installed',
+      fix: rootLabel === '.' ? 'Run npm install' : `Run npm install in ${rootLabel}`,
+    });
   }
 
   // Detect build tool
-  const hasTsConfig = fs.existsSync(path.join(projectRoot, 'tsconfig.json')) || Boolean(pkg.devDependencies?.typescript || pkg.dependencies?.typescript);
-  const hasNext = fs.existsSync(path.join(projectRoot, 'next.config.js')) || fs.existsSync(path.join(projectRoot, 'next.config.ts')) || Boolean(pkg.dependencies?.next || pkg.devDependencies?.next);
-  const hasVite = fs.existsSync(path.join(projectRoot, 'vite.config.ts')) || fs.existsSync(path.join(projectRoot, 'vite.config.js')) || Boolean(pkg.dependencies?.vite || pkg.devDependencies?.vite);
+  const hasTsConfig =
+    fs.existsSync(path.join(projectRoot, 'tsconfig.json')) ||
+    Boolean(pkg.devDependencies?.typescript || pkg.dependencies?.typescript);
+  const hasNext =
+    fs.existsSync(path.join(projectRoot, 'next.config.js')) ||
+    fs.existsSync(path.join(projectRoot, 'next.config.ts')) ||
+    Boolean(pkg.dependencies?.next || pkg.devDependencies?.next);
+  const hasVite =
+    fs.existsSync(path.join(projectRoot, 'vite.config.ts')) ||
+    fs.existsSync(path.join(projectRoot, 'vite.config.js')) ||
+    Boolean(pkg.dependencies?.vite || pkg.devDependencies?.vite);
   const hasBuildScript = Boolean(pkg.scripts?.build);
   if (hasNext) checks.push({ name: 'Build tool detected', status: 'pass', message: 'Next.js' });
   else if (hasVite) checks.push({ name: 'Build tool detected', status: 'pass', message: 'Vite' });
   else if (hasTsConfig) checks.push({ name: 'Build tool detected', status: 'pass', message: 'TypeScript' });
-  else if (hasBuildScript) checks.push({ name: 'Build tool detected', status: 'pass', message: 'package build script' });
+  else if (hasBuildScript)
+    checks.push({ name: 'Build tool detected', status: 'pass', message: 'package build script' });
   else checks.push({ name: 'Build tool detected', status: 'warn', message: 'Not detected' });
 
   return checks;
@@ -236,16 +281,21 @@ function checkSessionStore(health: StoreHealth): DoctorCheck {
   if (health.corruptEventLines) problems.push(`${health.corruptEventLines} unreadable event line(s)`);
   if (health.tornTailSessions) problems.push(`${health.tornTailSessions} session(s) with torn writes`);
   if (health.locks.stale) problems.push(`${health.locks.stale} stale lock(s)`);
-  const statusPart = Object.entries(health.byStatus).map(([k, v]) => `${k}:${v}`).join(' ');
-  const base = health.total === 0
-    ? 'no sessions yet'
-    : `${health.total} session(s)${statusPart ? ` (${statusPart})` : ''}, scanned ${health.scannedSessions}`;
+  const statusPart = Object.entries(health.byStatus)
+    .map(([k, v]) => `${k}:${v}`)
+    .join(' ');
+  const base =
+    health.total === 0
+      ? 'no sessions yet'
+      : `${health.total} session(s)${statusPart ? ` (${statusPart})` : ''}, scanned ${health.scannedSessions}`;
   if (problems.length) {
     return {
       name: 'Session store',
       status: 'warn',
       message: `${base}; ${problems.join('; ')}`,
-      fix: health.pruneCandidates ? 'Run ct sessions --prune to remove expired terminal sessions' : 'Inspect the session store files under your CodeThon home',
+      fix: health.pruneCandidates
+        ? 'Run ct sessions --prune to remove expired terminal sessions'
+        : 'Inspect the session store files under your CodeThon home',
     };
   }
   if (health.pruneCandidates) {
@@ -256,7 +306,9 @@ function checkSessionStore(health: StoreHealth): DoctorCheck {
       fix: 'Run ct sessions --prune to remove expired terminal sessions',
     };
   }
-  const migrationPart = health.migration ? `; legacy migration last run ${health.migration.lastRunAt} (${health.migration.runsTracked} run(s))` : '';
+  const migrationPart = health.migration
+    ? `; legacy migration last run ${health.migration.lastRunAt} (${health.migration.runsTracked} run(s))`
+    : '';
   return { name: 'Session store', status: 'pass', message: `${base}${migrationPart}` };
 }
 
@@ -287,17 +339,23 @@ export async function doctorCommand(): Promise<CommandResult> {
   checks.push(checkSessionStore(storeHealth));
 
   // Render
-  const pass = checks.filter(c => c.status === 'pass');
-  const warn = checks.filter(c => c.status === 'warn');
-  const fail = checks.filter(c => c.status === 'fail');
+  const pass = checks.filter((c) => c.status === 'pass');
+  const warn = checks.filter((c) => c.status === 'warn');
+  const fail = checks.filter((c) => c.status === 'fail');
 
   for (const c of checks) {
-    const icon = c.status === 'pass' ? chalk.hex('#82f7a6')('\u2713')
-      : c.status === 'warn' ? chalk.hex('#ffcf5c')('\u26A0')
-      : chalk.hex('#ff5c7a')('\u2717');
-    const name = c.status === 'pass' ? chalk.hex('#e0e6e1')(c.name)
-      : c.status === 'warn' ? chalk.hex('#e0e6e1')(c.name)
-      : chalk.hex('#e0e6e1')(c.name);
+    const icon =
+      c.status === 'pass'
+        ? chalk.hex('#82f7a6')('\u2713')
+        : c.status === 'warn'
+          ? chalk.hex('#ffcf5c')('\u26A0')
+          : chalk.hex('#ff5c7a')('\u2717');
+    const name =
+      c.status === 'pass'
+        ? chalk.hex('#e0e6e1')(c.name)
+        : c.status === 'warn'
+          ? chalk.hex('#e0e6e1')(c.name)
+          : chalk.hex('#e0e6e1')(c.name);
     const msg = chalk.hex('#899691')(c.message);
     console.log(`  ${icon} ${name}  ${msg}`);
     if (c.fix && c.status !== 'pass') {
@@ -317,28 +375,35 @@ export async function doctorCommand(): Promise<CommandResult> {
       `${chalk.hex('#ff5c7a')(`${fail.length} failures`)}`,
     ]);
     console.log('');
-    logger.info(`  ${chalk.hex('#899691')('Fix the failures above, then run')} ${chalk.hex('#74d7ff')('/doctor')} ${chalk.hex('#899691')('inside ct, or')} ${chalk.hex('#74d7ff')('ct doctor')} ${chalk.hex('#899691')('from your shell.')}`);
+    logger.info(
+      `  ${chalk.hex('#899691')('Fix the failures above, then run')} ${chalk.hex('#74d7ff')('/doctor')} ${chalk.hex('#899691')('inside ct, or')} ${chalk.hex('#74d7ff')('ct doctor')} ${chalk.hex('#899691')('from your shell.')}`,
+    );
   }
 
-  const actions = fail.length > 0
-    ? [
-        { command: 'auth add', description: 'Reconnect your provider if credentials are missing or invalid.' },
-        { command: 'doctor', description: 'Run diagnostics again after fixing the failures.' },
-        { command: 'onboard --reset', description: 'Use the guided setup if config is inconsistent.' },
-      ]
-    : warn.length > 0
+  const actions =
+    fail.length > 0
       ? [
-          { command: 'status', description: 'Review your current project, provider, and model state.' },
-          { command: 'plan', description: 'Start planning once the warnings are acceptable.' },
-          { command: 'execute "<goal>"', description: 'Run a concrete task when you are ready.' },
+          { command: 'auth add', description: 'Reconnect your provider if credentials are missing or invalid.' },
+          { command: 'doctor', description: 'Run diagnostics again after fixing the failures.' },
+          { command: 'onboard --reset', description: 'Use the guided setup if config is inconsistent.' },
         ]
-      : [
-          { command: 'plan', description: 'Turn your goal into a roadmap and architecture.' },
-          { command: 'execute "<goal>"', description: 'Have CodeThon implement a concrete task.' },
-          { command: 'review', description: 'Inspect the working tree before shipping changes.' },
-        ];
+      : warn.length > 0
+        ? [
+            { command: 'status', description: 'Review your current project, provider, and model state.' },
+            { command: 'plan', description: 'Start planning once the warnings are acceptable.' },
+            { command: 'execute "<goal>"', description: 'Run a concrete task when you are ready.' },
+          ]
+        : [
+            { command: 'plan', description: 'Turn your goal into a roadmap and architecture.' },
+            { command: 'execute "<goal>"', description: 'Have CodeThon implement a concrete task.' },
+            { command: 'review', description: 'Inspect the working tree before shipping changes.' },
+          ];
 
   printActionHints('Recommended next actions', actions, '/');
 
-  return { success: fail.length === 0, message: `${checks.length} checks: ${pass.length} passed, ${warn.length} warnings, ${fail.length} failures`, data: { storeHealth } };
+  return {
+    success: fail.length === 0,
+    message: `${checks.length} checks: ${pass.length} passed, ${warn.length} warnings, ${fail.length} failures`,
+    data: { storeHealth },
+  };
 }

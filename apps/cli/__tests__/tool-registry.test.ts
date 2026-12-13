@@ -2,7 +2,14 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ToolExecutor, TOOL_DEFINITIONS, getToolLabel, getToolRegistration, isParallelSafeTool, listToolRegistrations } from '../src/cil/tools';
+import {
+  ToolExecutor,
+  TOOL_DEFINITIONS,
+  getToolLabel,
+  getToolRegistration,
+  isParallelSafeTool,
+  listToolRegistrations,
+} from '../src/cil/tools';
 
 const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 
@@ -26,7 +33,7 @@ function executor(dryRun = false): ToolExecutor {
 describe('tool registry', () => {
   it('registers every definition with label/permission/parallel metadata', () => {
     const registrations = listToolRegistrations();
-    expect(registrations.map(r => r.name)).toEqual(TOOL_DEFINITIONS.map(d => d.name));
+    expect(registrations.map((r) => r.name)).toEqual(TOOL_DEFINITIONS.map((d) => d.name));
     for (const reg of registrations) {
       expect(reg.label.length).toBeGreaterThan(0);
       expect(reg.permission).toBeTruthy();
@@ -62,7 +69,8 @@ describe('edit_file', () => {
   it('replaces a unique exact string', async () => {
     fs.writeFileSync(path.join(project, 'edit.txt'), 'hello world\n', 'utf-8');
     const result = await executor().execute({
-      id: '1', tool: 'edit_file',
+      id: '1',
+      tool: 'edit_file',
       args: { path: 'edit.txt', oldString: 'world', newString: 'there' },
     });
     expect(result.error).toBeUndefined();
@@ -73,14 +81,16 @@ describe('edit_file', () => {
   it('refuses ambiguous and missing matches without writing', async () => {
     fs.writeFileSync(path.join(project, 'ambig.txt'), 'dup dup\n', 'utf-8');
     const ambiguous = await executor().execute({
-      id: '2', tool: 'edit_file',
+      id: '2',
+      tool: 'edit_file',
       args: { path: 'ambig.txt', oldString: 'dup', newString: 'x' },
     });
     expect(ambiguous.error).toContain('occurs 2 times');
     expect(fs.readFileSync(path.join(project, 'ambig.txt'), 'utf-8')).toBe('dup dup\n');
 
     const missing = await executor().execute({
-      id: '3', tool: 'edit_file',
+      id: '3',
+      tool: 'edit_file',
       args: { path: 'ambig.txt', oldString: 'nope', newString: 'x' },
     });
     expect(missing.error).toContain('not found');
@@ -88,7 +98,8 @@ describe('edit_file', () => {
 
   it('dry-run reports without writing', async () => {
     const result = await executor(true).execute({
-      id: '4', tool: 'edit_file',
+      id: '4',
+      tool: 'edit_file',
       args: { path: 'edit.txt', oldString: 'there', newString: 'world' },
     });
     expect(result.output).toContain('[DRY RUN]');
@@ -100,7 +111,8 @@ describe('read_file offset/limit', () => {
   it('pages by offset and limit with correct line numbers', async () => {
     fs.writeFileSync(path.join(project, 'lines.txt'), 'one\ntwo\nthree\nfour\nfive\n', 'utf-8');
     const result = await executor().execute({
-      id: '5', tool: 'read_file',
+      id: '5',
+      tool: 'read_file',
       args: { path: 'lines.txt', offset: 2, limit: 2 },
     });
     expect(result.error).toBeUndefined();
@@ -118,7 +130,8 @@ describe('todo and ask_user', () => {
     expect(empty.output).toContain('No todos');
 
     const written = await ex.execute({
-      id: '7', tool: 'todo_write',
+      id: '7',
+      tool: 'todo_write',
       args: { todos: [{ content: 'first', status: 'completed' }, { content: 'second' }] },
     });
     expect(written.error).toBeUndefined();
@@ -138,7 +151,8 @@ describe('todo and ask_user', () => {
 describe('async run_command', () => {
   it('executes and captures output asynchronously', async () => {
     const result = await executor().execute({
-      id: '10', tool: 'run_command',
+      id: '10',
+      tool: 'run_command',
       args: { command: 'node -e "console.log(6*7)"' },
     });
     // Note: naive whitespace splitting may mangle the quoted script on some

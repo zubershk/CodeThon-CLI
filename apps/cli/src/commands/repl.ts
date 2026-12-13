@@ -6,7 +6,7 @@ import { getLLMConfig } from '../utils/config';
 import { logger } from '../utils';
 import { naturalLanguageCommand } from './nl';
 import { theme } from '../ui/theme';
-import { buildPromptLayout, padByDisplayWidth, stringWidth, stripAnsi, truncateText } from '../ui/terminal-text';
+import { buildPromptLayout, padByDisplayWidth, stripAnsi, truncateText } from '../ui/terminal-text';
 import { buildSuggestedActions } from '../utils/experience';
 import { getProviderDisplayName } from '../utils/provider-catalog';
 import {
@@ -18,13 +18,50 @@ import {
   type CommandEntry,
 } from '../utils/command-registry';
 import {
-  initCommand, modelCommand, planCommand, roadmapCommand, architectCommand, scaffoldCommand,
-  debugCommand, emergencyCommand, deployCommand, readmeCommand, launchCommand,
-  startupCommand, learnCommand, statusCommand, reviewCommand,
-  clearCommand, diffCommand, analyticsCommand, analyzeCommand, buildCommand, autofixCommand, runCommand,
-  executeCommand, doctorCommand, explainCommand, summarizeCommand, recoverCommand,
-  gitCommand, testGenCommand, profileCommand, checkpointCommand, inspectCommand, replayCommand, graphCommand, memoryCommand, onboardCommand,
-  authAddCommand, authListCommand, authTestCommand, authSwitchCommand, authRemoveCommand, authLogoutCommand, sessionsCommand, approvalsCommand,
+  initCommand,
+  modelCommand,
+  planCommand,
+  roadmapCommand,
+  architectCommand,
+  scaffoldCommand,
+  debugCommand,
+  emergencyCommand,
+  deployCommand,
+  readmeCommand,
+  launchCommand,
+  startupCommand,
+  learnCommand,
+  statusCommand,
+  reviewCommand,
+  clearCommand,
+  diffCommand,
+  analyticsCommand,
+  analyzeCommand,
+  buildCommand,
+  autofixCommand,
+  runCommand,
+  executeCommand,
+  doctorCommand,
+  explainCommand,
+  summarizeCommand,
+  recoverCommand,
+  gitCommand,
+  testGenCommand,
+  profileCommand,
+  checkpointCommand,
+  inspectCommand,
+  replayCommand,
+  graphCommand,
+  memoryCommand,
+  onboardCommand,
+  authAddCommand,
+  authListCommand,
+  authTestCommand,
+  authSwitchCommand,
+  authRemoveCommand,
+  authLogoutCommand,
+  sessionsCommand,
+  approvalsCommand,
 } from './index';
 import { showCategorizedReplHelp } from '../utils/help';
 import { PromptCancelledError, promptConfirm, promptLine, resetSimplePromptSession } from '../utils/prompt';
@@ -34,62 +71,116 @@ import { ContextManager } from '../context/context-manager';
 import { getDefaultModelId } from '../llm/model-registry';
 import { buildStructuredCompactionSummary } from '../cil/job-loop';
 import {
-  PasteAccumulator, createEditorState, deleteForward, deleteWordBack, deleteWordForward, end, home,
-  insertText, killToStart, moveCursor as moveEditorCursor, replaceEditorText, resetEditor, wordLeft, wordRight, backspace,
+  PasteAccumulator,
+  createEditorState,
+  deleteForward,
+  deleteWordBack,
+  deleteWordForward,
+  end,
+  home,
+  insertText,
+  killToStart,
+  moveCursor as moveEditorCursor,
+  replaceEditorText,
+  resetEditor,
+  wordLeft,
+  wordRight,
+  backspace,
 } from './repl-editor';
 import { createReplHistoryStore, type ReplHistoryStore } from '../utils/repl-history';
 
 type ReplTraceKind = 'system' | 'command' | 'success' | 'warning' | 'error';
 
-const SLASH_COMMANDS = UNIQUE_COMMANDS.map(entry => ({
+const SLASH_COMMANDS = UNIQUE_COMMANDS.map((entry) => ({
   cmd: `/${entry.name}`,
   usage: formatSlashUsage(entry),
   desc: entry.description,
 }));
 
 const CMD_HANDLERS: Record<string, (...a: any[]) => any> = {
-  '/init': initCommand, '/model': modelCommand, '/roadmap': roadmapCommand,
-  '/plan': planCommand, '/architect': architectCommand, '/scaffold': scaffoldCommand,
-  '/build': buildCommand, '/debug': debugCommand, '/analyze': analyzeCommand,
-  '/review': reviewCommand, '/run': runCommand,
+  '/init': initCommand,
+  '/model': modelCommand,
+  '/roadmap': roadmapCommand,
+  '/plan': planCommand,
+  '/architect': architectCommand,
+  '/scaffold': scaffoldCommand,
+  '/build': buildCommand,
+  '/debug': debugCommand,
+  '/analyze': analyzeCommand,
+  '/review': reviewCommand,
+  '/run': runCommand,
   '/diff': diffCommand,
-  '/deploy': deployCommand, '/launch': launchCommand, '/startup': startupCommand,
-  '/learn': learnCommand, '/readme': readmeCommand, '/emergency': emergencyCommand,
-  '/doctor': doctorCommand, '/summarize': summarizeCommand, '/recover': recoverCommand,
-  '/autofix': autofixCommand, '/status': statusCommand, '/memory': memoryCommand,
-  '/analytics': analyticsCommand, '/graph': graphCommand,
-  '/git': gitCommand, '/test': testGenCommand, '/profile': profileCommand,
-  '/checkpoint': checkpointCommand, '/sessions': sessionsCommand, '/approvals': approvalsCommand, '/inspect': inspectCommand, '/replay': replayCommand,
-  '/auto': executeCommand, '/onboard': onboardCommand,
+  '/deploy': deployCommand,
+  '/launch': launchCommand,
+  '/startup': startupCommand,
+  '/learn': learnCommand,
+  '/readme': readmeCommand,
+  '/emergency': emergencyCommand,
+  '/doctor': doctorCommand,
+  '/summarize': summarizeCommand,
+  '/recover': recoverCommand,
+  '/autofix': autofixCommand,
+  '/status': statusCommand,
+  '/memory': memoryCommand,
+  '/analytics': analyticsCommand,
+  '/graph': graphCommand,
+  '/git': gitCommand,
+  '/test': testGenCommand,
+  '/profile': profileCommand,
+  '/checkpoint': checkpointCommand,
+  '/sessions': sessionsCommand,
+  '/approvals': approvalsCommand,
+  '/inspect': inspectCommand,
+  '/replay': replayCommand,
+  '/auto': executeCommand,
+  '/onboard': onboardCommand,
 };
 
 const CT_HANDLERS: Record<string, { fn: (...a: any[]) => any; needsArg: boolean }> = {
-  init: { fn: initCommand, needsArg: false }, model: { fn: modelCommand, needsArg: false },
-  roadmap: { fn: roadmapCommand, needsArg: false }, plan: { fn: planCommand, needsArg: false },
-  architect: { fn: architectCommand, needsArg: false }, scaffold: { fn: scaffoldCommand, needsArg: false },
-  build: { fn: buildCommand, needsArg: false }, debug: { fn: debugCommand, needsArg: false },
-  analyze: { fn: analyzeCommand, needsArg: false }, review: { fn: reviewCommand, needsArg: false },
-  diff: { fn: diffCommand, needsArg: false }, run: { fn: runCommand, needsArg: false },
-  deploy: { fn: deployCommand, needsArg: false }, launch: { fn: launchCommand, needsArg: false },
-  startup: { fn: startupCommand, needsArg: false }, learn: { fn: learnCommand, needsArg: false },
-  readme: { fn: readmeCommand, needsArg: false }, emergency: { fn: emergencyCommand, needsArg: false },
-  doctor: { fn: doctorCommand, needsArg: false }, summarize: { fn: summarizeCommand, needsArg: false },
-  recover: { fn: recoverCommand, needsArg: false }, autofix: { fn: autofixCommand, needsArg: false },
-  status: { fn: statusCommand, needsArg: false }, execute: { fn: executeCommand, needsArg: true },
+  init: { fn: initCommand, needsArg: false },
+  model: { fn: modelCommand, needsArg: false },
+  roadmap: { fn: roadmapCommand, needsArg: false },
+  plan: { fn: planCommand, needsArg: false },
+  architect: { fn: architectCommand, needsArg: false },
+  scaffold: { fn: scaffoldCommand, needsArg: false },
+  build: { fn: buildCommand, needsArg: false },
+  debug: { fn: debugCommand, needsArg: false },
+  analyze: { fn: analyzeCommand, needsArg: false },
+  review: { fn: reviewCommand, needsArg: false },
+  diff: { fn: diffCommand, needsArg: false },
+  run: { fn: runCommand, needsArg: false },
+  deploy: { fn: deployCommand, needsArg: false },
+  launch: { fn: launchCommand, needsArg: false },
+  startup: { fn: startupCommand, needsArg: false },
+  learn: { fn: learnCommand, needsArg: false },
+  readme: { fn: readmeCommand, needsArg: false },
+  emergency: { fn: emergencyCommand, needsArg: false },
+  doctor: { fn: doctorCommand, needsArg: false },
+  summarize: { fn: summarizeCommand, needsArg: false },
+  recover: { fn: recoverCommand, needsArg: false },
+  autofix: { fn: autofixCommand, needsArg: false },
+  status: { fn: statusCommand, needsArg: false },
+  execute: { fn: executeCommand, needsArg: true },
   auto: { fn: executeCommand, needsArg: true },
   explain: { fn: explainCommand, needsArg: true },
-  git: { fn: gitCommand, needsArg: false }, test: { fn: testGenCommand, needsArg: false },
-  profile: { fn: profileCommand, needsArg: false }, checkpoint: { fn: checkpointCommand, needsArg: false },
-  sessions: { fn: sessionsCommand, needsArg: false }, approvals: { fn: approvalsCommand, needsArg: false }, inspect: { fn: inspectCommand, needsArg: false }, replay: { fn: replayCommand, needsArg: false },
-  memory: { fn: memoryCommand, needsArg: false }, analytics: { fn: analyticsCommand, needsArg: false }, graph: { fn: graphCommand, needsArg: false },
+  git: { fn: gitCommand, needsArg: false },
+  test: { fn: testGenCommand, needsArg: false },
+  profile: { fn: profileCommand, needsArg: false },
+  checkpoint: { fn: checkpointCommand, needsArg: false },
+  sessions: { fn: sessionsCommand, needsArg: false },
+  approvals: { fn: approvalsCommand, needsArg: false },
+  inspect: { fn: inspectCommand, needsArg: false },
+  replay: { fn: replayCommand, needsArg: false },
+  memory: { fn: memoryCommand, needsArg: false },
+  analytics: { fn: analyticsCommand, needsArg: false },
+  graph: { fn: graphCommand, needsArg: false },
   onboard: { fn: onboardCommand, needsArg: false },
   auth: { fn: authListCommand, needsArg: false },
 };
 
-const ALL_CMDS = SLASH_COMMANDS.map(c => c.cmd);
-const AI_REPL_COMMANDS = new Set(Array.from(AI_COMMAND_NAMES).map(name => `/${name}`));
+const ALL_CMDS = SLASH_COMMANDS.map((c) => c.cmd);
+const AI_REPL_COMMANDS = new Set(Array.from(AI_COMMAND_NAMES).map((name) => `/${name}`));
 
-const BOX_W = 56;
 const MAX_VISIBLE = 10;
 const DEFAULT_PALETTE_ORDER = [
   'execute',
@@ -127,21 +218,12 @@ const PALETTE_DESCRIPTIONS: Record<string, string> = {
   autofix: 'Auto-fix build errors',
 };
 
-function visibleLen(value: string): number {
-  return stringWidth(value);
-}
-
 function padStyled(value: string, width: number): string {
   return padByDisplayWidth(value, width);
 }
 
 function boxWidth(max = 118): number {
   return Math.max(66, Math.min(max, (process.stdout.columns || 92) - 4));
-}
-
-function sectionLine(title: string, width: number): string {
-  const label = ` ${title} `;
-  return chalk.hex(OLED.border)(label + '─'.repeat(Math.max(0, width - visibleLen(label))));
 }
 
 function traceIcon(kind: ReplTraceKind): string {
@@ -253,11 +335,15 @@ export function historyFromSession(loaded: LoadedSession): LLMMessage[] {
 }
 
 function latestReplSessionId(store: SessionStore): string | undefined {
-  const candidates = store.listSessions()
-    .filter(m => m.kind === 'repl')
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)
-      || b.createdAt.localeCompare(a.createdAt)
-      || b.sessionId.localeCompare(a.sessionId));
+  const candidates = store
+    .listSessions()
+    .filter((m) => m.kind === 'repl')
+    .sort(
+      (a, b) =>
+        b.updatedAt.localeCompare(a.updatedAt) ||
+        b.createdAt.localeCompare(a.createdAt) ||
+        b.sessionId.localeCompare(a.sessionId),
+    );
   return candidates[0]?.sessionId;
 }
 
@@ -266,11 +352,20 @@ function latestReplSessionId(store: SessionStore): string | undefined {
  * continue-latest-repl > fresh lazy session (created on first turn,
  * titled from it). Throws when an explicit resume/fork id is unknown.
  */
-export function openReplSession(options: ReplSessionOptions = {}, store: SessionStore = new SessionStore()): OpenReplSession {
+export function openReplSession(
+  options: ReplSessionOptions = {},
+  store: SessionStore = new SessionStore(),
+): OpenReplSession {
   if (options.forkId) {
     const meta = store.forkSession(options.forkId, { uptoSeq: options.forkAtSeq });
     const loaded = store.loadSession(meta.sessionId);
-    return { store, sessionId: meta.sessionId, history: loaded ? historyFromSession(loaded) : [], created: true, forkedFrom: options.forkId };
+    return {
+      store,
+      sessionId: meta.sessionId,
+      history: loaded ? historyFromSession(loaded) : [],
+      created: true,
+      forkedFrom: options.forkId,
+    };
   }
   const resumeId = options.resumeId ?? (options.continue ? latestReplSessionId(store) : undefined);
   if (resumeId) {
@@ -306,7 +401,7 @@ export function compactReplHistoryIfNeeded(state: OpenReplSession): boolean {
   if (!manager.needsCompaction(state.history)) return false;
   const old = state.history.slice(0, -8);
   const keep = state.history.slice(-8);
-  const goalText = (state.history.find(m => m.role === 'user')?.content ?? '(repl session)').slice(0, 200);
+  const goalText = (state.history.find((m) => m.role === 'user')?.content ?? '(repl session)').slice(0, 200);
   const { text, data } = buildStructuredCompactionSummary({
     goal: goalText,
     oldMessages: old,
@@ -317,10 +412,16 @@ export function compactReplHistoryIfNeeded(state: OpenReplSession): boolean {
   if (state.sessionId) {
     try {
       state.store.appendRecord(state.sessionId, 'compaction', {
-        at: new Date().toISOString(), goal: goalText, summary: text, ...data, droppedMessages: old.length,
+        at: new Date().toISOString(),
+        goal: goalText,
+        summary: text,
+        ...data,
+        droppedMessages: old.length,
       });
     } catch (err) {
-      console.error(`[codethon] warning: compaction record persistence failed: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(
+        `[codethon] warning: compaction record persistence failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
   return true;
@@ -328,7 +429,11 @@ export function compactReplHistoryIfNeeded(state: OpenReplSession): boolean {
 
 function markReplSessionCompleted(): void {
   if (replSessionState?.sessionId) {
-    try { replSessionState.store.updateMeta(replSessionState.sessionId, { status: 'completed' }); } catch { /* best effort */ }
+    try {
+      replSessionState.store.updateMeta(replSessionState.sessionId, { status: 'completed' });
+    } catch {
+      /* best effort */
+    }
   }
 }
 
@@ -367,10 +472,14 @@ function fuzzyScore(input: string, target: string): number {
   const b = target.toLowerCase();
   if (b.startsWith(a)) return 1000 + b.length;
   if (b.includes(a)) return 500 - b.indexOf(a);
-  let score = 0, ti = 0;
+  let score = 0,
+    ti = 0;
   for (let ai = 0; ai < a.length && ti < b.length; ai++) {
     while (ti < b.length && b[ti] !== a[ai]) ti++;
-    if (ti < b.length) { score += 10; ti++; }
+    if (ti < b.length) {
+      score += 10;
+      ti++;
+    }
   }
   return score > 0 ? score : 0;
 }
@@ -379,9 +488,9 @@ function showCommandSuggestions(query: string, slash = true): void {
   suppressNextContextLine = true;
   const isDefaultPalette = slash && (!query.trim() || query.trim() === '/');
   const allMatches = isDefaultPalette
-    ? DEFAULT_PALETTE_ORDER
-        .map(name => getCommandByName(name))
-        .filter((entry): entry is CommandEntry => Boolean(entry))
+    ? DEFAULT_PALETTE_ORDER.map((name) => getCommandByName(name)).filter((entry): entry is CommandEntry =>
+        Boolean(entry),
+      )
     : findCommandSuggestions(query);
   const matches = allMatches.slice(0, MAX_VISIBLE);
   if (matches.length === 0) {
@@ -389,7 +498,7 @@ function showCommandSuggestions(query: string, slash = true): void {
     return;
   }
 
-  const commandText = (entry: CommandEntry) => slash ? formatSlashUsage(entry) : entry.usage;
+  const commandText = (entry: CommandEntry) => (slash ? formatSlashUsage(entry) : entry.usage);
   const terminalWidth = process.stdout.columns || 80;
   const boxWidth = Math.max(52, terminalWidth - 4);
   const innerWidth = boxWidth - 4;
@@ -397,7 +506,9 @@ function showCommandSuggestions(query: string, slash = true): void {
   const descWidth = Math.max(10, innerWidth - commandWidth - 3);
 
   console.log('');
-  console.log(`  ${chalk.hex('#899691')('┌')}${chalk.hex('#899691')('─'.repeat(boxWidth - 2))}${chalk.hex('#899691')('┐')}`);
+  console.log(
+    `  ${chalk.hex('#899691')('┌')}${chalk.hex('#899691')('─'.repeat(boxWidth - 2))}${chalk.hex('#899691')('┐')}`,
+  );
 
   for (let index = 0; index < matches.length; index++) {
     const entry = matches[index];
@@ -412,7 +523,9 @@ function showCommandSuggestions(query: string, slash = true): void {
     console.log(`  ${chalk.hex('#899691')('│')} ${marker} ${commandStyled} ${descStyled} ${chalk.hex('#899691')('│')}`);
   }
 
-  console.log(`  ${chalk.hex('#899691')('└')}${chalk.hex('#899691')('─'.repeat(boxWidth - 2))}${chalk.hex('#899691')('┘')}`);
+  console.log(
+    `  ${chalk.hex('#899691')('└')}${chalk.hex('#899691')('─'.repeat(boxWidth - 2))}${chalk.hex('#899691')('┘')}`,
+  );
   if (matches.length === MAX_VISIBLE) {
     console.log(`  ${chalk.hex('#899691')('Type more letters to narrow results, or /help for categories.')}`);
   }
@@ -424,7 +537,8 @@ function computeSuggestions(): void {
     if (selectedSuggestion < scrollOffset) scrollOffset = selectedSuggestion;
     if (selectedSuggestion >= scrollOffset + MAX_VISIBLE) scrollOffset = selectedSuggestion - MAX_VISIBLE + 1;
     if (scrollOffset < 0) scrollOffset = 0;
-    if (scrollOffset > Math.max(0, suggestions.length - MAX_VISIBLE)) scrollOffset = Math.max(0, suggestions.length - MAX_VISIBLE);
+    if (scrollOffset > Math.max(0, suggestions.length - MAX_VISIBLE))
+      scrollOffset = Math.max(0, suggestions.length - MAX_VISIBLE);
     return;
   }
 
@@ -433,28 +547,24 @@ function computeSuggestions(): void {
 
   if (editor.text.startsWith('/')) {
     if (words.length === 1 && lastWord === '/') {
-      const ordered = [
-        ...DEFAULT_PALETTE_ORDER,
-        ...UNIQUE_COMMANDS.map(entry => entry.name),
-      ];
+      const ordered = [...DEFAULT_PALETTE_ORDER, ...UNIQUE_COMMANDS.map((entry) => entry.name)];
       suggestions = Array.from(new Set(ordered))
-        .map(name => getCommandByName(name))
+        .map((name) => getCommandByName(name))
         .filter((entry): entry is CommandEntry => Boolean(entry))
-        .map(entry => ({
+        .map((entry) => ({
           cmd: formatSlashUsage(entry),
           insert: `/${entry.name}`,
           desc: PALETTE_DESCRIPTIONS[entry.name] || entry.description,
           score: 1000,
         }));
     } else {
-      const scored = ALL_CMDS
-        .map(cmd => {
-          const entry = SLASH_COMMANDS.find(s => s.cmd === cmd)!;
-          if (words.length === 1) return { cmd, desc: entry.desc, score: fuzzyScore(lastWord, cmd) };
-          if (words.length > 1 && cmd.startsWith(lastWord)) return { cmd, desc: entry.desc, score: 1 };
-          return { cmd, desc: entry.desc, score: 0 };
-        })
-        .filter(s => s.score > 0)
+      const scored = ALL_CMDS.map((cmd) => {
+        const entry = SLASH_COMMANDS.find((s) => s.cmd === cmd)!;
+        if (words.length === 1) return { cmd, desc: entry.desc, score: fuzzyScore(lastWord, cmd) };
+        if (words.length > 1 && cmd.startsWith(lastWord)) return { cmd, desc: entry.desc, score: 1 };
+        return { cmd, desc: entry.desc, score: 0 };
+      })
+        .filter((s) => s.score > 0)
         .sort((a, b) => b.score - a.score);
       suggestions = scored;
     }
@@ -468,7 +578,8 @@ function computeSuggestions(): void {
   if (selectedSuggestion < scrollOffset) scrollOffset = selectedSuggestion;
   if (selectedSuggestion >= scrollOffset + MAX_VISIBLE) scrollOffset = selectedSuggestion - MAX_VISIBLE + 1;
   if (scrollOffset < 0) scrollOffset = 0;
-  if (scrollOffset > Math.max(0, suggestions.length - MAX_VISIBLE)) scrollOffset = Math.max(0, suggestions.length - MAX_VISIBLE);
+  if (scrollOffset > Math.max(0, suggestions.length - MAX_VISIBLE))
+    scrollOffset = Math.max(0, suggestions.length - MAX_VISIBLE);
   lastSuggestionInput = editor.text;
 }
 
@@ -482,22 +593,33 @@ function contextBanner(): void {
   const inner = width - 4;
   const leftW = Math.max(28, Math.floor((inner - 3) * 0.54));
   const rightW = inner - leftW - 3;
-  const actions = buildSuggestedActions(llm, project).slice(0, 3).map(action => `/${action.command.split(' ')[0]}`);
+  const actions = buildSuggestedActions(llm, project)
+    .slice(0, 3)
+    .map((action) => `/${action.command.split(' ')[0]}`);
   const modeHints = [
     askMode ? statusPill('ask on', 'warn') : statusPill('ask off'),
     dryRunMode ? statusPill('dry-run on', 'warn') : statusPill('dry-run off'),
   ].join(chalk.hex(OLED.border)(' │ '));
   const health = project?.healthScore?.overall ?? 0;
   const healthColor = health >= 80 ? OLED.green : health >= 50 ? OLED.yellow : OLED.red;
-  const trace = replTrace.length > 0 ? replTrace.slice(-4) : [
-    { at: new Date().toLocaleTimeString([], { hour12: false }), kind: 'system' as ReplTraceKind, message: 'Workspace ready. Type / for commands, Ctrl+K for palette, or ask in plain English.' },
-  ];
+  const trace =
+    replTrace.length > 0
+      ? replTrace.slice(-4)
+      : [
+          {
+            at: new Date().toLocaleTimeString([], { hour12: false }),
+            kind: 'system' as ReplTraceKind,
+            message: 'Workspace ready. Type / for commands, Ctrl+K for palette, or ask in plain English.',
+          },
+        ];
 
   console.log('');
   console.log(`  ${chalk.hex(OLED.borderHot)(`╭${'─'.repeat(width - 2)}╮`)}`);
   const title = `${chalk.hex(OLED.accent).bold('CODETHON CLI')} ${chalk.hex(OLED.dim)('·')} ${chalk.hex(OLED.white).bold('OLED Workspace')} ${providerReady ? statusPill('AI READY', 'ready') : statusPill('SETUP NEEDED', 'warn')}`;
   console.log(`  ${chalk.hex(OLED.borderHot)('│')} ${padStyled(title, inner)} ${chalk.hex(OLED.borderHot)('│')}`);
-  console.log(`  ${chalk.hex(OLED.borderHot)('├')}${chalk.hex(OLED.border)('─'.repeat(width - 2))}${chalk.hex(OLED.borderHot)('┤')}`);
+  console.log(
+    `  ${chalk.hex(OLED.borderHot)('├')}${chalk.hex(OLED.border)('─'.repeat(width - 2))}${chalk.hex(OLED.borderHot)('┤')}`,
+  );
 
   const leftRows = [
     `${chalk.hex(OLED.dim)('Project')} ${chalk.hex(OLED.white).bold(project?.name || 'No active project')}`,
@@ -516,13 +638,19 @@ function contextBanner(): void {
   for (let i = 0; i < Math.max(leftRows.length, rightRows.length); i++) {
     const left = padStyled(leftRows[i] || '', leftW);
     const right = padStyled(rightRows[i] || '', rightW);
-    console.log(`  ${chalk.hex(OLED.borderHot)('│')} ${left} ${chalk.hex(OLED.border)('│')} ${right} ${chalk.hex(OLED.borderHot)('│')}`);
+    console.log(
+      `  ${chalk.hex(OLED.borderHot)('│')} ${left} ${chalk.hex(OLED.border)('│')} ${right} ${chalk.hex(OLED.borderHot)('│')}`,
+    );
   }
 
-  console.log(`  ${chalk.hex(OLED.borderHot)('├')}${chalk.hex(OLED.border)('─'.repeat(width - 2))}${chalk.hex(OLED.borderHot)('┤')}`);
+  console.log(
+    `  ${chalk.hex(OLED.borderHot)('├')}${chalk.hex(OLED.border)('─'.repeat(width - 2))}${chalk.hex(OLED.borderHot)('┤')}`,
+  );
   const actionText = `${chalk.hex(OLED.accent).bold('Suggested next actions')} ${chalk.hex(OLED.dim)(actions.length ? actions.join('  ') : '/help  /auth  /plan')}`;
   console.log(`  ${chalk.hex(OLED.borderHot)('│')} ${padStyled(actionText, inner)} ${chalk.hex(OLED.borderHot)('│')}`);
-  console.log(`  ${chalk.hex(OLED.borderHot)('├')}${chalk.hex(OLED.border)('─'.repeat(width - 2))}${chalk.hex(OLED.borderHot)('┤')}`);
+  console.log(
+    `  ${chalk.hex(OLED.borderHot)('├')}${chalk.hex(OLED.border)('─'.repeat(width - 2))}${chalk.hex(OLED.borderHot)('┤')}`,
+  );
   const traceTitle = `${chalk.hex(OLED.cyan).bold('Trace')} ${chalk.hex(OLED.dim)('live command activity and system hints')}`;
   console.log(`  ${chalk.hex(OLED.borderHot)('│')} ${padStyled(traceTitle, inner)} ${chalk.hex(OLED.borderHot)('│')}`);
   for (const item of trace) {
@@ -564,9 +692,15 @@ function printActiveCommand(input: string): void {
   const width = boxWidth(118);
   const clipped = input.length > width - 16 ? `${input.slice(0, width - 17)}…` : input;
   const padded = clipped.padEnd(Math.max(0, width - 12));
-  console.log(`  ${chalk.hex(OLED.borderHot)('┌')}${chalk.hex(OLED.borderHot)('─'.repeat(width - 2))}${chalk.hex(OLED.borderHot)('┐')}`);
-  console.log(`  ${chalk.hex(OLED.borderHot)('│')} ${chalk.hex(OLED.accent).bold('Running')} ${chalk.hex(OLED.cyan)(padded)}${chalk.hex(OLED.borderHot)('│')}`);
-  console.log(`  ${chalk.hex(OLED.borderHot)('└')}${chalk.hex(OLED.borderHot)('─'.repeat(width - 2))}${chalk.hex(OLED.borderHot)('┘')}`);
+  console.log(
+    `  ${chalk.hex(OLED.borderHot)('┌')}${chalk.hex(OLED.borderHot)('─'.repeat(width - 2))}${chalk.hex(OLED.borderHot)('┐')}`,
+  );
+  console.log(
+    `  ${chalk.hex(OLED.borderHot)('│')} ${chalk.hex(OLED.accent).bold('Running')} ${chalk.hex(OLED.cyan)(padded)}${chalk.hex(OLED.borderHot)('│')}`,
+  );
+  console.log(
+    `  ${chalk.hex(OLED.borderHot)('└')}${chalk.hex(OLED.borderHot)('─'.repeat(width - 2))}${chalk.hex(OLED.borderHot)('┘')}`,
+  );
   console.log('');
 }
 
@@ -575,13 +709,16 @@ function compactContextLine(): void {
   const project = state.getProject();
   const llm = getLLMConfig();
   const providerReady = Boolean(llm.apiKey) || llm.provider === 'ollama' || llm.provider === 'local-server';
-  const actions = buildSuggestedActions(llm, project).slice(0, 2).map(action => `/${action.command.split(' ')[0]}`).join(' ');
+  const actions = buildSuggestedActions(llm, project)
+    .slice(0, 2)
+    .map((action) => `/${action.command.split(' ')[0]}`)
+    .join(' ');
   const readiness = providerReady ? chalk.hex(OLED.green).bold('ready') : chalk.hex(OLED.yellow).bold('setup');
   console.log(
     `  ${chalk.hex(OLED.dim)('context')} ${readiness}` +
-    `  ${chalk.hex(OLED.dim)('  project')} ${chalk.hex(OLED.white)(project?.name || 'none')}` +
-    `  ${chalk.hex(OLED.dim)('  model')} ${chalk.hex(OLED.white)(truncateText(llm.model || 'none', 36))}` +
-    `  ${chalk.hex(OLED.dim)('  next')} ${chalk.hex(OLED.cyan)(actions || '/help')}`
+      `  ${chalk.hex(OLED.dim)('  project')} ${chalk.hex(OLED.white)(project?.name || 'none')}` +
+      `  ${chalk.hex(OLED.dim)('  model')} ${chalk.hex(OLED.white)(truncateText(llm.model || 'none', 36))}` +
+      `  ${chalk.hex(OLED.dim)('  next')} ${chalk.hex(OLED.cyan)(actions || '/help')}`,
   );
 }
 
@@ -608,8 +745,12 @@ function clearRenderArea(): void {
 
 function detachInputHandlers(): void {
   process.stdin.removeListener('keypress', handleKeypress);
-  try { process.stdout.write('\x1b[?2004l'); } catch {}
-  try { process.stdin.setRawMode(false); } catch {}
+  try {
+    process.stdout.write('\x1b[?2004l');
+  } catch {}
+  try {
+    process.stdin.setRawMode(false);
+  } catch {}
 }
 
 function attachInputHandlers(): void {
@@ -621,8 +762,12 @@ function attachInputHandlers(): void {
   }
   process.stdin.removeListener('keypress', handleKeypress);
   process.stdin.on('keypress', handleKeypress);
-  try { process.stdin.setRawMode(true); } catch {}
-  try { process.stdout.write('\x1b[?2004h'); } catch {}
+  try {
+    process.stdin.setRawMode(true);
+  } catch {}
+  try {
+    process.stdout.write('\x1b[?2004h');
+  } catch {}
   process.stdin.resume();
 }
 
@@ -637,7 +782,6 @@ function renderInput(): void {
   if (commandInFlight) return;
 
   computeSuggestions();
-  const terminalWidth = process.stdout.columns || 80;
   const inputBoxWidth = boxWidth(122);
   const inputInnerWidth = inputBoxWidth - 4;
   const layout = buildPromptLayout(editor.text, editor.cursor, inputInnerWidth, promptWidth);
@@ -658,12 +802,15 @@ function renderInput(): void {
     const padded = padStyled(raw, inputInnerWidth);
     process.stdout.write(`  ${border('│')} ${padded} ${border('│')}\n`);
   }
-  const hint = suggestions.length > 0
-    ? `↑↓ navigate  Tab complete  Enter run  Esc close`
-    : `Type / for commands · Ctrl+K palette · Shift+Enter newline`;
+  const hint =
+    suggestions.length > 0
+      ? `↑↓ navigate  Tab complete  Enter run  Esc close`
+      : `Type / for commands · Ctrl+K palette · Shift+Enter newline`;
   const bottomLabel = ` ${hint} `;
   const bottomFill = Math.max(0, inputBoxWidth - 2 - stripAnsi(bottomLabel).length);
-  process.stdout.write(`  ${border('╰')}${chalk.hex(OLED.dim)(bottomLabel)}${borderSoft('─'.repeat(bottomFill))}${border('╯')}\n`);
+  process.stdout.write(
+    `  ${border('╰')}${chalk.hex(OLED.dim)(bottomLabel)}${borderSoft('─'.repeat(bottomFill))}${border('╯')}\n`,
+  );
 
   if (suggestions.length > 0) {
     const sugBorder = theme.rgb(theme.colors.border);
@@ -676,10 +823,9 @@ function renderInput(): void {
       const prefix = selected ? '\u25B6 ' : '  ';
       const cmdRaw = s.cmd;
       const truncatedCmd = truncateText(cmdRaw, cmdWidth);
-      const cmdPadded = truncatedCmd.length >= cmdWidth ? truncatedCmd : truncatedCmd + ' '.repeat(cmdWidth - truncatedCmd.length);
-      const cmdStyled = selected
-        ? chalk.hex(OLED.white).bold(cmdPadded)
-        : chalk.hex(OLED.cyan)(cmdPadded);
+      const cmdPadded =
+        truncatedCmd.length >= cmdWidth ? truncatedCmd : truncatedCmd + ' '.repeat(cmdWidth - truncatedCmd.length);
+      const cmdStyled = selected ? chalk.hex(OLED.white).bold(cmdPadded) : chalk.hex(OLED.cyan)(cmdPadded);
       const descMax = Math.max(4, descWidth - (selected ? 1 : 0));
       const descRaw = truncateText(s.desc, descMax);
       const descPadded = descRaw + ' '.repeat(Math.max(0, descWidth - stripAnsi(descRaw).length));
@@ -692,7 +838,9 @@ function renderInput(): void {
     const range = `${Math.min(scrollOffset + 1, suggestions.length)}-${Math.min(scrollOffset + visibleSugs, suggestions.length)} of ${suggestions.length}`;
     const footer = ` ${range} · ↑↓ move · Tab complete · Enter run `;
     const footerFill = Math.max(0, sugBoxWidth - 2 - stripAnsi(footer).length);
-    process.stdout.write(`  ${sugBorder}\u2502${theme.reset()}${chalk.hex(OLED.dim)(footer)}${chalk.hex(OLED.border)(' '.repeat(footerFill))}${sugBorder}\u2502${theme.reset()}\n`);
+    process.stdout.write(
+      `  ${sugBorder}\u2502${theme.reset()}${chalk.hex(OLED.dim)(footer)}${chalk.hex(OLED.border)(' '.repeat(footerFill))}${sugBorder}\u2502${theme.reset()}\n`,
+    );
     process.stdout.write(`  ${sugBorder}\u2514${'\u2500'.repeat(sugBoxWidth - 2)}\u2518${theme.reset()}\n`);
   }
 
@@ -710,7 +858,9 @@ async function ensureReplAiReady(commandLabel: string): Promise<boolean> {
 
   logger.warn(`${commandLabel} needs a configured AI provider.`);
   logger.info(check.message);
-  logger.info(`  ${chalk.hex('#899691')('Run')} ${chalk.hex('#74d7ff')('/auth add')} ${chalk.hex('#899691')('or')} ${chalk.hex('#74d7ff')('/onboard')} ${chalk.hex('#899691')('to finish setup.')}`);
+  logger.info(
+    `  ${chalk.hex('#899691')('Run')} ${chalk.hex('#74d7ff')('/auth add')} ${chalk.hex('#899691')('or')} ${chalk.hex('#74d7ff')('/onboard')} ${chalk.hex('#899691')('to finish setup.')}`,
+  );
 
   if (!process.stdout.isTTY || !process.stdin.isTTY) {
     return false;
@@ -752,18 +902,30 @@ async function handleInput(input: string): Promise<void> {
     showCommandSuggestions('/');
     return;
   }
-  if (trimmed === '/help' || trimmed === '/commands' || trimmed === '/?') { showCategorizedReplHelp(); return; }
-  if (trimmed === '/clear') { clearCommand(); return; }
+  if (trimmed === '/help' || trimmed === '/commands' || trimmed === '/?') {
+    showCategorizedReplHelp();
+    return;
+  }
+  if (trimmed === '/clear') {
+    clearCommand();
+    return;
+  }
 
   if (trimmed.startsWith('/')) {
     if (AI_REPL_COMMANDS.has(cmd) && !(await ensureReplAiReady(cmd))) {
       return;
     }
     if (cmd === '/explain') {
-      if (!args.length) { logger.warn('Usage: /explain <file>'); return; }
+      if (!args.length) {
+        logger.warn('Usage: /explain <file>');
+        return;
+      }
       await invokeHandler(explainCommand, [args.join(' ')]);
     } else if (cmd === '/execute' || cmd === '/auto') {
-      if (!args.length) { logger.warn(`Usage: ${cmd} <goal>`); return; }
+      if (!args.length) {
+        logger.warn(`Usage: ${cmd} <goal>`);
+        return;
+      }
       await invokeHandler(executeCommand, [args.join(' '), askMode, dryRunMode]);
     } else if (cmd === '/build') {
       await invokeHandler(buildCommand, [args.join(' '), askMode, dryRunMode]);
@@ -772,7 +934,10 @@ async function handleInput(input: string): Promise<void> {
     } else if (cmd === '/plan') {
       await invokeHandler(planCommand, [args.join(' ')]);
     } else if (cmd === '/run') {
-      if (!args.length) { logger.warn('Usage: /run <command>'); return; }
+      if (!args.length) {
+        logger.warn('Usage: /run <command>');
+        return;
+      }
       await invokeHandler(runCommand, [args, askMode]);
     } else if (cmd === '/auth') {
       await invokeHandler(handleAuth, [args]);
@@ -792,7 +957,27 @@ async function handleInput(input: string): Promise<void> {
     const entry = CT_HANDLERS[rp[0].toLowerCase()];
     if (entry) {
       const ctCommand = rp[0].toLowerCase();
-      if (['plan', 'roadmap', 'architect', 'build', 'execute', 'auto', 'debug', 'deploy', 'readme', 'launch', 'startup', 'learn', 'analyze', 'autofix', 'summarize', 'recover', 'explain'].includes(ctCommand)) {
+      if (
+        [
+          'plan',
+          'roadmap',
+          'architect',
+          'build',
+          'execute',
+          'auto',
+          'debug',
+          'deploy',
+          'readme',
+          'launch',
+          'startup',
+          'learn',
+          'analyze',
+          'autofix',
+          'summarize',
+          'recover',
+          'explain',
+        ].includes(ctCommand)
+      ) {
         if (!(await ensureReplAiReady(`ct ${ctCommand}`))) {
           return;
         }
@@ -804,7 +989,8 @@ async function handleInput(input: string): Promise<void> {
       const subCmd = ctCommand;
       if (subCmd === 'build') await invokeHandler(buildCommand, [rp.slice(1).join(' '), askMode, dryRunMode]);
       else if (subCmd === 'autofix') await invokeHandler(autofixCommand, [askMode, dryRunMode]);
-      else if (subCmd === 'execute' || subCmd === 'auto') await invokeHandler(executeCommand, [rp.slice(1).join(' '), askMode, dryRunMode]);
+      else if (subCmd === 'execute' || subCmd === 'auto')
+        await invokeHandler(executeCommand, [rp.slice(1).join(' '), askMode, dryRunMode]);
       else if (subCmd === 'run') await invokeHandler(runCommand, [rp.slice(1), askMode]);
       else if (subCmd === 'auth') await invokeHandler(handleAuth, [rp.slice(1)]);
       else if (subCmd === 'plan' || subCmd === 'explain') await invokeHandler(entry.fn, [rp.slice(1).join(' ')]);
@@ -843,7 +1029,10 @@ async function handleInput(input: string): Promise<void> {
       } else if (entry.name === 'execute' || entry.name === 'auto') {
         await invokeHandler(executeCommand, [args.join(' '), askMode, dryRunMode]);
       } else if (entry.name === 'run') {
-        if (!args.length) { logger.warn('Usage: run <command>'); return; }
+        if (!args.length) {
+          logger.warn('Usage: run <command>');
+          return;
+        }
         await invokeHandler(runCommand, [args, askMode]);
       } else if (entry.name === 'auth') {
         await invokeHandler(handleAuth, [args]);
@@ -873,7 +1062,9 @@ async function handleInput(input: string): Promise<void> {
 }
 
 async function simpleReplLoop(): Promise<void> {
-  try { process.stdin.setRawMode(false); } catch {}
+  try {
+    process.stdin.setRawMode(false);
+  } catch {}
   let printedBanner = false;
   let lastSetupWarning = '';
 
@@ -979,7 +1170,12 @@ async function submit(): Promise<void> {
     const startedAt = Date.now();
     pushTrace('command', trimmed);
     try {
-      if (trimmed !== '/' && !trimmed.startsWith('/help') && !trimmed.startsWith('/commands') && !trimmed.startsWith('/?')) {
+      if (
+        trimmed !== '/' &&
+        !trimmed.startsWith('/help') &&
+        !trimmed.startsWith('/commands') &&
+        !trimmed.startsWith('/?')
+      ) {
         printActiveCommand(trimmed);
       }
       await handleInput(trimmed);
@@ -1090,8 +1286,16 @@ function handleKeypress(str: string, key: any): void {
     if (deleteWordBack(editor)) renderInput();
     return;
   }
-  if (key.meta && key.name === 'b') { wordLeft(editor); renderInput(); return; }
-  if (key.meta && key.name === 'f') { wordRight(editor); renderInput(); return; }
+  if (key.meta && key.name === 'b') {
+    wordLeft(editor);
+    renderInput();
+    return;
+  }
+  if (key.meta && key.name === 'f') {
+    wordRight(editor);
+    renderInput();
+    return;
+  }
   if (key.meta && key.name === 'd') {
     suppressNextEmptySubmit = false;
     if (deleteWordForward(editor)) renderInput();
@@ -1102,8 +1306,16 @@ function handleKeypress(str: string, key: any): void {
     if (killToStart(editor)) renderInput();
     return;
   }
-  if (key.ctrl && key.name === 'a') { home(editor); renderInput(); return; }
-  if (key.ctrl && key.name === 'e') { end(editor); renderInput(); return; }
+  if (key.ctrl && key.name === 'a') {
+    home(editor);
+    renderInput();
+    return;
+  }
+  if (key.ctrl && key.name === 'e') {
+    end(editor);
+    renderInput();
+    return;
+  }
 
   if (key.name === 'backspace') {
     suppressNextEmptySubmit = false;
@@ -1154,13 +1366,15 @@ function handleKeypress(str: string, key: any): void {
     } else {
       const words = editor.text.split(/\s+/);
       const lastWord = words[words.length - 1] || '';
-      const matches = ALL_CMDS.filter(c => c.toLowerCase().startsWith(lastWord.toLowerCase()) && c.length > lastWord.length);
-          if (matches.length === 1) {
-            const prefix = editor.text.slice(0, editor.text.length - lastWord.length);
-            replaceEditorText(editor, prefix + matches[0] + ' ');
-            suppressNextEmptySubmit = false;
-            renderInput();
-          }
+      const matches = ALL_CMDS.filter(
+        (c) => c.toLowerCase().startsWith(lastWord.toLowerCase()) && c.length > lastWord.length,
+      );
+      if (matches.length === 1) {
+        const prefix = editor.text.slice(0, editor.text.length - lastWord.length);
+        replaceEditorText(editor, prefix + matches[0] + ' ');
+        suppressNextEmptySubmit = false;
+        renderInput();
+      }
     }
     return;
   }

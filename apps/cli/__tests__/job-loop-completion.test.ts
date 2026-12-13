@@ -7,7 +7,7 @@ const mockState = vi.hoisted(() => ({
   responses: [] as string[],
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,
@@ -52,7 +52,7 @@ describe('JobLoop completion evidence', () => {
     const statuses: Array<{ phase: string; done: boolean; description: string; error?: string }> = [];
     const loop = new JobLoop(testDir, 5);
 
-    const result = await loop.execute('make a txt file named zuber.txt', status => {
+    const result = await loop.execute('make a txt file named zuber.txt', (status) => {
       statuses.push({
         phase: status.phase,
         done: status.done,
@@ -65,9 +65,9 @@ describe('JobLoop completion evidence', () => {
     expect(result.iterations).toBe(1);
     expect(result.summary).toContain('zuber.txt');
     expect(result.receipt?.reason).toBe('artifact_verified');
-    expect(result.receipt?.artifacts.some(artifact => artifact.path === 'zuber.txt')).toBe(true);
+    expect(result.receipt?.artifacts.some((artifact) => artifact.path === 'zuber.txt')).toBe(true);
     expect(fs.readFileSync(path.join(testDir, 'zuber.txt'), 'utf-8')).toBe('Full stack resume content');
-    expect(statuses.some(status => status.phase === 'done' && status.done && !status.error)).toBe(true);
+    expect(statuses.some((status) => status.phase === 'done' && status.done && !status.error)).toBe(true);
   });
 
   it('does not claim verified workflow completion until verification evidence exists', async () => {

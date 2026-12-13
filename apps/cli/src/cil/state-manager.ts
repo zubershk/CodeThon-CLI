@@ -62,7 +62,11 @@ export class StateManager {
   saveArchitecture(architecture: ProjectState['architecture']): void {
     const project = this.getProjectOrThrow();
     project.architecture = architecture;
-    this.emitEvent(project, 'architecture_generated', `Architecture designed for ${(architecture?.stack || []).join(', ')}`);
+    this.emitEvent(
+      project,
+      'architecture_generated',
+      `Architecture designed for ${(architecture?.stack || []).join(', ')}`,
+    );
     saveProject(project);
   }
 

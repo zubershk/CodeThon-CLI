@@ -57,11 +57,17 @@ export function scrubToolMarkup(text: string): string {
     .replace(/<TOOL_CALL>[\s\S]*?<\/TOOL_CALL>/g, ' ')
     .replace(/TOOL_CALL:\s*\{[\s\S]*?\}(?=\s|$)/g, ' ')
     .replace(/(?:^|[\s{,])"?tool"?\s*:\s*"[^"]+"\s*,\s*"?args"?\s*:\s*\{[^}]*\}\s*\}?/g, ' ')
-    .replace(/\b(?:read_file|write_file|list_directory|grep_search|search_files|web_search|crawl_url|run_command)"\s*,\s*"?args"?\s*:\s*\{[^}]*\}\s*\}?/g, ' ')
+    .replace(
+      /\b(?:read_file|write_file|list_directory|grep_search|search_files|web_search|crawl_url|run_command)"\s*,\s*"?args"?\s*:\s*\{[^}]*\}\s*\}?/g,
+      ' ',
+    )
     .replace(/<TOOL_CALL>[\s\S]*$/g, ' ')
     .replace(/TOOL_CALL:\s*\{[\s\S]*$/g, ' ')
     .replace(/(?:^|[\s{,])"?tool"?\s*:\s*"[^"]+"\s*,\s*"?args"?\s*:\s*\{[\s\S]*$/g, ' ')
-    .replace(/\b(?:read_file|write_file|list_directory|grep_search|search_files|web_search|crawl_url|run_command)"\s*,\s*"?args"?\s*:\s*\{[\s\S]*$/g, ' ')
+    .replace(
+      /\b(?:read_file|write_file|list_directory|grep_search|search_files|web_search|crawl_url|run_command)"\s*,\s*"?args"?\s*:\s*\{[\s\S]*$/g,
+      ' ',
+    )
     .replace(/\{[^\n{}]*"tool"[^\n{}]*"args"[\s\S]*$/g, ' ')
     .replace(/<\/?TOOL_CALL>/g, ' ')
     .replace(/\s+/g, ' ')
@@ -149,7 +155,12 @@ export class ScrollbackPresenter {
       `  ◆ Approval needed — ${req.tool} (${req.risk})`,
       req.targetPath ? `  ${truncateText(req.targetPath, 100)}` : null,
       req.command ? `  $ ${truncateText(req.command, 100)}` : null,
-      ...(req.diffSummary ? req.diffSummary.split('\n').slice(0, 30).map(l => this.mode.surface === 'screen-reader' ? `  ${l}` : `  │ ${l}`) : []),
+      ...(req.diffSummary
+        ? req.diffSummary
+            .split('\n')
+            .slice(0, 30)
+            .map((l) => (this.mode.surface === 'screen-reader' ? `  ${l}` : `  │ ${l}`))
+        : []),
       '  [y] approve · [always] approve + remember · [reject-all] reject all · anything else rejects',
     ];
     this.writeBlock(lines.filter(Boolean).join('\n') + '\n');
@@ -174,20 +185,28 @@ export class ScrollbackPresenter {
     if (receipt?.reason) {
       lines.push(`  ${theme.style('Reason', 'textDim')}    ${receipt.reason.replace(/_/g, ' ')}`);
     }
-    const artifacts = receipt?.artifacts?.filter(a => !a.dryRun) ?? [];
+    const artifacts = receipt?.artifacts?.filter((a) => !a.dryRun) ?? [];
     if (artifacts.length > 0) {
-      lines.push(`  ${theme.style('Delivered', 'textDim')} ${artifacts.map(a => {
-        const size = a.bytes == null ? '' : ` (${a.bytes.toLocaleString()} bytes)`;
-        return `${truncateText(a.path, 52)}${size}`;
-      }).join(', ')}`);
+      lines.push(
+        `  ${theme.style('Delivered', 'textDim')} ${artifacts
+          .map((a) => {
+            const size = a.bytes == null ? '' : ` (${a.bytes.toLocaleString()} bytes)`;
+            return `${truncateText(a.path, 52)}${size}`;
+          })
+          .join(', ')}`,
+      );
     }
-    const checks = receipt?.checks?.filter(c => c.success).slice(-5) ?? [];
+    const checks = receipt?.checks?.filter((c) => c.success).slice(-5) ?? [];
     if (checks.length > 0) {
-      lines.push(`  ${theme.style('Evidence', 'textDim')}  ${checks.map(c => `${c.label}: ${truncateText(c.detail, 42)}`).join(' | ')}`);
+      lines.push(
+        `  ${theme.style('Evidence', 'textDim')}  ${checks.map((c) => `${c.label}: ${truncateText(c.detail, 42)}`).join(' | ')}`,
+      );
     }
     const usage = result.usage;
     if (usage && usage.totalTokens > 0) {
-      lines.push(`  ${theme.style('Tokens', 'textDim')}    ${usage.promptTokens} in · ${usage.completionTokens} out · $${usage.costUsd.toFixed(4)}${usage.estimated ? ' (estimated)' : ''}`);
+      lines.push(
+        `  ${theme.style('Tokens', 'textDim')}    ${usage.promptTokens} in · ${usage.completionTokens} out · $${usage.costUsd.toFixed(4)}${usage.estimated ? ' (estimated)' : ''}`,
+      );
     } else {
       lines.push(`  ${theme.style('Tokens', 'textDim')}    unavailable (provider did not report usage)`);
     }
@@ -213,9 +232,12 @@ export class ScrollbackPresenter {
     const stage = stageForEvent(event).padEnd(8);
     const target = event.target ? chalk.hex('#899691')(` -> ${truncateText(event.target, 38)}`) : '';
     const type = event.type.toLowerCase().replace(/_/g, ' ');
-    const color = event.type.endsWith('FAILED') ? chalk.hex('#ff5c7a')
-      : event.type === 'TASK_COMPLETED' || event.type === 'FILE_UPDATED' || event.type === 'RECEIPT_CREATED' ? chalk.hex('#82f7a6')
-        : event.type === 'CHECKPOINT_CREATED' || event.type === 'MODEL_CALLED' ? chalk.hex('#899691')
+    const color = event.type.endsWith('FAILED')
+      ? chalk.hex('#ff5c7a')
+      : event.type === 'TASK_COMPLETED' || event.type === 'FILE_UPDATED' || event.type === 'RECEIPT_CREATED'
+        ? chalk.hex('#82f7a6')
+        : event.type === 'CHECKPOINT_CREATED' || event.type === 'MODEL_CALLED'
+          ? chalk.hex('#899691')
           : chalk.hex('#74d7ff');
     return `  ${chalk.hex('#899691')(time.padStart(5))} ${chalk.hex('#d7a3ff')(stage)} ${color(type.padEnd(21))} ${truncateText(event.message, 78)}${target}`;
   }

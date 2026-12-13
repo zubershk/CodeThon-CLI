@@ -15,7 +15,9 @@ export async function autofixCommand(askMode = false, dryRun = false): Promise<C
     const analysis = await engine.analyzeProject();
     spinner.succeed(chalk.hex('#82f7a6')('Project analyzed'));
 
-    logger.info(`\n${chalk.hex('#74d7ff')('\u25B8')} Running build checks on ${analysis.techStack.join(', ') || 'project'}...\n`);
+    logger.info(
+      `\n${chalk.hex('#74d7ff')('\u25B8')} Running build checks on ${analysis.techStack.join(', ') || 'project'}...\n`,
+    );
 
     const fixResult = await engine.autoFix((token) => {
       process.stdout.write(token);
@@ -29,9 +31,7 @@ export async function autofixCommand(askMode = false, dryRun = false): Promise<C
         `${fixResult.errors.length > 0 ? chalk.hex('#ff5c7a')('Errors during fix') : chalk.hex('#82f7a6')('Errors')}: ${fixResult.errors.length}`,
       ]);
     } else {
-      logger.resultSummary('Auto-Fix Complete', [
-        `${chalk.hex('#82f7a6')('No issues found')}`,
-      ]);
+      logger.resultSummary('Auto-Fix Complete', [`${chalk.hex('#82f7a6')('No issues found')}`]);
     }
 
     return {

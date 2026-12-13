@@ -36,7 +36,7 @@ export async function detectAvailableModels(): Promise<DetectedModel[]> {
   try {
     const response = await fetch('http://localhost:11434/api/tags', { signal: AbortSignal.timeout(2000) });
     if (response.ok) {
-      const data = await response.json() as { models: { name: string }[] };
+      const data = (await response.json()) as { models: { name: string }[] };
       for (const model of data.models || []) {
         available.push({
           provider: 'ollama',
@@ -48,13 +48,15 @@ export async function detectAvailableModels(): Promise<DetectedModel[]> {
         });
       }
     }
-  } catch { /* Ollama not running */ }
+  } catch {
+    /* Ollama not running */
+  }
 
   // Check for LM Studio (port 1234)
   try {
     const response = await fetch('http://localhost:1234/v1/models', { signal: AbortSignal.timeout(1000) });
     if (response.ok) {
-      const data = await response.json() as { data: { id: string }[] };
+      const data = (await response.json()) as { data: { id: string }[] };
       for (const model of data.data || []) {
         available.push({
           provider: 'local-server',
@@ -66,13 +68,15 @@ export async function detectAvailableModels(): Promise<DetectedModel[]> {
         });
       }
     }
-  } catch { /* LM Studio not running */ }
+  } catch {
+    /* LM Studio not running */
+  }
 
   // Check for LocalAI (port 8080)
   try {
     const response = await fetch('http://localhost:8080/v1/models', { signal: AbortSignal.timeout(1000) });
     if (response.ok) {
-      const data = await response.json() as { data: { id: string }[] };
+      const data = (await response.json()) as { data: { id: string }[] };
       for (const model of data.data || []) {
         available.push({
           provider: 'local-server',
@@ -84,54 +88,56 @@ export async function detectAvailableModels(): Promise<DetectedModel[]> {
         });
       }
     }
-  } catch { /* LocalAI not running */ }
+  } catch {
+    /* LocalAI not running */
+  }
 
   return available;
 }
 
 export function rankModelsByUseCase(
   models: DetectedModel[],
-  useCase: 'quick' | 'code-generation' | 'analysis' | 'research'
+  useCase: 'quick' | 'code-generation' | 'analysis' | 'research',
 ): DetectedModel[] {
   const priorityMap: Record<string, Record<string, number>> = {
     quick: {
-      'ollama': 10,
-      'groq': 9,
+      ollama: 10,
+      groq: 9,
       'local-server': 8,
-      'deepseek': 6,
-      'nvidia': 7,
-      'together': 5,
-      'openai': 4,
-      'anthropic': 3,
+      deepseek: 6,
+      nvidia: 7,
+      together: 5,
+      openai: 4,
+      anthropic: 3,
     },
     'code-generation': {
-      'anthropic': 10,
-      'openai': 9,
-      'deepseek': 8,
-      'together': 6,
-      'nvidia': 7,
-      'groq': 5,
-      'ollama': 4,
+      anthropic: 10,
+      openai: 9,
+      deepseek: 8,
+      together: 6,
+      nvidia: 7,
+      groq: 5,
+      ollama: 4,
       'local-server': 3,
     },
     analysis: {
-      'anthropic': 10,
-      'openai': 9,
-      'groq': 7,
-      'deepseek': 7,
-      'nvidia': 6,
-      'together': 6,
-      'ollama': 4,
+      anthropic: 10,
+      openai: 9,
+      groq: 7,
+      deepseek: 7,
+      nvidia: 6,
+      together: 6,
+      ollama: 4,
       'local-server': 3,
     },
     research: {
-      'anthropic': 10,
-      'openai': 9,
-      'deepseek': 7,
-      'together': 6,
-      'groq': 6,
-      'nvidia': 5,
-      'ollama': 3,
+      anthropic: 10,
+      openai: 9,
+      deepseek: 7,
+      together: 6,
+      groq: 6,
+      nvidia: 5,
+      ollama: 3,
       'local-server': 2,
     },
   };
@@ -148,7 +154,9 @@ export function rankModelsByUseCase(
 
 export async function displayModelSelector(models: DetectedModel[]): Promise<DetectedModel> {
   if (models.length === 0) {
-    throw new Error('No LLM models detected. Set at least one API key (OPENAI_API_KEY, ANTHROPIC_API_KEY, GROQ_API_KEY) or run Ollama locally.');
+    throw new Error(
+      'No LLM models detected. Set at least one API key (OPENAI_API_KEY, ANTHROPIC_API_KEY, GROQ_API_KEY) or run Ollama locally.',
+    );
   }
 
   if (models.length === 1) {
@@ -158,9 +166,10 @@ export async function displayModelSelector(models: DetectedModel[]): Promise<Det
   console.log('\nAvailable LLM models:\n');
   for (let i = 0; i < models.length; i++) {
     const m = models[i];
-    const costStr = m.costPer1MTokens && m.costPer1MTokens.input === 0 && m.costPer1MTokens.output === 0
-      ? 'FREE'
-      : `$${m.costPer1MTokens?.input || '?'}/${m.costPer1MTokens?.output || '?'} per 1M tokens`;
+    const costStr =
+      m.costPer1MTokens && m.costPer1MTokens.input === 0 && m.costPer1MTokens.output === 0
+        ? 'FREE'
+        : `$${m.costPer1MTokens?.input || '?'}/${m.costPer1MTokens?.output || '?'} per 1M tokens`;
     const cw = `${(m.contextWindow / 1000).toFixed(0)}K ctx`;
     console.log(`  ${i + 1}. ${m.displayName.padEnd(40)} [${m.provider.padEnd(12)}] ${costStr.padEnd(20)} ${cw}`);
   }

@@ -8,16 +8,6 @@ const TIMELINE_HOURS: Record<string, number> = {
   '1w': 168,
 };
 
-const PHASE_WEIGHTS: Record<SprintPhase, number> = {
-  ideation: 0.05,
-  planning: 0.1,
-  building: 0.4,
-  debugging: 0.2,
-  deploying: 0.1,
-  launching: 0.1,
-  done: 0.05,
-};
-
 export class SprintManager {
   private state: StateManager;
 

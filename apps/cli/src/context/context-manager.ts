@@ -49,7 +49,8 @@ export function resolveModelWindow(provider: ProviderType, modelId: string, fall
     return { contextWindow: info.contextWindow, maxOutputTokens: info.maxOutputTokens, source: 'registry' };
   }
   return {
-    contextWindow: fallbackWindow ?? parsePositiveInt(process.env[CONTEXT_WINDOW_ENV]) ?? DEFAULT_FALLBACK_CONTEXT_WINDOW,
+    contextWindow:
+      fallbackWindow ?? parsePositiveInt(process.env[CONTEXT_WINDOW_ENV]) ?? DEFAULT_FALLBACK_CONTEXT_WINDOW,
     maxOutputTokens: 4096,
     source: 'fallback',
   };
@@ -93,9 +94,7 @@ export class ContextManager {
 
   estimatePromptTokens(messages: readonly LLMMessage[]): number {
     const estimated = estimateMessagesTokens(messages);
-    return this.lastReportedPromptTokens === null
-      ? estimated
-      : Math.max(estimated, this.lastReportedPromptTokens);
+    return this.lastReportedPromptTokens === null ? estimated : Math.max(estimated, this.lastReportedPromptTokens);
   }
 
   needsCompaction(messages: readonly LLMMessage[]): boolean {

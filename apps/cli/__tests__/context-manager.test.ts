@@ -10,7 +10,7 @@ const mockState = vi.hoisted(() => ({
   captured: [] as string[][],
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,
@@ -32,7 +32,7 @@ vi.mock('../src/llm/index', () => ({
     getCost: () => 0,
     countTokens: (t: string) => Math.ceil(t.length / 4),
     generate: async (req: { messages: Array<{ content: string }> }) => {
-      mockState.captured.push(req.messages.map(m => m.content));
+      mockState.captured.push(req.messages.map((m) => m.content));
       return { content: mockState.responses.shift() ?? 'DONE: ok' };
     },
   }),
@@ -83,7 +83,9 @@ const totalChars = (contents: string[]): number => contents.reduce((s, c) => s +
 describe('resolveModelWindow', () => {
   it('resolves registry windows', () => {
     expect(resolveModelWindow('openai', 'gpt-4o-mini')).toEqual({
-      contextWindow: 128000, maxOutputTokens: 16384, source: 'registry',
+      contextWindow: 128000,
+      maxOutputTokens: 16384,
+      source: 'registry',
     });
     expect(resolveModelWindow('ollama', 'llama3.2').contextWindow).toBe(8192);
     expect(resolveModelWindow('anthropic', 'claude-sonnet-4-20250514').contextWindow).toBe(200000);
@@ -92,7 +94,9 @@ describe('resolveModelWindow', () => {
   it('falls back explicitly for unknown models, with env and param overrides', () => {
     delete process.env.CODETHON_CONTEXT_WINDOW;
     expect(resolveModelWindow('openai', 'test-model')).toEqual({
-      contextWindow: DEFAULT_FALLBACK_CONTEXT_WINDOW, maxOutputTokens: 4096, source: 'fallback',
+      contextWindow: DEFAULT_FALLBACK_CONTEXT_WINDOW,
+      maxOutputTokens: 4096,
+      source: 'fallback',
     });
 
     process.env.CODETHON_CONTEXT_WINDOW = '16384';
@@ -129,7 +133,11 @@ describe('ContextManager', () => {
     expect(small.needsCompaction([{ role: 'user', content: 'x'.repeat(16000) }])).toBe(false);
     expect(small.needsCompaction([{ role: 'user', content: 'x'.repeat(20000) }])).toBe(true);
 
-    const large = new ContextManager({ provider: 'anthropic', modelId: 'claude-sonnet-4-20250514', outputReserveTokens: 4000 });
+    const large = new ContextManager({
+      provider: 'anthropic',
+      modelId: 'claude-sonnet-4-20250514',
+      outputReserveTokens: 4000,
+    });
     // ~5000 estimated tokens: over the old 8000-char threshold, fine for 200k.
     expect(large.needsCompaction([{ role: 'user', content: 'x'.repeat(20000) }])).toBe(false);
   });

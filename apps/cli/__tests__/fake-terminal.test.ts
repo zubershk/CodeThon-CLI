@@ -11,7 +11,11 @@ const tempDirs: string[] = [];
 
 afterEach(() => {
   for (const d of tempDirs.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 });
 
@@ -30,9 +34,16 @@ describe('FakeTerminal harness (#108)', () => {
       askMode: false,
       dryRun: false,
     });
-    presenter.renderEvent({
-      id: '1', runId: 'run-abc123', timestamp: FIXED_TS, type: 'PLAN_CREATED', message: 'Planning step 1',
-    } as any, startMs);
+    presenter.renderEvent(
+      {
+        id: '1',
+        runId: 'run-abc123',
+        timestamp: FIXED_TS,
+        type: 'PLAN_CREATED',
+        message: 'Planning step 1',
+      } as any,
+      startMs,
+    );
 
     const once = normalizeForSnapshot(terminal.output());
     const twice = normalizeForSnapshot(terminal.output());
@@ -53,7 +64,9 @@ describe('FakeTerminal harness (#108)', () => {
     expect(before).toContain('SENTINEL-LINE');
 
     let resizes = 0;
-    terminal.stdout.on('resize', () => { resizes++; });
+    terminal.stdout.on('resize', () => {
+      resizes++;
+    });
     terminal.resize(120, 40);
     await tick();
     expect(resizes).toBe(1);
@@ -73,7 +86,7 @@ describe('FakeTerminal harness (#108)', () => {
       await tick(3);
       terminal.writeInput('\x1b[D'); // left arrow
       await tick(3);
-      expect(keypresses.some(k => k.name === 'left')).toBe(true);
+      expect(keypresses.some((k) => k.name === 'left')).toBe(true);
 
       terminal.writeInput('X');
       await tick(2);
@@ -104,11 +117,19 @@ describe('FakeTerminal harness (#108)', () => {
     runtime.attachInputArbiter();
     const { rl } = terminal.attachReadline();
     // Same wiring executeLineMode uses: rl lines feed the runtime arbiter.
-    rl.on('line', (line: string) => { runtime.answerPendingApproval(line); });
+    rl.on('line', (line: string) => {
+      runtime.answerPendingApproval(line);
+    });
 
     const req: ApprovalPortRequest = {
-      id: 'a1', tool: 'write_file', permission: 'write', risk: 'medium',
-      targetPath: 'src/app.ts', description: 'Modify: app.ts', details: 'd', diffSummary: '+ new line',
+      id: 'a1',
+      tool: 'write_file',
+      permission: 'write',
+      risk: 'medium',
+      targetPath: 'src/app.ts',
+      description: 'Modify: app.ts',
+      details: 'd',
+      diffSummary: '+ new line',
     };
     try {
       const pending = runtime.approvalPort.request(req);

@@ -1,4 +1,13 @@
-import { buildPromptLayout, padByDisplayWidth, segmentGraphemes, sliceByDisplayWidth, stringWidth, stripAnsi, truncateText, wrapText } from '../src/ui/terminal-text';
+import {
+  buildPromptLayout,
+  padByDisplayWidth,
+  segmentGraphemes,
+  sliceByDisplayWidth,
+  stringWidth,
+  stripAnsi,
+  truncateText,
+  wrapText,
+} from '../src/ui/terminal-text';
 
 describe('terminal-text', () => {
   it('strips ANSI escape sequences', () => {
@@ -11,11 +20,7 @@ describe('terminal-text', () => {
   });
 
   it('wraps text to the requested width', () => {
-    expect(wrapText('hello world from codethon', 10)).toEqual([
-      'hello',
-      'world from',
-      'codethon',
-    ]);
+    expect(wrapText('hello world from codethon', 10)).toEqual(['hello', 'world from', 'codethon']);
   });
 
   it('computes prompt layout for wrapped input', () => {

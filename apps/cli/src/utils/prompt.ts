@@ -32,13 +32,11 @@ let lineReaderAttached = false;
 let keypressEventsAttached = false;
 let lineBuffer = '';
 const queuedLines: string[] = [];
-let pendingLine:
-  | {
-      resolve: (value: string) => void;
-      reject: (error: Error) => void;
-      onSigInt: () => void;
-    }
-  | null = null;
+let pendingLine: {
+  resolve: (value: string) => void;
+  reject: (error: Error) => void;
+  onSigInt: () => void;
+} | null = null;
 
 function flushQueuedLines(): void {
   if (!pendingLine || queuedLines.length === 0) return;
@@ -131,12 +129,15 @@ export async function promptLine(prompt: string): Promise<string> {
 
 function isCancelAnswer(value: string): boolean {
   const trimmed = value.trim().toLowerCase();
-  return trimmed === 'q' || trimmed === 'quit' || trimmed === 'exit' || trimmed === 'esc' || trimmed === 'escape' || trimmed === '0' || value === '\u001b';
-}
-
-function normalizeChoice<T>(choice: SimpleChoice<T>): PromptChoice<T> | null {
-  if ('separator' in choice) return null;
-  return choice;
+  return (
+    trimmed === 'q' ||
+    trimmed === 'quit' ||
+    trimmed === 'exit' ||
+    trimmed === 'esc' ||
+    trimmed === 'escape' ||
+    trimmed === '0' ||
+    value === '\u001b'
+  );
 }
 
 function canUseKeyboardSelect(): boolean {
@@ -177,7 +178,7 @@ function padVisible(value: string, width: number): string {
 function splitChoiceName<T>(choice: PromptChoice<T>): { main: string; detail?: string } {
   const lines = choice.name
     .split(/\r?\n/g)
-    .map(line => compactText(line))
+    .map((line) => compactText(line))
     .filter(Boolean);
   const fallback = choice.short ? compactText(choice.short) : String(choice.value);
   return {
@@ -260,12 +261,9 @@ async function readKeySelect<T>(message: string, choices: SimpleChoice<T>[]): Pr
     const terminalWidth = stdout.columns ?? 80;
     const width = Math.max(20, Math.min(88, terminalWidth - 4));
     const innerWidth = width - 2;
-    const maxRows = Math.max(
-      4,
-      Math.min(12, rows.length, Math.max(4, (stdout.rows ?? 24) - 8)),
-    );
+    const maxRows = Math.max(4, Math.min(12, rows.length, Math.max(4, (stdout.rows ?? 24) - 8)));
 
-    const selectedRowIndex = () => rows.findIndex(row => row.type === 'choice' && row.choiceIndex === selected);
+    const selectedRowIndex = () => rows.findIndex((row) => row.type === 'choice' && row.choiceIndex === selected);
 
     const clampScroll = () => {
       const rowIndex = selectedRowIndex();
@@ -340,7 +338,9 @@ async function readKeySelect<T>(message: string, choices: SimpleChoice<T>[]): Pr
     const cleanup = () => {
       stdin.removeListener('keypress', onKeypress);
       process.removeListener('SIGINT', onSigInt);
-      try { stdin.setRawMode(wasRaw); } catch {}
+      try {
+        stdin.setRawMode(wasRaw);
+      } catch {}
       stdout.write('\u001b[?25h');
     };
 
@@ -364,12 +364,15 @@ async function readKeySelect<T>(message: string, choices: SimpleChoice<T>[]): Pr
 
     const onSigInt = () => cancel();
 
-    const onKeypress = (str: string | undefined, key: {
-      name?: string;
-      sequence?: string;
-      ctrl?: boolean;
-      shift?: boolean;
-    }) => {
+    const onKeypress = (
+      str: string | undefined,
+      key: {
+        name?: string;
+        sequence?: string;
+        ctrl?: boolean;
+        shift?: boolean;
+      },
+    ) => {
       const input = str ?? '';
       if (key?.ctrl && key.name === 'c') {
         cancel();
@@ -381,7 +384,14 @@ async function readKeySelect<T>(message: string, choices: SimpleChoice<T>[]): Pr
         return;
       }
 
-      if (key?.name === 'escape' || key?.sequence === '\u001b' || input === '\u001b' || input === 'q' || input === 'Q' || input === '0') {
+      if (
+        key?.name === 'escape' ||
+        key?.sequence === '\u001b' ||
+        input === '\u001b' ||
+        input === 'q' ||
+        input === 'Q' ||
+        input === '0'
+      ) {
         cancel();
         return;
       }
@@ -425,7 +435,9 @@ async function readKeySelect<T>(message: string, choices: SimpleChoice<T>[]): Pr
     };
 
     enableKeypressEvents();
-    try { stdin.setRawMode(true); } catch {}
+    try {
+      stdin.setRawMode(true);
+    } catch {}
     stdin.resume();
     stdout.write('\u001b[?25l');
     process.once('SIGINT', onSigInt);
@@ -455,12 +467,9 @@ async function readKeyMultiSelect(message: string, choices: SimpleChoice<string>
     const terminalWidth = stdout.columns ?? 80;
     const width = Math.max(20, Math.min(88, terminalWidth - 4));
     const innerWidth = width - 2;
-    const maxRows = Math.max(
-      4,
-      Math.min(12, rows.length, Math.max(4, (stdout.rows ?? 24) - 8)),
-    );
+    const maxRows = Math.max(4, Math.min(12, rows.length, Math.max(4, (stdout.rows ?? 24) - 8)));
 
-    const selectedRowIndex = () => rows.findIndex(row => row.type === 'choice' && row.choiceIndex === selected);
+    const selectedRowIndex = () => rows.findIndex((row) => row.type === 'choice' && row.choiceIndex === selected);
 
     const clampScroll = () => {
       const rowIndex = selectedRowIndex();
@@ -538,7 +547,9 @@ async function readKeyMultiSelect(message: string, choices: SimpleChoice<string>
         lines.push(boxLine(`  ${[top, bottom].filter(Boolean).join(' · ')}`, chalk.hex('#899691')));
       }
 
-      lines.push(boxLine(`  ${selectedValues.size} selected · A all · N none · number keys toggle`, chalk.hex('#899691')));
+      lines.push(
+        boxLine(`  ${selectedValues.size} selected · A all · N none · number keys toggle`, chalk.hex('#899691')),
+      );
       lines.push(`  └${'─'.repeat(innerWidth)}┘`);
 
       stdout.write(`${lines.join('\n')}\n`);
@@ -548,7 +559,9 @@ async function readKeyMultiSelect(message: string, choices: SimpleChoice<string>
     const cleanup = () => {
       stdin.removeListener('keypress', onKeypress);
       process.removeListener('SIGINT', onSigInt);
-      try { stdin.setRawMode(wasRaw); } catch {}
+      try {
+        stdin.setRawMode(wasRaw);
+      } catch {}
       stdout.write('\u001b[?25h');
     };
 
@@ -558,8 +571,8 @@ async function readKeyMultiSelect(message: string, choices: SimpleChoice<string>
       clearRender();
       cleanup();
       const labels = selectable
-        .filter(choice => selectedValues.has(choice.value))
-        .map(choice => choiceLabel(choice));
+        .filter((choice) => selectedValues.has(choice.value))
+        .map((choice) => choiceLabel(choice));
       const summary = labels.length > 0 ? labels.join(', ') : 'none';
       stdout.write(`? ${message} ${chalk.hex('#74d7ff')(summary)}\n`);
       resolve([...selectedValues]);
@@ -576,12 +589,15 @@ async function readKeyMultiSelect(message: string, choices: SimpleChoice<string>
 
     const onSigInt = () => cancel();
 
-    const onKeypress = (str: string | undefined, key: {
-      name?: string;
-      sequence?: string;
-      ctrl?: boolean;
-      shift?: boolean;
-    }) => {
+    const onKeypress = (
+      str: string | undefined,
+      key: {
+        name?: string;
+        sequence?: string;
+        ctrl?: boolean;
+        shift?: boolean;
+      },
+    ) => {
       const input = str ?? '';
       if (key?.ctrl && key.name === 'c') {
         cancel();
@@ -593,7 +609,14 @@ async function readKeyMultiSelect(message: string, choices: SimpleChoice<string>
         return;
       }
 
-      if (key?.name === 'escape' || key?.sequence === '\u001b' || input === '\u001b' || input === 'q' || input === 'Q' || input === '0') {
+      if (
+        key?.name === 'escape' ||
+        key?.sequence === '\u001b' ||
+        input === '\u001b' ||
+        input === 'q' ||
+        input === 'Q' ||
+        input === '0'
+      ) {
         cancel();
         return;
       }
@@ -655,7 +678,9 @@ async function readKeyMultiSelect(message: string, choices: SimpleChoice<string>
     };
 
     enableKeypressEvents();
-    try { stdin.setRawMode(true); } catch {}
+    try {
+      stdin.setRawMode(true);
+    } catch {}
     stdin.resume();
     stdout.write('\u001b[?25l');
     process.once('SIGINT', onSigInt);
@@ -679,7 +704,9 @@ async function readHiddenLine(question: string): Promise<string> {
 
     const cleanup = () => {
       stdin.removeListener('data', onData);
-      try { stdin.setRawMode(wasRaw); } catch {}
+      try {
+        stdin.setRawMode(wasRaw);
+      } catch {}
       stdout.write('\n');
     };
 
@@ -718,7 +745,9 @@ async function readHiddenLine(question: string): Promise<string> {
       }
     };
 
-    try { stdin.setRawMode(true); } catch {}
+    try {
+      stdin.setRawMode(true);
+    } catch {}
     stdin.resume();
     stdout.write(question);
     stdin.on('data', onData);
@@ -757,10 +786,7 @@ export async function promptInput(options: {
   }
 }
 
-export async function promptConfirm(options: {
-  message: string;
-  defaultValue?: boolean;
-}): Promise<boolean> {
+export async function promptConfirm(options: { message: string; defaultValue?: boolean }): Promise<boolean> {
   if (!useSimplePrompts()) {
     const { value } = await inquirer.prompt([
       {
@@ -787,12 +813,9 @@ export async function promptConfirm(options: {
   }
 }
 
-export async function promptSelect<T>(options: {
-  message: string;
-  choices: SimpleChoice<T>[];
-}): Promise<T> {
+export async function promptSelect<T>(options: { message: string; choices: SimpleChoice<T>[] }): Promise<T> {
   if (!useSimplePrompts()) {
-    const normalizedChoices = options.choices.map(choice => {
+    const normalizedChoices = options.choices.map((choice) => {
       if ('separator' in choice) {
         return new inquirer.Separator(choice.separator);
       }
@@ -838,7 +861,7 @@ export async function promptMultiSelect(options: {
   choices: SimpleChoice<string>[];
 }): Promise<string[]> {
   if (!useSimplePrompts()) {
-    const normalizedChoices = options.choices.map(choice => {
+    const normalizedChoices = options.choices.map((choice) => {
       if ('separator' in choice) {
         return new inquirer.Separator(choice.separator);
       }
@@ -875,9 +898,9 @@ export async function promptMultiSelect(options: {
       throw new PromptCancelledError();
     }
 
-    const indexes = trimmed.split(',').map(part => Number.parseInt(part.trim(), 10));
-    if (indexes.every(index => Number.isInteger(index) && index >= 1 && index <= flattened.length)) {
-      return [...new Set(indexes)].map(index => flattened[index - 1].value);
+    const indexes = trimmed.split(',').map((part) => Number.parseInt(part.trim(), 10));
+    if (indexes.every((index) => Number.isInteger(index) && index >= 1 && index <= flattened.length)) {
+      return [...new Set(indexes)].map((index) => flattened[index - 1].value);
     }
 
     process.stdout.write('  Enter numbers like 1,3,5.\n');

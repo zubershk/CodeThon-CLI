@@ -2,7 +2,15 @@ import { createProvider as createProviderInner } from '../../llm/providers/index
 import { getDefaultModelId } from '../../llm/model-registry';
 import type { LLMConfig } from '../shared-types/index';
 
-export type { LLMMessage, LLMRequest, LLMResponse, LLMProvider, ProviderConfig, ProviderType, ToolDefinition } from '../../llm/providers/index';
+export type {
+  LLMMessage,
+  LLMRequest,
+  LLMResponse,
+  LLMProvider,
+  ProviderConfig,
+  ProviderType,
+  ToolDefinition,
+} from '../../llm/providers/index';
 
 export function createProvider(config: LLMConfig): import('../../llm/providers/index').LLMProvider {
   return createProviderInner({

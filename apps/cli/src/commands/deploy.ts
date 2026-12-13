@@ -29,7 +29,11 @@ function findProjectRoot(): string {
   return process.cwd();
 }
 
-function spawnSafe(bin: string, args: string[], opts: { timeout?: number; cwd?: string; stdio?: 'pipe' | 'inherit' } = {}): ReturnType<typeof spawnSync> {
+function spawnSafe(
+  bin: string,
+  args: string[],
+  opts: { timeout?: number; cwd?: string; stdio?: 'pipe' | 'inherit' } = {},
+): ReturnType<typeof spawnSync> {
   let spawnBin: string;
   try {
     spawnBin = resolveBin(bin);
@@ -56,7 +60,9 @@ async function vercelDeploy(): Promise<DeployResult> {
   let vercelCheck = null;
   try {
     vercelCheck = spawnSafe('npx', ['vercel', '--version'], { timeout: 15000 });
-  } catch { /* will install */ }
+  } catch {
+    /* will install */
+  }
 
   if (!vercelCheck || vercelCheck.error || vercelCheck.status !== 0) {
     const install = await promptConfirm({
@@ -83,7 +89,9 @@ async function vercelDeploy(): Promise<DeployResult> {
     try {
       const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
       hasBuildScript = !!(pkg.scripts && pkg.scripts.build);
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
   }
 
   if (hasBuildScript) {
@@ -98,7 +106,12 @@ async function vercelDeploy(): Promise<DeployResult> {
       const buildResult = spawnSafe('npm', ['run', 'build'], { cwd: projectDir, timeout: 120000 });
       if (buildResult.error || buildResult.status !== 0) {
         buildSpinner.fail('Build failed');
-        return { platform: 'Vercel', url: '', success: false, error: (buildResult.stderr as string)?.slice(0, 500) || 'Build failed' };
+        return {
+          platform: 'Vercel',
+          url: '',
+          success: false,
+          error: (buildResult.stderr as string)?.slice(0, 500) || 'Build failed',
+        };
       }
       buildSpinner.succeed('Build complete');
     }
@@ -116,11 +129,22 @@ async function vercelDeploy(): Promise<DeployResult> {
 
   if (deployResult.error || deployResult.status !== 0) {
     deploySpinner.fail('Deployment failed');
-    const errorMsg = (deployResult.stderr as string)?.slice(0, 500) || (deployResult.stdout as string)?.slice(0, 500) || 'Deployment failed';
-    if (errorMsg.includes('not authenticated') || errorMsg.includes('login') || errorMsg.includes('Error: The specified token was not found')) {
+    const errorMsg =
+      (deployResult.stderr as string)?.slice(0, 500) ||
+      (deployResult.stdout as string)?.slice(0, 500) ||
+      'Deployment failed';
+    if (
+      errorMsg.includes('not authenticated') ||
+      errorMsg.includes('login') ||
+      errorMsg.includes('Error: The specified token was not found')
+    ) {
       logger.info('');
       logger.info('No valid Vercel token found. Trying interactive authentication...');
-      const interactiveResult = spawnSafe('npx', ['vercel', '--prod'], { cwd: projectDir, timeout: 180000, stdio: 'inherit' });
+      const interactiveResult = spawnSafe('npx', ['vercel', '--prod'], {
+        cwd: projectDir,
+        timeout: 180000,
+        stdio: 'inherit',
+      });
       if (interactiveResult.status != null && interactiveResult.status === 0) {
         deploySpinner.succeed('Deployment complete!');
         const urlMatch = (interactiveResult.stdout as string)?.match(/https:\/\/[^\s]+\.vercel\.app/);
@@ -159,7 +183,7 @@ export async function deployCommand(askMode = false, dryRun = false): Promise<Co
     const agent = new DevOpsAgent();
     const stream = createMarkdownStreamRenderer({ title: 'Deployment Guide' });
     try {
-      await agent.runStream('auto', token => stream.write(token));
+      await agent.runStream('auto', (token) => stream.write(token));
       stream.end();
       return { success: true, message: 'Deployment guide generated' };
     } catch (e: any) {
@@ -178,7 +202,9 @@ export async function deployCommand(askMode = false, dryRun = false): Promise<Co
       logger.info(`  ${chalk.hex('#899691')('Express')}    ${chalk.hex('#82f7a6')('->')}  Railway or Render`);
       logger.info(`  ${chalk.hex('#899691')('FastAPI')}    ${chalk.hex('#82f7a6')('->')}  Railway or Render`);
       logger.info('');
-      logger.info(`  ${chalk.hex('#ffcf5c')('▲')}  AI guide generation failed. Run ${chalk.hex('#74d7ff')('ct deploy')} and choose "Deploy to Vercel" to deploy automatically.`);
+      logger.info(
+        `  ${chalk.hex('#ffcf5c')('▲')}  AI guide generation failed. Run ${chalk.hex('#74d7ff')('ct deploy')} and choose "Deploy to Vercel" to deploy automatically.`,
+      );
       return { success: false, message: 'Deployment guide (fallback)' };
     }
   }
@@ -227,9 +253,17 @@ export async function deployCommand(askMode = false, dryRun = false): Promise<Co
   if (result.success) {
     logger.success(`Deployed to ${result.url}`);
     if (project) {
-      const depHistory: Array<{ platform: string; url: string; timestamp: string }> = (project.deploymentStatus as any)?.history || [];
+      const depHistory: Array<{ platform: string; url: string; timestamp: string }> =
+        (project.deploymentStatus as any)?.history || [];
       depHistory.push({ platform: result.platform, url: result.url, timestamp: new Date().toISOString() });
-      state.updateProject({ deploymentStatus: { platform: result.platform, url: result.url, lastChecked: new Date().toISOString(), history: depHistory } as any });
+      state.updateProject({
+        deploymentStatus: {
+          platform: result.platform,
+          url: result.url,
+          lastChecked: new Date().toISOString(),
+          history: depHistory,
+        } as any,
+      });
     }
     return { success: true, message: `Deployed to ${result.url}`, data: { url: result.url } };
   }

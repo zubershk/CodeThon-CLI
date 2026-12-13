@@ -4,7 +4,10 @@ import { GitIntegration } from '../features/git-integration';
 import { logger } from '../utils';
 import { requireApproval } from '../utils/approval';
 
-interface GuardOptions { askMode?: boolean; dryRun?: boolean }
+interface GuardOptions {
+  askMode?: boolean;
+  dryRun?: boolean;
+}
 
 async function runGit(args: string[], options: GuardOptions): Promise<CommandResult> {
   const git = new GitIntegration(process.cwd());
@@ -21,7 +24,9 @@ async function runGit(args: string[], options: GuardOptions): Promise<CommandRes
       ['branch', 'Suggest a branch name for changes'],
     ];
     for (let i = 0; i < cmds.length; i++) {
-      logger.info(`  ${chalk.hex('#74d7ff')(`[${i + 1}]`)} ${chalk.hex('#f7fff9')(cmds[i][0].padEnd(9))} ${chalk.hex('#899691')(cmds[i][1])}`);
+      logger.info(
+        `  ${chalk.hex('#74d7ff')(`[${i + 1}]`)} ${chalk.hex('#f7fff9')(cmds[i][0].padEnd(9))} ${chalk.hex('#899691')(cmds[i][1])}`,
+      );
     }
     console.log('');
     logger.info(chalk.hex('#899691')('  Type /git <number> or /git <name>, e.g. /git 1 or /git status'));
@@ -55,7 +60,10 @@ async function runGit(args: string[], options: GuardOptions): Promise<CommandRes
 
   if (sub === 'diff') {
     const diff = git.getDiff();
-    if (!diff) { logger.warn('No changes to show'); return { success: true, message: 'No diff' }; }
+    if (!diff) {
+      logger.warn('No changes to show');
+      return { success: true, message: 'No diff' };
+    }
     console.log(diff.slice(0, 5000));
     if (diff.length > 5000) logger.info(chalk.hex('#899691')(`... (${diff.length - 5000} more chars)`));
     return { success: true, message: 'Diff displayed' };
@@ -66,7 +74,9 @@ async function runGit(args: string[], options: GuardOptions): Promise<CommandRes
     const suggestion = await git.generateCommitMessage();
     console.log('');
     logger.info(`${chalk.hex('#f7fff9').bold('Suggested commit:')}`);
-    logger.info(`  ${chalk.hex('#74d7ff')(suggestion.type)}${suggestion.scope ? chalk.hex('#899691')(`(${suggestion.scope})`) : ''}: ${suggestion.description}`);
+    logger.info(
+      `  ${chalk.hex('#74d7ff')(suggestion.type)}${suggestion.scope ? chalk.hex('#899691')(`(${suggestion.scope})`) : ''}: ${suggestion.description}`,
+    );
     logger.info(`  ${chalk.hex('#899691')(suggestion.message)}`);
     return { success: true, message: suggestion.message, data: suggestion as any };
   }
@@ -74,10 +84,18 @@ async function runGit(args: string[], options: GuardOptions): Promise<CommandRes
   if (sub === 'review') {
     logger.highlight('Reviewing code...');
     const comments = await git.reviewCode();
-    if (comments.length === 0) { logger.info(chalk.hex('#82f7a6')('No issues found.')); return { success: true, message: 'No issues' }; }
+    if (comments.length === 0) {
+      logger.info(chalk.hex('#82f7a6')('No issues found.'));
+      return { success: true, message: 'No issues' };
+    }
     logger.section('Code Review');
     for (const c of comments) {
-      const icon = c.severity === 'error' ? chalk.hex('#ff5c7a')('\u2717') : c.severity === 'warning' ? chalk.hex('#ffcf5c')('\u26A0') : chalk.hex('#7aa7ff')('\u2139');
+      const icon =
+        c.severity === 'error'
+          ? chalk.hex('#ff5c7a')('\u2717')
+          : c.severity === 'warning'
+            ? chalk.hex('#ffcf5c')('\u26A0')
+            : chalk.hex('#7aa7ff')('\u2139');
       logger.info(`  ${icon} ${chalk.hex('#899691')(c.file)}:${c.line} ${c.message}`);
       if (c.suggestion) logger.info(`    ${chalk.hex('#899691')('Fix:')} ${c.suggestion}`);
     }
@@ -86,7 +104,9 @@ async function runGit(args: string[], options: GuardOptions): Promise<CommandRes
 
   if (sub === 'pr') {
     if (options.dryRun) {
-      logger.info('[DRY RUN] Would create branch feature/auto-<timestamp>, add + commit changed files, push, and open a PR with gh');
+      logger.info(
+        '[DRY RUN] Would create branch feature/auto-<timestamp>, add + commit changed files, push, and open a PR with gh',
+      );
       return { success: true, message: '[DRY RUN] Would create PR' };
     }
     if (options.askMode) {
@@ -97,7 +117,10 @@ async function runGit(args: string[], options: GuardOptions): Promise<CommandRes
         details: `Changed files (${changed.length}):\n${changed.slice(0, 20).join('\n')}`,
         risk: 'high',
       });
-      if (!approved) { logger.info('PR creation cancelled (rejected)'); return { success: false, message: 'PR creation cancelled by user' }; }
+      if (!approved) {
+        logger.info('PR creation cancelled (rejected)');
+        return { success: false, message: 'PR creation cancelled by user' };
+      }
     }
     logger.highlight('Creating PR...');
     const pr = await git.createPR(args.slice(1).join(' ') || undefined);

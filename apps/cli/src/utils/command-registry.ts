@@ -1,11 +1,4 @@
-export type CommandCategoryName =
-  | 'Start'
-  | 'Configure'
-  | 'Plan'
-  | 'Build'
-  | 'Inspect'
-  | 'Ship'
-  | 'Operate';
+export type CommandCategoryName = 'Start' | 'Configure' | 'Plan' | 'Build' | 'Inspect' | 'Ship' | 'Operate';
 
 export interface CommandEntry {
   name: string;
@@ -32,9 +25,27 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
     title: 'Start',
     description: 'Get a workspace ready and choose what CodeThon should do next.',
     entries: [
-      { name: 'init', usage: 'init', slash: '/init', description: 'Create or register a project workspace.', category: 'Start' },
-      { name: 'status', usage: 'status', slash: '/status', description: 'Show project, model, health, and next actions.', category: 'Start' },
-      { name: 'doctor', usage: 'doctor', slash: '/doctor', description: 'Check Node, Git, config, auth, network, and local health.', category: 'Start' },
+      {
+        name: 'init',
+        usage: 'init',
+        slash: '/init',
+        description: 'Create or register a project workspace.',
+        category: 'Start',
+      },
+      {
+        name: 'status',
+        usage: 'status',
+        slash: '/status',
+        description: 'Show project, model, health, and next actions.',
+        category: 'Start',
+      },
+      {
+        name: 'doctor',
+        usage: 'doctor',
+        slash: '/doctor',
+        description: 'Check Node, Git, config, auth, network, and local health.',
+        category: 'Start',
+      },
     ],
   },
   {
@@ -42,14 +53,62 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
     title: 'Configure',
     description: 'Control authentication, providers, models, and setup state.',
     entries: [
-      { name: 'auth', usage: 'auth add', slash: '/auth add', description: 'Add and validate provider credentials.', category: 'Configure' },
-      { name: 'auth', usage: 'auth list', slash: '/auth list', description: 'List configured providers and active defaults.', category: 'Configure' },
-      { name: 'auth', usage: 'auth test [provider]', slash: '/auth test [provider]', description: 'Test provider credentials and reachability.', category: 'Configure' },
-      { name: 'auth', usage: 'auth switch', slash: '/auth switch', description: 'Switch active provider and model.', category: 'Configure' },
-      { name: 'auth', usage: 'auth remove [provider]', slash: '/auth remove', description: 'Remove a stored provider credential.', category: 'Configure' },
-      { name: 'auth', usage: 'auth logout', slash: '/auth logout', description: 'Remove all credentials and reset auth state.', category: 'Configure' },
-      { name: 'model', usage: 'model', slash: '/model', description: 'Browse models and change the active model.', category: 'Configure' },
-      { name: 'onboard', usage: 'onboard', slash: '/onboard', description: 'Run the guided first-run setup again.', category: 'Configure' },
+      {
+        name: 'auth',
+        usage: 'auth add',
+        slash: '/auth add',
+        description: 'Add and validate provider credentials.',
+        category: 'Configure',
+      },
+      {
+        name: 'auth',
+        usage: 'auth list',
+        slash: '/auth list',
+        description: 'List configured providers and active defaults.',
+        category: 'Configure',
+      },
+      {
+        name: 'auth',
+        usage: 'auth test [provider]',
+        slash: '/auth test [provider]',
+        description: 'Test provider credentials and reachability.',
+        category: 'Configure',
+      },
+      {
+        name: 'auth',
+        usage: 'auth switch',
+        slash: '/auth switch',
+        description: 'Switch active provider and model.',
+        category: 'Configure',
+      },
+      {
+        name: 'auth',
+        usage: 'auth remove [provider]',
+        slash: '/auth remove',
+        description: 'Remove a stored provider credential.',
+        category: 'Configure',
+      },
+      {
+        name: 'auth',
+        usage: 'auth logout',
+        slash: '/auth logout',
+        description: 'Remove all credentials and reset auth state.',
+        category: 'Configure',
+      },
+      {
+        name: 'model',
+        usage: 'model',
+        slash: '/model',
+        description: 'Browse models and change the active model.',
+        category: 'Configure',
+      },
+      {
+        name: 'onboard',
+        usage: 'onboard',
+        slash: '/onboard',
+        description: 'Run the guided first-run setup again.',
+        category: 'Configure',
+      },
     ],
   },
   {
@@ -57,10 +116,38 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
     title: 'Plan',
     description: 'Turn ideas and existing code into a concrete implementation path.',
     entries: [
-      { name: 'plan', usage: 'plan [goal]', slash: '/plan [goal]', description: 'Generate roadmap and architecture together.', category: 'Plan', requiresAI: true },
-      { name: 'roadmap', usage: 'roadmap', slash: '/roadmap', description: 'Generate project phases, milestones, and priorities.', category: 'Plan', requiresAI: true },
-      { name: 'architect', usage: 'architect', slash: '/architect', description: 'Design architecture, data flow, and technical choices.', category: 'Plan', requiresAI: true },
-      { name: 'analyze', usage: 'analyze [dir]', slash: '/analyze [dir]', description: 'Analyze a codebase and surface issues or missing pieces.', category: 'Plan', requiresAI: true },
+      {
+        name: 'plan',
+        usage: 'plan [goal]',
+        slash: '/plan [goal]',
+        description: 'Generate roadmap and architecture together.',
+        category: 'Plan',
+        requiresAI: true,
+      },
+      {
+        name: 'roadmap',
+        usage: 'roadmap',
+        slash: '/roadmap',
+        description: 'Generate project phases, milestones, and priorities.',
+        category: 'Plan',
+        requiresAI: true,
+      },
+      {
+        name: 'architect',
+        usage: 'architect',
+        slash: '/architect',
+        description: 'Design architecture, data flow, and technical choices.',
+        category: 'Plan',
+        requiresAI: true,
+      },
+      {
+        name: 'analyze',
+        usage: 'analyze [dir]',
+        slash: '/analyze [dir]',
+        description: 'Analyze a codebase and surface issues or missing pieces.',
+        category: 'Plan',
+        requiresAI: true,
+      },
     ],
   },
   {
@@ -68,12 +155,54 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
     title: 'Build',
     description: 'Make changes, run tools, test, debug, and recover.',
     entries: [
-      { name: 'execute', usage: 'execute <goal>', slash: '/execute <goal>', description: 'Run the autonomous agent loop on a goal with live trace, checkpoints, and receipt.', category: 'Build', requiresAI: true, requiresArg: true, aliases: ['auto'] },
-      { name: 'build', usage: 'build [goal]', slash: '/build [goal]', description: 'Generate and apply code with build-error repair.', category: 'Build', requiresAI: true },
-      { name: 'debug', usage: 'debug', slash: '/debug', description: 'Collect errors and ask the AI for targeted fixes.', category: 'Build', requiresAI: true },
-      { name: 'autofix', usage: 'autofix', slash: '/autofix', description: 'Run build checks and apply focused fixes.', category: 'Build', requiresAI: true },
-      { name: 'run', usage: 'run <cmd>', slash: '/run <cmd>', description: 'Run a shell command through CodeThon policy gates.', category: 'Build' },
-      { name: 'scaffold', usage: 'scaffold [dir]', slash: '/scaffold [dir]', description: 'Create a starter app from a template.', category: 'Build' },
+      {
+        name: 'execute',
+        usage: 'execute <goal>',
+        slash: '/execute <goal>',
+        description: 'Run the autonomous agent loop on a goal with live trace, checkpoints, and receipt.',
+        category: 'Build',
+        requiresAI: true,
+        requiresArg: true,
+        aliases: ['auto'],
+      },
+      {
+        name: 'build',
+        usage: 'build [goal]',
+        slash: '/build [goal]',
+        description: 'Generate and apply code with build-error repair.',
+        category: 'Build',
+        requiresAI: true,
+      },
+      {
+        name: 'debug',
+        usage: 'debug',
+        slash: '/debug',
+        description: 'Collect errors and ask the AI for targeted fixes.',
+        category: 'Build',
+        requiresAI: true,
+      },
+      {
+        name: 'autofix',
+        usage: 'autofix',
+        slash: '/autofix',
+        description: 'Run build checks and apply focused fixes.',
+        category: 'Build',
+        requiresAI: true,
+      },
+      {
+        name: 'run',
+        usage: 'run <cmd>',
+        slash: '/run <cmd>',
+        description: 'Run a shell command through CodeThon policy gates.',
+        category: 'Build',
+      },
+      {
+        name: 'scaffold',
+        usage: 'scaffold [dir]',
+        slash: '/scaffold [dir]',
+        description: 'Create a starter app from a template.',
+        category: 'Build',
+      },
     ],
   },
   {
@@ -81,20 +210,107 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
     title: 'Inspect',
     description: 'Understand project state, files, diffs, tests, and performance.',
     entries: [
-      { name: 'review', usage: 'review', slash: '/review', description: 'Review current git changes.', category: 'Inspect' },
-      { name: 'diff', usage: 'diff', slash: '/diff', description: 'Show the full git diff for current changes.', category: 'Inspect' },
-      { name: 'explain', usage: 'explain <file>', slash: '/explain <file>', description: 'Explain a file and its role in the project.', category: 'Inspect', requiresAI: true, requiresArg: true },
-      { name: 'summarize', usage: 'summarize', slash: '/summarize', description: 'Summarize project health, blockers, and priorities.', category: 'Inspect', requiresAI: true },
-      { name: 'profile', usage: 'profile', slash: '/profile', description: 'Find performance issues and code smells.', category: 'Inspect' },
-      { name: 'memory', usage: 'memory [query]', slash: '/memory [query]', description: 'Explore persistent project memory.', category: 'Inspect' },
-      { name: 'analytics', usage: 'analytics', slash: '/analytics', description: 'Show execution reliability and productivity metrics.', category: 'Inspect' },
-      { name: 'graph', usage: 'graph [dir]', slash: '/graph [dir]', description: 'Visualize repository architecture and dependencies.', category: 'Inspect' },
-      { name: 'git', usage: 'git', slash: '/git', description: 'Git status, diff, branch, review, and PR helpers.', category: 'Inspect' },
-      { name: 'test', usage: 'test', slash: '/test', description: 'Generate tests, inspect coverage, and run test workflows.', category: 'Inspect' },
-      { name: 'sessions', usage: 'sessions [export <id> [--format md|json] [--out <file>] | --prune]', slash: '/sessions', description: 'List persisted sessions, prune expired ones, or export a transcript.', category: 'Inspect' },
-      { name: 'approvals', usage: 'approvals [list | revoke <rule-id>]', slash: '/approvals', description: 'List or revoke saved approval rules for this project.', category: 'Inspect' },
-      { name: 'inspect', usage: 'inspect [runId]', slash: '/inspect [runId]', description: 'Inspect a persisted execution journal.', category: 'Inspect' },
-      { name: 'replay', usage: 'replay [runId]', slash: '/replay [runId]', description: 'Replay an execution event timeline.', category: 'Inspect' },
+      {
+        name: 'review',
+        usage: 'review',
+        slash: '/review',
+        description: 'Review current git changes.',
+        category: 'Inspect',
+      },
+      {
+        name: 'diff',
+        usage: 'diff',
+        slash: '/diff',
+        description: 'Show the full git diff for current changes.',
+        category: 'Inspect',
+      },
+      {
+        name: 'explain',
+        usage: 'explain <file>',
+        slash: '/explain <file>',
+        description: 'Explain a file and its role in the project.',
+        category: 'Inspect',
+        requiresAI: true,
+        requiresArg: true,
+      },
+      {
+        name: 'summarize',
+        usage: 'summarize',
+        slash: '/summarize',
+        description: 'Summarize project health, blockers, and priorities.',
+        category: 'Inspect',
+        requiresAI: true,
+      },
+      {
+        name: 'profile',
+        usage: 'profile',
+        slash: '/profile',
+        description: 'Find performance issues and code smells.',
+        category: 'Inspect',
+      },
+      {
+        name: 'memory',
+        usage: 'memory [query]',
+        slash: '/memory [query]',
+        description: 'Explore persistent project memory.',
+        category: 'Inspect',
+      },
+      {
+        name: 'analytics',
+        usage: 'analytics',
+        slash: '/analytics',
+        description: 'Show execution reliability and productivity metrics.',
+        category: 'Inspect',
+      },
+      {
+        name: 'graph',
+        usage: 'graph [dir]',
+        slash: '/graph [dir]',
+        description: 'Visualize repository architecture and dependencies.',
+        category: 'Inspect',
+      },
+      {
+        name: 'git',
+        usage: 'git',
+        slash: '/git',
+        description: 'Git status, diff, branch, review, and PR helpers.',
+        category: 'Inspect',
+      },
+      {
+        name: 'test',
+        usage: 'test',
+        slash: '/test',
+        description: 'Generate tests, inspect coverage, and run test workflows.',
+        category: 'Inspect',
+      },
+      {
+        name: 'sessions',
+        usage: 'sessions [export <id> [--format md|json] [--out <file>] | --prune]',
+        slash: '/sessions',
+        description: 'List persisted sessions, prune expired ones, or export a transcript.',
+        category: 'Inspect',
+      },
+      {
+        name: 'approvals',
+        usage: 'approvals [list | revoke <rule-id>]',
+        slash: '/approvals',
+        description: 'List or revoke saved approval rules for this project.',
+        category: 'Inspect',
+      },
+      {
+        name: 'inspect',
+        usage: 'inspect [runId]',
+        slash: '/inspect [runId]',
+        description: 'Inspect a persisted execution journal.',
+        category: 'Inspect',
+      },
+      {
+        name: 'replay',
+        usage: 'replay [runId]',
+        slash: '/replay [runId]',
+        description: 'Replay an execution event timeline.',
+        category: 'Inspect',
+      },
     ],
   },
   {
@@ -102,10 +318,38 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
     title: 'Ship',
     description: 'Prepare documentation, deployment, launch, and product positioning.',
     entries: [
-      { name: 'deploy', usage: 'deploy', slash: '/deploy', description: 'Prepare deployment guidance and history.', category: 'Ship', requiresAI: true },
-      { name: 'readme', usage: 'readme', slash: '/readme', description: 'Generate or refresh README.md.', category: 'Ship', requiresAI: true },
-      { name: 'launch', usage: 'launch', slash: '/launch', description: 'Create demo script, social posts, and submission copy.', category: 'Ship', requiresAI: true },
-      { name: 'startup', usage: 'startup', slash: '/startup', description: 'Analyze business potential and go-to-market direction.', category: 'Ship', requiresAI: true },
+      {
+        name: 'deploy',
+        usage: 'deploy',
+        slash: '/deploy',
+        description: 'Prepare deployment guidance and history.',
+        category: 'Ship',
+        requiresAI: true,
+      },
+      {
+        name: 'readme',
+        usage: 'readme',
+        slash: '/readme',
+        description: 'Generate or refresh README.md.',
+        category: 'Ship',
+        requiresAI: true,
+      },
+      {
+        name: 'launch',
+        usage: 'launch',
+        slash: '/launch',
+        description: 'Create demo script, social posts, and submission copy.',
+        category: 'Ship',
+        requiresAI: true,
+      },
+      {
+        name: 'startup',
+        usage: 'startup',
+        slash: '/startup',
+        description: 'Analyze business potential and go-to-market direction.',
+        category: 'Ship',
+        requiresAI: true,
+      },
     ],
   },
   {
@@ -113,19 +357,60 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
     title: 'Operate',
     description: 'Control the session, recovery points, and learning loop.',
     entries: [
-      { name: 'checkpoint', usage: 'checkpoint', slash: '/checkpoint', description: 'Save, list, and restore recovery points.', category: 'Operate' },
-      { name: 'recover', usage: 'recover', slash: '/recover', description: 'Rebuild project context from files and config.', category: 'Operate', requiresAI: true },
-      { name: 'emergency', usage: 'emergency', slash: '/emergency', description: 'Last-minute recovery for broken project state.', category: 'Operate' },
-      { name: 'learn', usage: 'learn', slash: '/learn', description: 'Ask a concept question and get a guided tutorial.', category: 'Operate', requiresAI: true },
-      { name: 'help', usage: 'help', slash: '/help', description: 'Open the full command guide.', category: 'Operate', aliases: ['commands', '?'] },
+      {
+        name: 'checkpoint',
+        usage: 'checkpoint',
+        slash: '/checkpoint',
+        description: 'Save, list, and restore recovery points.',
+        category: 'Operate',
+      },
+      {
+        name: 'recover',
+        usage: 'recover',
+        slash: '/recover',
+        description: 'Rebuild project context from files and config.',
+        category: 'Operate',
+        requiresAI: true,
+      },
+      {
+        name: 'emergency',
+        usage: 'emergency',
+        slash: '/emergency',
+        description: 'Last-minute recovery for broken project state.',
+        category: 'Operate',
+      },
+      {
+        name: 'learn',
+        usage: 'learn',
+        slash: '/learn',
+        description: 'Ask a concept question and get a guided tutorial.',
+        category: 'Operate',
+        requiresAI: true,
+      },
+      {
+        name: 'help',
+        usage: 'help',
+        slash: '/help',
+        description: 'Open the full command guide.',
+        category: 'Operate',
+        aliases: ['commands', '?'],
+      },
       { name: 'clear', usage: 'clear', slash: '/clear', description: 'Clear the terminal.', category: 'Operate' },
-      { name: 'exit', usage: 'exit', slash: '/exit', description: 'Exit the interactive session.', category: 'Operate', aliases: ['quit'], replOnly: true },
+      {
+        name: 'exit',
+        usage: 'exit',
+        slash: '/exit',
+        description: 'Exit the interactive session.',
+        category: 'Operate',
+        aliases: ['quit'],
+        replOnly: true,
+      },
     ],
   },
 ];
 
-export const COMMAND_ENTRIES: CommandEntry[] = COMMAND_CATEGORIES.flatMap(category => category.entries);
-export const CLI_COMMAND_ENTRIES: CommandEntry[] = COMMAND_ENTRIES.filter(entry => !entry.replOnly);
+export const COMMAND_ENTRIES: CommandEntry[] = COMMAND_CATEGORIES.flatMap((category) => category.entries);
+export const CLI_COMMAND_ENTRIES: CommandEntry[] = COMMAND_ENTRIES.filter((entry) => !entry.replOnly);
 
 // Dedupe by name+usage (not name alone) so auth subcommands (add/list/test/
 // switch/remove/logout, all named `auth`) each stay visible in help/suggestions.
@@ -137,15 +422,12 @@ export const UNIQUE_COMMANDS: CommandEntry[] = Array.from(
   }, new Map<string, CommandEntry>()).values(),
 );
 
-export const AI_COMMAND_NAMES = new Set(
-  UNIQUE_COMMANDS.filter(entry => entry.requiresAI).map(entry => entry.name),
-);
+export const AI_COMMAND_NAMES = new Set(UNIQUE_COMMANDS.filter((entry) => entry.requiresAI).map((entry) => entry.name));
 
 export function getCommandByName(name: string): CommandEntry | undefined {
   const normalized = name.replace(/^\//, '').toLowerCase();
-  return UNIQUE_COMMANDS.find(entry =>
-    entry.name === normalized ||
-    entry.aliases?.some(alias => alias.toLowerCase() === normalized)
+  return UNIQUE_COMMANDS.find(
+    (entry) => entry.name === normalized || entry.aliases?.some((alias) => alias.toLowerCase() === normalized),
   );
 }
 
@@ -155,22 +437,19 @@ export function findCommandSuggestions(query: string): CommandEntry[] {
 
 export function findScopedCommandSuggestions(query: string, scope: 'all' | 'cli' | 'repl' = 'all'): CommandEntry[] {
   const normalized = query.trim().replace(/^\//, '').toLowerCase();
-  const source = scope === 'cli'
-    ? UNIQUE_COMMANDS.filter(entry => !entry.replOnly)
-    : UNIQUE_COMMANDS;
+  const source = scope === 'cli' ? UNIQUE_COMMANDS.filter((entry) => !entry.replOnly) : UNIQUE_COMMANDS;
   if (!normalized) return source;
 
-  const prefixMatches = source.filter(entry =>
-    entry.name.startsWith(normalized) ||
-    entry.aliases?.some(alias => alias.startsWith(normalized))
+  const prefixMatches = source.filter(
+    (entry) => entry.name.startsWith(normalized) || entry.aliases?.some((alias) => alias.startsWith(normalized)),
   );
   if (prefixMatches.length > 0) return prefixMatches;
 
   return source
-    .map(entry => ({ entry, score: fuzzyScore(normalized, entry.name) }))
-    .filter(item => item.score > 0)
+    .map((entry) => ({ entry, score: fuzzyScore(normalized, entry.name) }))
+    .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score)
-    .map(item => item.entry);
+    .map((item) => item.entry);
 }
 
 export function formatSlashUsage(entry: CommandEntry): string {
@@ -209,10 +488,12 @@ export function firstPositionalArg(args: string[]): string | undefined {
 
 /** True when any of the named flags is present (long form, `=` form, or short cluster like `-an`). */
 export function hasCliFlag(args: string[], ...names: string[]): boolean {
-  return args.some(arg => names.some(name => {
-    if (name.startsWith('--')) return arg === name || arg.startsWith(`${name}=`);
-    return arg.startsWith('-') && !arg.startsWith('--') && arg.slice(1).includes(name.slice(1));
-  }));
+  return args.some((arg) =>
+    names.some((name) => {
+      if (name.startsWith('--')) return arg === name || arg.startsWith(`${name}=`);
+      return arg.startsWith('-') && !arg.startsWith('--') && arg.slice(1).includes(name.slice(1));
+    }),
+  );
 }
 
 /** `ct <command>` label for menus/gates, correctly skipping option values (`--output json git status` → `ct git status`). */

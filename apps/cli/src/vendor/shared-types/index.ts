@@ -238,7 +238,8 @@ export interface AgentOutput {
 }
 
 // ─── Models / LLM ────────────────────────────────────────────────
-export type ProviderType = 'openai' | 'nvidia' | 'anthropic' | 'groq' | 'deepseek' | 'together' | 'ollama' | 'local-server';
+export type ProviderType =
+  'openai' | 'nvidia' | 'anthropic' | 'groq' | 'deepseek' | 'together' | 'ollama' | 'local-server';
 
 export interface ModelInfo {
   id: string;
@@ -250,13 +251,17 @@ export interface ModelInfo {
   recommended: boolean;
 }
 
-export const AVAILABLE_MODELS: ModelInfo[] = MODEL_REGISTRY.map(m => ({
+export const AVAILABLE_MODELS: ModelInfo[] = MODEL_REGISTRY.map((m) => ({
   id: m.modelId,
   name: m.displayName,
   provider: m.provider,
   contextWindow: m.contextWindow,
   maxOutput: m.maxOutputTokens,
-  pricing: !m.pricing ? 'Check pricing' : m.pricing.input === 0 && m.pricing.output === 0 ? 'Free' : `$${m.pricing.input}/$${m.pricing.output}`,
+  pricing: !m.pricing
+    ? 'Check pricing'
+    : m.pricing.input === 0 && m.pricing.output === 0
+      ? 'Free'
+      : `$${m.pricing.input}/$${m.pricing.output}`,
   recommended: !!m.recommended,
 }));
 
@@ -278,19 +283,79 @@ export interface StackCategory {
 export const TECH_STACK_CATALOG: StackCategory[] = [
   {
     category: 'Frontend Frameworks',
-    items: ['Next.js', 'React', 'Vue.js', 'Nuxt.js', 'Svelte', 'SvelteKit', 'Solid.js', 'Astro', 'Remix', 'Gatsby', 'Angular', 'Preact', 'Qwik', 'Alpine.js'],
+    items: [
+      'Next.js',
+      'React',
+      'Vue.js',
+      'Nuxt.js',
+      'Svelte',
+      'SvelteKit',
+      'Solid.js',
+      'Astro',
+      'Remix',
+      'Gatsby',
+      'Angular',
+      'Preact',
+      'Qwik',
+      'Alpine.js',
+    ],
   },
   {
     category: 'CSS & UI Libraries',
-    items: ['TailwindCSS', 'shadcn/ui', 'Material UI', 'Chakra UI', 'Radix UI', 'Ant Design', 'DaisyUI', 'Bootstrap', 'Styled Components', 'Emotion', 'Framer Motion', 'GSAP', 'Three.js'],
+    items: [
+      'TailwindCSS',
+      'shadcn/ui',
+      'Material UI',
+      'Chakra UI',
+      'Radix UI',
+      'Ant Design',
+      'DaisyUI',
+      'Bootstrap',
+      'Styled Components',
+      'Emotion',
+      'Framer Motion',
+      'GSAP',
+      'Three.js',
+    ],
   },
   {
     category: 'Backend Frameworks',
-    items: ['Express.js', 'Fastify', 'NestJS', 'Hono', 'FastAPI', 'Flask', 'Django', 'Spring Boot', 'Gin', 'Echo', 'Actix Web', 'Rocket', 'Koa', 'Hapi'],
+    items: [
+      'Express.js',
+      'Fastify',
+      'NestJS',
+      'Hono',
+      'FastAPI',
+      'Flask',
+      'Django',
+      'Spring Boot',
+      'Gin',
+      'Echo',
+      'Actix Web',
+      'Rocket',
+      'Koa',
+      'Hapi',
+    ],
   },
   {
     category: 'Databases & ORMs',
-    items: ['PostgreSQL', 'Supabase', 'Neon', 'MongoDB', 'Prisma', 'Drizzle ORM', 'TypeORM', 'SQLite', 'MySQL', 'PlanetScale', 'Redis', 'Upstash', 'Firebase Firestore', 'CockroachDB', 'Turso'],
+    items: [
+      'PostgreSQL',
+      'Supabase',
+      'Neon',
+      'MongoDB',
+      'Prisma',
+      'Drizzle ORM',
+      'TypeORM',
+      'SQLite',
+      'MySQL',
+      'PlanetScale',
+      'Redis',
+      'Upstash',
+      'Firebase Firestore',
+      'CockroachDB',
+      'Turso',
+    ],
   },
   {
     category: 'Auth & BaaS',
@@ -302,11 +367,32 @@ export const TECH_STACK_CATALOG: StackCategory[] = [
   },
   {
     category: 'Deployment & Hosting',
-    items: ['Vercel', 'Netlify', 'Railway', 'Render', 'Fly.io', 'Cloudflare Pages', 'AWS Amplify', 'Firebase Hosting', 'GitHub Pages'],
+    items: [
+      'Vercel',
+      'Netlify',
+      'Railway',
+      'Render',
+      'Fly.io',
+      'Cloudflare Pages',
+      'AWS Amplify',
+      'Firebase Hosting',
+      'GitHub Pages',
+    ],
   },
   {
     category: 'APIs & Data Fetching',
-    items: ['tRPC', 'GraphQL', 'Apollo', 'Relay', 'TanStack Query', 'SWR', 'Axios', 'OpenAPI', 'WebSockets', 'Server-Sent Events'],
+    items: [
+      'tRPC',
+      'GraphQL',
+      'Apollo',
+      'Relay',
+      'TanStack Query',
+      'SWR',
+      'Axios',
+      'OpenAPI',
+      'WebSockets',
+      'Server-Sent Events',
+    ],
   },
   {
     category: 'Testing',

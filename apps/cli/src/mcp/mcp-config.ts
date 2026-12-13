@@ -31,7 +31,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 /** Load + validate MCP servers. Bad file/entries warn and degrade to fewer/zero servers — never throws. */
 export function loadMcpServers(
   homeDir: string = getCodeThonHome(),
-  warn: (msg: string) => void = msg => console.error(`[codethon] warning: ${msg}`),
+  warn: (msg: string) => void = (msg) => console.error(`[codethon] warning: ${msg}`),
 ): McpServerConfig[] {
   const file = mcpConfigPath(homeDir);
   if (!fs.existsSync(file)) return [];
@@ -53,7 +53,7 @@ export function loadMcpServers(
       warn(`MCP server "${name}" skipped: missing/invalid command`);
       continue;
     }
-    const args = Array.isArray(raw.args) ? raw.args.filter(a => typeof a === 'string') as string[] : [];
+    const args = Array.isArray(raw.args) ? (raw.args.filter((a) => typeof a === 'string') as string[]) : [];
     const env: Record<string, string> = {};
     if (isRecord(raw.env)) {
       for (const [k, v] of Object.entries(raw.env)) {

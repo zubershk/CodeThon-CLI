@@ -46,7 +46,7 @@ export async function runCommand(command: string[], askMode = false, dryRun = fa
       if (stream === 'stdout') stdout += line + '\n';
       else stderr += line + '\n';
     },
-    120000
+    120000,
   );
 
   renderTerminalClose(result);

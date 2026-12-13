@@ -8,7 +8,7 @@ const mockState = vi.hoisted(() => ({
   requests: [] as Array<{ messages: Array<{ role: string; content: string }> }>,
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,
@@ -77,20 +77,18 @@ describe('parseTextToolCalls', () => {
 
 describe('JobLoop text shim', () => {
   it('injects the protocol section and completes a task via text tool calls', async () => {
-    mockState.responses = [
-      'TOOL_CALL: {"id":"1","tool":"write_file","args":{"path":"shim.txt","content":"via shim"}}',
-    ];
+    mockState.responses = ['TOOL_CALL: {"id":"1","tool":"write_file","args":{"path":"shim.txt","content":"via shim"}}'];
     const statuses: Array<{ phase: string; description: string }> = [];
     const loop = new JobLoop(testDir, 5);
-    const result = await loop.execute('make a txt file named shim.txt', status => {
+    const result = await loop.execute('make a txt file named shim.txt', (status) => {
       statuses.push({ phase: status.phase, description: status.description });
     });
 
     expect(result.success).toBe(true);
     expect(fs.readFileSync(path.join(testDir, 'shim.txt'), 'utf-8')).toBe('via shim');
-    expect(statuses.some(s => s.description.includes('Text tool protocol fallback'))).toBe(true);
+    expect(statuses.some((s) => s.description.includes('Text tool protocol fallback'))).toBe(true);
 
-    const system = mockState.requests[0].messages.find(m => m.role === 'system');
+    const system = mockState.requests[0].messages.find((m) => m.role === 'system');
     expect(system?.content).toContain('TEXT TOOL PROTOCOL');
     expect(system?.content).toContain('write_file');
   });

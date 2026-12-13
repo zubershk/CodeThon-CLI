@@ -116,30 +116,64 @@ export function showStartupTips(): void {
   console.log('');
   console.log(`  ${chalk.hex('#f7fff9').bold('\u25C6')}  ${oled.green('WORKFLOW')}`);
   console.log(`  ${oled.dim('\u2502')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/init')}      ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Define your project')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/roadmap')}   ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Generate milestones')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/architect')} ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Design architecture')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/scaffold')}  ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Generate starter code')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/debug')}     ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Fix errors fast')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/deploy')}    ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Ship to production')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/launch')}    ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Generate submission assets')}`);
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/init')}      ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Define your project')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/roadmap')}   ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Generate milestones')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/architect')} ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Design architecture')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/scaffold')}  ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Generate starter code')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/debug')}     ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Fix errors fast')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/deploy')}    ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Ship to production')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/launch')}    ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Generate submission assets')}`,
+  );
   console.log(`  ${oled.dim('\u2502')}`);
   console.log(`  ${chalk.hex('#f7fff9').bold('\u25C6')}  ${oled.lime('TOOLS')}`);
   console.log(`  ${oled.dim('\u2502')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/model')}     ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Switch AI model')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/status')}    ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Show project status')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/review')}    ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Review changes')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/clear')}     ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Clear terminal')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/startup')}   ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Startup analysis')}`);
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/model')}     ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Switch AI model')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/status')}    ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Show project status')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/review')}    ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Review changes')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/clear')}     ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Clear terminal')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/startup')}   ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Startup analysis')}`,
+  );
   console.log(`  ${oled.dim('\u2502')}`);
   console.log(`  ${chalk.hex('#f7fff9').bold('\u25C6')}  ${oled.green('AUTONOMOUS')}`);
   console.log(`  ${oled.dim('\u2502')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/analyze')}   ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Scan repo, find issues')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/build')}     ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Auto-generate code and fix')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/autofix')}   ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Auto-fix build errors')}`);
-  console.log(`  ${oled.dim('\u2502')}  ${oled.cyan('/execute')}   ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Autonomous agent loops until done')}`);
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/analyze')}   ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Scan repo, find issues')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/build')}     ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Auto-generate code and fix')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/autofix')}   ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Auto-fix build errors')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/execute')}   ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Autonomous agent loops until done')}`,
+  );
   console.log(`  ${oled.dim('\u2502')}`);
-  console.log(`  ${chalk.hex('#f7fff9').bold('\u2726')}  ${oled.amber('Start with')} ${oled.cyan('/init')} ${oled.amber('inside the REPL')}`);
+  console.log(
+    `  ${chalk.hex('#f7fff9').bold('\u2726')}  ${oled.amber('Start with')} ${oled.cyan('/init')} ${oled.amber('inside the REPL')}`,
+  );
   console.log(`  ${line}`);
   console.log('');
   console.log(`  ${center(oled.dim('Get help: /help inside ct, or ct <command> --help'))}`);
@@ -153,7 +187,9 @@ export function resultBox(content: string): void {
 export const logger = {
   // Debug level is opt-in via --debug / CODETHON_DEBUG=1 (#109);
   // previously --debug advertised verbosity but nothing consumed it.
-  debug: (msg: string) => { if (process.env.CODETHON_DEBUG === '1') log('debug', msg); },
+  debug: (msg: string) => {
+    if (process.env.CODETHON_DEBUG === '1') log('debug', msg);
+  },
   info: (msg: string) => log('info', msg),
   success: (msg: string) => log('success', msg),
   warn: (msg: string) => log('warn', msg),

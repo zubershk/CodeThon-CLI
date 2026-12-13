@@ -81,7 +81,7 @@ export async function initCommand(): Promise<CommandResult> {
 
   const idea = await promptInput({
     message: 'What is your product idea?',
-    validate: (input: string) => input.length > 0 ? true : 'Please describe your idea',
+    validate: (input: string) => (input.length > 0 ? true : 'Please describe your idea'),
   });
 
   // ── 2. Categorized Tech Stack ──

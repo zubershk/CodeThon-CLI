@@ -14,7 +14,7 @@ const mockState = vi.hoisted(() => ({
   turns: [] as Turn[],
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,
@@ -37,7 +37,12 @@ vi.mock('../src/llm/index', () => ({
     streamEvents: async function* () {
       const turn = mockState.turns.shift() ?? { content: 'DONE: fallback' };
       if (turn.toolCall) {
-        yield { type: 'tool-call', toolCallId: turn.toolCall.id, toolName: turn.toolCall.tool, input: turn.toolCall.args };
+        yield {
+          type: 'tool-call',
+          toolCallId: turn.toolCall.id,
+          toolName: turn.toolCall.tool,
+          input: turn.toolCall.args,
+        };
       }
       if (turn.content) yield { type: 'text', text: turn.content };
       yield { type: 'finish', finishReason: 'stop', usage: turn.usage };
@@ -76,7 +81,11 @@ afterEach(() => {
   if (suiteHome === undefined) delete process.env.CODETHON_HOME;
   else process.env.CODETHON_HOME = suiteHome;
   for (const d of tempDirs.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 });
 
@@ -99,20 +108,23 @@ describe('execute resume from stored checkpoint (#78)', () => {
     const store = new SessionStore('proj-execute-resume');
     const session = store.createSession({ kind: 'run', title: GOAL });
     const options = {
-      onCheckpoint: (state: any) => store.appendRecord(session.sessionId, 'checkpoint', { source: 'jobloop', ...state }),
+      onCheckpoint: (state: any) =>
+        store.appendRecord(session.sessionId, 'checkpoint', { source: 'jobloop', ...state }),
       onUsageRecord: (usage: TurnUsage, iteration: number) =>
         store.appendRecord(session.sessionId, 'usage', { ...usage, iteration }),
       onCompaction: (record: any) => store.appendRecord(session.sessionId, 'compaction', { ...record }),
     };
 
     // Loop 1: write the file, then "crash" when iteration 1 planning starts.
-    mockState.turns = [{
-      toolCall: { id: '1', tool: 'write_file', args: { path: 'out.txt', content: 'hi' } },
-      usage: U1,
-    }];
+    mockState.turns = [
+      {
+        toolCall: { id: '1', tool: 'write_file', args: { path: 'out.txt', content: 'hi' } },
+        usage: U1,
+      },
+    ];
     const loop1 = new JobLoop(testDir, 40, false, false, false, {}, options);
     let crashed = false;
-    const result1 = await loop1.execute(GOAL, status => {
+    const result1 = await loop1.execute(GOAL, (status) => {
       if (status.phase === 'plan' && status.iteration === 1 && !crashed) {
         crashed = true;
         loop1.cancel('simulated crash');
@@ -131,14 +143,16 @@ describe('execute resume from stored checkpoint (#78)', () => {
     expect(checkpoint!.sessionId).toBe(session.sessionId);
     expect(checkpoint!.iteration).toBe(1);
     expect(checkpoint!.goal).toBe(GOAL);
-    expect(checkpoint!.snapshot?.artifacts.map(a => a.path)).toContain('out.txt');
-    expect(checkpoint!.conversation.map(m => m.content).join('\n')).toContain('Wrote out.txt');
+    expect(checkpoint!.snapshot?.artifacts.map((a) => a.path)).toContain('out.txt');
+    expect(checkpoint!.conversation.map((m) => m.content).join('\n')).toContain('Wrote out.txt');
 
     // Loop 2: resume; only the verification command remains.
-    mockState.turns = [{
-      toolCall: { id: '2', tool: 'run_command', args: { command: 'node --version' } },
-      usage: U2,
-    }];
+    mockState.turns = [
+      {
+        toolCall: { id: '2', tool: 'run_command', args: { command: 'node --version' } },
+        usage: U2,
+      },
+    ];
     const loop2 = new JobLoop(testDir, 40, false, false, false, {}, options);
     const result2 = await loop2.execute(GOAL, undefined, undefined, {
       conversation: checkpoint!.conversation,

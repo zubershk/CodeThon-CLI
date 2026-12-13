@@ -55,7 +55,13 @@ function str(v: unknown): string {
 
 /** Sum every `usage` record (the same accounting execute resume uses, #73/#78). */
 export function summarizeUsage(records: SessionRecord[]): TranscriptUsage {
-  const totals: TranscriptUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, costUsd: 0, estimated: false };
+  const totals: TranscriptUsage = {
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+    costUsd: 0,
+    estimated: false,
+  };
   for (const rec of records) {
     if (rec.type !== 'usage') continue;
     totals.promptTokens += num(rec.data.promptTokens);
@@ -67,22 +73,28 @@ export function summarizeUsage(records: SessionRecord[]): TranscriptUsage {
   return totals;
 }
 
-function snapshotFrom(data: Record<string, unknown>): { artifacts: TranscriptArtifact[]; checks: TranscriptCheck[]; errors: string[] } | null {
+function snapshotFrom(
+  data: Record<string, unknown>,
+): { artifacts: TranscriptArtifact[]; checks: TranscriptCheck[]; errors: string[] } | null {
   const snap = (data.snapshot ?? data.receipt) as Record<string, unknown> | undefined;
   if (!snap || typeof snap !== 'object') return null;
   const artifacts = Array.isArray(snap.artifacts)
-    ? snap.artifacts.filter(a => a && typeof a === 'object').map(a => a as TranscriptArtifact)
+    ? snap.artifacts.filter((a) => a && typeof a === 'object').map((a) => a as TranscriptArtifact)
     : [];
   const checks = Array.isArray(snap.checks)
-    ? snap.checks.filter(c => c && typeof c === 'object').map(c => c as TranscriptCheck)
+    ? snap.checks.filter((c) => c && typeof c === 'object').map((c) => c as TranscriptCheck)
     : [];
-  const errors = Array.isArray(snap.errors) ? snap.errors.filter(e => typeof e === 'string') as string[] : [];
+  const errors = Array.isArray(snap.errors) ? (snap.errors.filter((e) => typeof e === 'string') as string[]) : [];
   if (artifacts.length === 0 && checks.length === 0 && errors.length === 0 && snap.toolCount === undefined) return null;
   return { artifacts, checks, errors };
 }
 
 /** Latest ledger snapshot (artifacts/checks/errors) across checkpoint-bearing records. */
-export function latestSnapshot(records: SessionRecord[]): { artifacts: TranscriptArtifact[]; checks: TranscriptCheck[]; errors: string[] } {
+export function latestSnapshot(records: SessionRecord[]): {
+  artifacts: TranscriptArtifact[];
+  checks: TranscriptCheck[];
+  errors: string[];
+} {
   for (let i = records.length - 1; i >= 0; i--) {
     const found = snapshotFrom(records[i].data);
     if (found) return found;
@@ -123,7 +135,10 @@ function fmtDuration(ms: number): string {
 }
 
 function indentBlock(text: string, prefix = '  '): string {
-  return text.split('\n').map(l => `${prefix}${l}`).join('\n');
+  return text
+    .split('\n')
+    .map((l) => `${prefix}${l}`)
+    .join('\n');
 }
 
 /** One timeline line (plus indented continuation for multiline content) per record. */
@@ -141,7 +156,9 @@ export function timelineLines(records: SessionRecord[]): string[] {
         break;
       }
       case 'usage': {
-        lines.push(`${head} — +${num(data.promptTokens)} prompt / +${num(data.completionTokens)} completion tokens${data.iteration !== undefined ? ` (iteration ${data.iteration})` : ''}`);
+        lines.push(
+          `${head} — +${num(data.promptTokens)} prompt / +${num(data.completionTokens)} completion tokens${data.iteration !== undefined ? ` (iteration ${data.iteration})` : ''}`,
+        );
         break;
       }
       case 'checkpoint':
@@ -151,7 +168,9 @@ export function timelineLines(records: SessionRecord[]): string[] {
           data.iteration !== undefined ? `iteration ${data.iteration}` : null,
           snap ? `${snap.artifacts.length} artifact(s), ${snap.checks.length} check(s)` : null,
           str(data.goal) ? `goal: ${truncateText(str(data.goal), 80)}` : null,
-        ].filter(Boolean).join('; ');
+        ]
+          .filter(Boolean)
+          .join('; ');
         lines.push(bits ? `${head} — ${bits}` : head);
         break;
       }
@@ -159,16 +178,21 @@ export function timelineLines(records: SessionRecord[]): string[] {
         const bits = [
           num(data.droppedMessages) ? `dropped ${num(data.droppedMessages)} message(s)` : null,
           str(data.summary) ? truncateText(str(data.summary).split('\n')[0], 120) : null,
-        ].filter(Boolean).join('; ');
+        ]
+          .filter(Boolean)
+          .join('; ');
         lines.push(bits ? `${head} — ${bits}` : head);
         break;
       }
       default: {
-        const text = str(data.message) || str(data.description) || str(data.summary) || str(data.text) || str(data.error);
+        const text =
+          str(data.message) || str(data.description) || str(data.summary) || str(data.text) || str(data.error);
         if (text) {
           lines.push(`${head} — ${truncateText(stripAnsi(text), 200)}`);
         } else {
-          const keys = Object.keys(data).filter(k => k !== 'snapshot' && k !== 'conversation' && k !== 'projectContext');
+          const keys = Object.keys(data).filter(
+            (k) => k !== 'snapshot' && k !== 'conversation' && k !== 'projectContext',
+          );
           lines.push(keys.length ? `${head} — keys: ${keys.join(', ')}` : head);
         }
       }
@@ -192,7 +216,9 @@ export function formatTranscriptMarkdown(t: Transcript): string {
   if (t.goal) lines.push(`- Goal: ${truncateText(t.goal, 200)}`);
   lines.push('');
   if (t.corruptLines > 0 || t.tornTail) {
-    lines.push(`> Note: ${t.corruptLines} unreadable line(s) were quarantined during load${t.tornTail ? ' and the events file ends in a torn tail' : ''}; this export covers the readable records only.`);
+    lines.push(
+      `> Note: ${t.corruptLines} unreadable line(s) were quarantined during load${t.tornTail ? ' and the events file ends in a torn tail' : ''}; this export covers the readable records only.`,
+    );
     lines.push('');
   }
   lines.push(`## Usage`);
@@ -242,18 +268,24 @@ export function formatTranscriptMarkdown(t: Transcript): string {
 
 /** JSON export: {meta, records} as stored plus derived summaries. Deterministic (no export timestamp). */
 export function formatTranscriptJson(t: Transcript): string {
-  return JSON.stringify({
-    meta: t.meta,
-    records: t.records,
-    corruptLines: t.corruptLines,
-    tornTail: t.tornTail,
-    usage: t.usage,
-    artifacts: t.artifacts,
-    checks: t.checks,
-    errors: t.errors,
-    goal: t.goal,
-    durationMs: t.durationMs,
-  }, null, 2) + '\n';
+  return (
+    JSON.stringify(
+      {
+        meta: t.meta,
+        records: t.records,
+        corruptLines: t.corruptLines,
+        tornTail: t.tornTail,
+        usage: t.usage,
+        artifacts: t.artifacts,
+        checks: t.checks,
+        errors: t.errors,
+        goal: t.goal,
+        durationMs: t.durationMs,
+      },
+      null,
+      2,
+    ) + '\n'
+  );
 }
 
 export function formatTranscript(t: Transcript, format: TranscriptFormat): string {

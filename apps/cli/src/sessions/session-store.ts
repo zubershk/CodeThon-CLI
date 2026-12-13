@@ -198,7 +198,12 @@ export class SessionStore {
         corruptLines++;
         continue;
       }
-      if (!rec || rec.schema !== SESSION_SCHEMA_VERSION || typeof rec.seq !== 'number' || typeof rec.type !== 'string') {
+      if (
+        !rec ||
+        rec.schema !== SESSION_SCHEMA_VERSION ||
+        typeof rec.seq !== 'number' ||
+        typeof rec.type !== 'string'
+      ) {
         corruptLines++;
         continue;
       }
@@ -249,7 +254,7 @@ export class SessionStore {
     const maxCount = options.maxCount ?? 500;
     const all = this.listSessions();
     const terminalOldestFirst = all
-      .filter(m => m.status !== 'open')
+      .filter((m) => m.status !== 'open')
       .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.sessionId.localeCompare(b.sessionId));
 
     const candidateSet = new Set<string>();
@@ -272,12 +277,16 @@ export class SessionStore {
     if (!options.dryRun) {
       for (const id of candidates) {
         for (const p of [this.metaPath(id), this.eventsPath(id), this.lockPath(id)]) {
-          try { fs.rmSync(p, { force: true }); } catch { /* already gone */ }
+          try {
+            fs.rmSync(p, { force: true });
+          } catch {
+            /* already gone */
+          }
         }
         removed.push(id);
       }
     }
-    return { candidates, removed, keptActive: all.filter(m => m.status === 'open').length, total: all.length };
+    return { candidates, removed, keptActive: all.filter((m) => m.status === 'open').length, total: all.length };
   }
 
   /**
@@ -381,7 +390,6 @@ export class SessionStore {
     }
   }
 
-
   private withLock<T>(sessionId: string, fn: () => T): T {
     return withLockFile(this.lockPath(sessionId), fn, {
       staleLockMs: this.staleLockMs,
@@ -414,7 +422,11 @@ function acquireLockFile(lockPath: string, staleLockMs: number, lockTimeoutMs: n
     try {
       const fd = fs.openSync(lockPath, 'wx');
       try {
-        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, token, acquiredAt: new Date().toISOString() }), 'utf-8');
+        fs.writeFileSync(
+          fd,
+          JSON.stringify({ pid: process.pid, token, acquiredAt: new Date().toISOString() }),
+          'utf-8',
+        );
       } finally {
         fs.closeSync(fd);
       }
@@ -434,7 +446,11 @@ function acquireLockFile(lockPath: string, staleLockMs: number, lockTimeoutMs: n
       if (Date.now() - before.mtimeMs > staleLockMs) {
         const after = fs.statSync(lockPath);
         if (after.mtimeMs === before.mtimeMs && after.ino === before.ino) {
-          try { fs.unlinkSync(lockPath); } catch { /* another waiter won */ }
+          try {
+            fs.unlinkSync(lockPath);
+          } catch {
+            /* another waiter won */
+          }
         }
         continue;
       }
@@ -480,7 +496,7 @@ export function summarizeStoreHealth(store: SessionStore, scanLimit = 200): Stor
   let migration: StoreHealth['migration'] = null;
   const dir = store.projectDir;
   if (fs.existsSync(dir)) {
-    const listed = new Set(sessions.map(m => m.sessionId));
+    const listed = new Set(sessions.map((m) => m.sessionId));
     for (const name of fs.readdirSync(dir)) {
       if (name.endsWith('.meta.json')) {
         const id = name.slice(0, -'.meta.json'.length);
@@ -490,7 +506,9 @@ export function summarizeStoreHealth(store: SessionStore, scanLimit = 200): Stor
         try {
           const stat = fs.statSync(path.join(dir, name));
           if (Date.now() - stat.mtimeMs > 30_000) locksStale++;
-        } catch { /* lock vanished mid-scan */ }
+        } catch {
+          /* lock vanished mid-scan */
+        }
       } else if (name === '.legacy-migration.json') {
         try {
           const marker = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf-8')) as {

@@ -1,4 +1,4 @@
-import type { HealthScore, ProjectState, HealthSnapshot } from '@codethon/shared-types';
+import type { HealthScore, ProjectState } from '@codethon/shared-types';
 import { StateManager } from './state-manager';
 import { SprintManager } from './sprint-manager';
 
@@ -34,8 +34,21 @@ export class HealthScoreCalculator {
     const velocity = this.calculateVelocity(project);
     const timePressure = this.sprint.getTimePressure();
 
-    const dimensions = [mvpCompletion, deploymentReadiness, documentationCompleteness, blockerSeverity, launchReadiness, velocity];
-    const weighted = dimensions[0] * 0.25 + dimensions[1] * 0.15 + dimensions[2] * 0.1 + dimensions[3] * 0.2 + dimensions[4] * 0.15 + dimensions[5] * 0.15;
+    const dimensions = [
+      mvpCompletion,
+      deploymentReadiness,
+      documentationCompleteness,
+      blockerSeverity,
+      launchReadiness,
+      velocity,
+    ];
+    const weighted =
+      dimensions[0] * 0.25 +
+      dimensions[1] * 0.15 +
+      dimensions[2] * 0.1 +
+      dimensions[3] * 0.2 +
+      dimensions[4] * 0.15 +
+      dimensions[5] * 0.15;
     const overall = Math.round(weighted);
 
     const score: HealthScore = {
@@ -112,10 +125,18 @@ export class HealthScoreCalculator {
     let penalty = 0;
     for (const blocker of activeBlockers) {
       switch (blocker.severity) {
-        case 'critical': penalty += 30; break;
-        case 'high': penalty += 20; break;
-        case 'medium': penalty += 10; break;
-        case 'low': penalty += 5; break;
+        case 'critical':
+          penalty += 30;
+          break;
+        case 'high':
+          penalty += 20;
+          break;
+        case 'medium':
+          penalty += 10;
+          break;
+        case 'low':
+          penalty += 5;
+          break;
       }
     }
     // Bonus for having resolved blockers (shows progress)

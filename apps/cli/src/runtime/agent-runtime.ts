@@ -40,7 +40,9 @@ export class AgentRuntime {
   private inputArbiterAttached = false;
   private approvalQueue: PendingApproval[] = [];
 
-  get sessionId(): string { return this.sessionMeta.sessionId; }
+  get sessionId(): string {
+    return this.sessionMeta.sessionId;
+  }
   private readonly state = new AgentStateMachine();
   private completed = false;
 
@@ -49,11 +51,13 @@ export class AgentRuntime {
     this.journal = new ExecutionJournal(options.cwd, this.meta);
     this.sessionStore = new SessionStore(canonicalProjectKey(options.cwd));
     this.sessionMeta = this.sessionStore.createSession({ kind: 'run', title: options.goal });
-    this.bus = new RuntimeEventBus(event => this.journal.append(event));
+    this.bus = new RuntimeEventBus((event) => this.journal.append(event));
   }
 
   start(): void {
-    this.emit('TASK_STARTED', `Started ${this.options.command}: ${this.options.goal}`, { data: { goal: this.options.goal } });
+    this.emit('TASK_STARTED', `Started ${this.options.command}: ${this.options.goal}`, {
+      data: { goal: this.options.goal },
+    });
     this.transition('ANALYZING', 'runtime started');
     this.saveCheckpoint('runtime-started');
   }
@@ -83,10 +87,14 @@ export class AgentRuntime {
         data: { evidence: status.evidence },
       });
       if (status.usage) {
-        this.emit('MODEL_CALLED', `Model step ${status.iteration + 1}: ${status.usage.promptTokens} in · ${status.usage.completionTokens} out`, {
-          iteration: status.iteration + 1,
-          data: { usage: status.usage },
-        });
+        this.emit(
+          'MODEL_CALLED',
+          `Model step ${status.iteration + 1}: ${status.usage.promptTokens} in · ${status.usage.completionTokens} out`,
+          {
+            iteration: status.iteration + 1,
+            data: { usage: status.usage },
+          },
+        );
       }
       this.saveCheckpoint('planning', { iteration: status.iteration + 1 });
       return;
@@ -146,14 +154,17 @@ export class AgentRuntime {
       return;
     }
 
-    const interrupted = /interrupt|cancel/i.test(result.summary || '') || result.errors.some(error => /interrupt|cancel/i.test(error));
+    const interrupted =
+      /interrupt|cancel/i.test(result.summary || '') || result.errors.some((error) => /interrupt|cancel/i.test(error));
     if (interrupted) {
       this.cancel(result.summary || 'Execution interrupted by user.');
       return;
     }
 
     this.transition('FAILED', 'job loop returned incomplete');
-    this.emit('TASK_FAILED', result.summary || 'Task incomplete', { data: { errors: result.errors, receipt: result.receipt } });
+    this.emit('TASK_FAILED', result.summary || 'Task incomplete', {
+      data: { errors: result.errors, receipt: result.receipt },
+    });
     this.journal.complete('failed', result.summary || 'Task incomplete');
     this.saveCheckpoint('failed', { result });
     this.markSessionStatus('failed');
@@ -247,7 +258,7 @@ export class AgentRuntime {
 
   /** Queue an approval for the input arbiter (FIFO; only the head is presented). */
   enqueueApproval(req: ApprovalPortRequest, signal?: AbortSignal): Promise<boolean> {
-    return new Promise(resolve => {
+    return new Promise((resolve) => {
       if (signal?.aborted) {
         resolve(false);
         return;
@@ -278,7 +289,11 @@ export class AgentRuntime {
     const remember = answer === 'always' || answer === 'a';
     const granted = remember || answer === 'y' || answer === 'yes';
     if (remember && granted) {
-      try { this.onApprovalRemembered?.(head.req); } catch { /* persistence callback must not break the answer */ }
+      try {
+        this.onApprovalRemembered?.(head.req);
+      } catch {
+        /* persistence callback must not break the answer */
+      }
     }
     this.settleApproval(head, granted);
     return true;
@@ -333,16 +348,24 @@ export class AgentRuntime {
 
   /** Rule-based resolution (#124): journaled with the winning rule id. */
   emitApprovalRuleResolved(req: ApprovalPortRequest, granted: boolean, ruleId: string): void {
-    this.emit(granted ? 'APPROVAL_GRANTED' : 'APPROVAL_DENIED', `${granted ? 'Approved' : 'Denied'} by rule: ${req.description}`, {
-      data: { approvalId: req.id, tool: req.tool, outcome: granted ? 'allowed-by-rule' : 'denied-by-rule', ruleId },
-    });
+    this.emit(
+      granted ? 'APPROVAL_GRANTED' : 'APPROVAL_DENIED',
+      `${granted ? 'Approved' : 'Denied'} by rule: ${req.description}`,
+      {
+        data: { approvalId: req.id, tool: req.tool, outcome: granted ? 'allowed-by-rule' : 'denied-by-rule', ruleId },
+      },
+    );
   }
 
   emitApprovalResolved(req: ApprovalPortRequest, granted: boolean, cancelled: boolean): void {
     const outcome = granted ? 'granted' : cancelled ? 'cancelled' : 'denied';
-    this.emit(granted ? 'APPROVAL_GRANTED' : 'APPROVAL_DENIED', `${granted ? 'Approved' : 'Denied'}: ${req.description}${cancelled ? ' (cancelled)' : ''}`, {
-      data: { approvalId: req.id, tool: req.tool, outcome },
-    });
+    this.emit(
+      granted ? 'APPROVAL_GRANTED' : 'APPROVAL_DENIED',
+      `${granted ? 'Approved' : 'Denied'}: ${req.description}${cancelled ? ' (cancelled)' : ''}`,
+      {
+        data: { approvalId: req.id, tool: req.tool, outcome },
+      },
+    );
   }
 
   emitSteeringQueued(text: string): void {
@@ -354,12 +377,26 @@ export class AgentRuntime {
   }
 
   /** Subagent lifecycle (#123): journaled so delegated work is auditable. */
-  emitSubagentEvent(event: { kind: 'started' | 'completed' | 'failed'; prompt: string; title?: string; sessionId?: string; success?: boolean; summary?: string; iterations?: number }): void {
-    const type = event.kind === 'started' ? 'SUBAGENT_STARTED' : event.kind === 'completed' ? 'SUBAGENT_COMPLETED' : 'SUBAGENT_FAILED';
+  emitSubagentEvent(event: {
+    kind: 'started' | 'completed' | 'failed';
+    prompt: string;
+    title?: string;
+    sessionId?: string;
+    success?: boolean;
+    summary?: string;
+    iterations?: number;
+  }): void {
+    const type =
+      event.kind === 'started'
+        ? 'SUBAGENT_STARTED'
+        : event.kind === 'completed'
+          ? 'SUBAGENT_COMPLETED'
+          : 'SUBAGENT_FAILED';
     const label = event.title || event.prompt;
-    const message = event.kind === 'started'
-      ? `Subagent started: ${label.slice(0, 80)}`
-      : `Subagent ${event.kind}: ${label.slice(0, 60)}${event.summary ? ` — ${event.summary.slice(0, 80)}` : ''}`;
+    const message =
+      event.kind === 'started'
+        ? `Subagent started: ${label.slice(0, 80)}`
+        : `Subagent ${event.kind}: ${label.slice(0, 60)}${event.summary ? ` — ${event.summary.slice(0, 80)}` : ''}`;
     this.emit(type, message, {
       data: {
         sessionId: event.sessionId,
@@ -372,7 +409,11 @@ export class AgentRuntime {
   }
 
   private markSessionStatus(status: SessionStatus): void {
-    try { this.sessionStore.updateMeta(this.sessionMeta.sessionId, { status }); } catch { /* best effort */ }
+    try {
+      this.sessionStore.updateMeta(this.sessionMeta.sessionId, { status });
+    } catch {
+      /* best effort */
+    }
   }
 
   private saveCheckpoint(reason: string, data: Record<string, unknown> = {}): void {
@@ -397,10 +438,15 @@ export class AgentRuntime {
         data: safeCheckpoint.data,
       });
     } catch (err) {
-      console.error(`[codethon] warning: runtime checkpoint persistence failed: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(
+        `[codethon] warning: runtime checkpoint persistence failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
     this.emit('CHECKPOINT_CREATED', `Checkpoint saved: ${reason}`, { data: checkpoint });
-    const isTerminal = stateBeforeCheckpoint === 'COMPLETED' || stateBeforeCheckpoint === 'FAILED' || stateBeforeCheckpoint === 'CANCELLED';
+    const isTerminal =
+      stateBeforeCheckpoint === 'COMPLETED' ||
+      stateBeforeCheckpoint === 'FAILED' ||
+      stateBeforeCheckpoint === 'CANCELLED';
     if (stateBeforeCheckpoint !== 'CHECKPOINTING' && !isTerminal) {
       this.transition(stateBeforeCheckpoint, 'checkpoint saved, resuming prior state');
     }
@@ -431,15 +477,17 @@ export class AgentRuntime {
   private truncateToolArgs(args: Record<string, unknown>): Record<string, unknown> {
     const out: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(args)) {
-      out[key] = key === 'content' && typeof value === 'string' && value.length > 200
-        ? `${value.slice(0, 200)}…[truncated ${value.length} chars]`
-        : value;
+      out[key] =
+        key === 'content' && typeof value === 'string' && value.length > 200
+          ? `${value.slice(0, 200)}…[truncated ${value.length} chars]`
+          : value;
     }
     return out;
   }
 
   private stateForTool(call: ToolCall): AgentState {
-    if (call.tool === 'run_command') return /test|build|typecheck|lint|check/i.test(String(call.args?.command || '')) ? 'VERIFYING' : 'EXECUTING';
+    if (call.tool === 'run_command')
+      return /test|build|typecheck|lint|check/i.test(String(call.args?.command || '')) ? 'VERIFYING' : 'EXECUTING';
     if (call.tool === 'write_file') return 'EXECUTING';
     return 'UNDERSTANDING_REPOSITORY';
   }

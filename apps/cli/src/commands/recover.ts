@@ -8,7 +8,18 @@ import { startAgent, succeedAgent, failAgent } from '../utils/agent-feed';
 import { logger } from '../utils';
 import { streamMarkdownResponse } from '../utils/llm-stream';
 
-const SKIP_DIRS = new Set(['node_modules', '.git', '.next', 'dist', 'build', 'out', 'coverage', '.cache', '__pycache__', '.venv']);
+const SKIP_DIRS = new Set([
+  'node_modules',
+  '.git',
+  '.next',
+  'dist',
+  'build',
+  'out',
+  'coverage',
+  '.cache',
+  '__pycache__',
+  '.venv',
+]);
 
 function scanRepoStructure(dir: string, depth = 3): string[] {
   if (depth <= 0) return [];
@@ -27,18 +38,30 @@ function scanRepoStructure(dir: string, depth = 3): string[] {
         results.push(`file ${rel} (${(stat.size / 1024).toFixed(1)} KB)`);
       }
     }
-  } catch { /* skip */ }
+  } catch {
+    /* skip */
+  }
   return results;
 }
 
 function readKeyConfigs(): Record<string, string> {
   const configs: Record<string, string> = {};
-  const candidates = ['package.json', 'tsconfig.json', 'next.config.js', 'next.config.ts', 'vite.config.ts', 'tailwind.config.js', '.env.example'];
+  const candidates = [
+    'package.json',
+    'tsconfig.json',
+    'next.config.js',
+    'next.config.ts',
+    'vite.config.ts',
+    'tailwind.config.js',
+    '.env.example',
+  ];
   for (const c of candidates) {
     if (fs.existsSync(c)) {
       try {
         configs[c] = fs.readFileSync(c, 'utf-8').slice(0, 2000);
-      } catch { /* skip */ }
+      } catch {
+        /* skip */
+      }
     }
   }
   return configs;
@@ -76,11 +99,13 @@ export async function recoverCommand(): Promise<CommandResult> {
       totalFilesFound: files.length,
     };
 
-    const recovery = await streamMarkdownResponse(provider, {
-      messages: [
-        {
-          role: 'system',
-          content: `You are a recovery specialist. Analyze this project state and generate a recovery report.
+    const recovery = await streamMarkdownResponse(
+      provider,
+      {
+        messages: [
+          {
+            role: 'system',
+            content: `You are a recovery specialist. Analyze this project state and generate a recovery report.
 
 Based on the file structure and configs, provide:
 1. **Project Identity** — what is this project? (detect from package.json, configs)
@@ -90,15 +115,17 @@ Based on the file structure and configs, provide:
 5. **Recommended Next Step** — the single most important thing to do
 
 Be concise. Use markdown. Under 400 words.`,
-        },
-        {
-          role: 'user',
-          content: JSON.stringify(context, null, 2),
-        },
-      ],
-      temperature: 0.2,
-      maxTokens: 2000,
-    }, 'Recovery Report');
+          },
+          {
+            role: 'user',
+            content: JSON.stringify(context, null, 2),
+          },
+        ],
+        temperature: 0.2,
+        maxTokens: 2000,
+      },
+      'Recovery Report',
+    );
 
     succeedAgent('Context rebuilt');
     console.log('');

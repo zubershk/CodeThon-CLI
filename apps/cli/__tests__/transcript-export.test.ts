@@ -26,19 +26,43 @@ function fixture(): LoadedSession {
     tornTail: false,
     records: [
       { schema: 1, seq: 1, ts: TS, type: 'message', data: { role: 'user', content: 'please build it' } },
-      { schema: 1, seq: 2, ts: TS, type: 'usage', data: { promptTokens: 10, completionTokens: 5, totalTokens: 15, costUsd: 0.001, estimated: false, iteration: 0 } },
       {
-        schema: 1, seq: 3, ts: TS, type: 'checkpoint',
+        schema: 1,
+        seq: 2,
+        ts: TS,
+        type: 'usage',
         data: {
-          goal: 'build the thing', iteration: 1,
+          promptTokens: 10,
+          completionTokens: 5,
+          totalTokens: 15,
+          costUsd: 0.001,
+          estimated: false,
+          iteration: 0,
+        },
+      },
+      {
+        schema: 1,
+        seq: 3,
+        ts: TS,
+        type: 'checkpoint',
+        data: {
+          goal: 'build the thing',
+          iteration: 1,
           snapshot: {
             artifacts: [{ path: 'out.txt', bytes: 3, dryRun: false }],
             checks: [{ tool: 'write_file', label: 'file write', success: true, detail: 'wrote out.txt' }],
-            errors: [], toolCount: 1,
+            errors: [],
+            toolCount: 1,
           },
         },
       },
-      { schema: 1, seq: 4, ts: TS, type: 'compaction', data: { summary: 'earlier work summarized', droppedMessages: 2 } },
+      {
+        schema: 1,
+        seq: 4,
+        ts: TS,
+        type: 'compaction',
+        data: { summary: 'earlier work summarized', droppedMessages: 2 },
+      },
       { schema: 1, seq: 5, ts: TS, type: 'message', data: { role: 'assistant', content: 'done: created out.txt' } },
     ],
   };
@@ -92,7 +116,13 @@ describe('transcript exporter golden formats (#107)', () => {
     expect(parsed.meta.sessionId).toBe('2026-01-01T00-00-00-000Z-a1b2c3d4');
     expect(parsed.records).toHaveLength(5);
     expect(parsed.records[0].data.content).toBe('please build it');
-    expect(parsed.usage).toEqual({ promptTokens: 10, completionTokens: 5, totalTokens: 15, costUsd: 0.001, estimated: false });
+    expect(parsed.usage).toEqual({
+      promptTokens: 10,
+      completionTokens: 5,
+      totalTokens: 15,
+      costUsd: 0.001,
+      estimated: false,
+    });
     expect(parsed.artifacts).toEqual([{ path: 'out.txt', bytes: 3, dryRun: false }]);
     expect(parsed.checks[0].detail).toBe('wrote out.txt');
     expect(parsed.goal).toBe('build the thing');
@@ -115,7 +145,11 @@ describe('sessions export command (#107)', () => {
 
   afterEach(() => {
     for (const d of tempDirs.splice(0)) {
-      try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+      try {
+        fs.rmSync(d, { recursive: true, force: true });
+      } catch {
+        /* ignore */
+      }
     }
   });
 
@@ -125,7 +159,14 @@ describe('sessions export command (#107)', () => {
     const store = new SessionStore();
     const meta = store.createSession({ kind: 'run', title: 'export me' });
     store.appendRecord(meta.sessionId, 'message', { role: 'user', content: 'hello export' });
-    store.appendRecord(meta.sessionId, 'usage', { promptTokens: 3, completionTokens: 2, totalTokens: 5, costUsd: 0.0001, estimated: false, iteration: 0 });
+    store.appendRecord(meta.sessionId, 'usage', {
+      promptTokens: 3,
+      completionTokens: 2,
+      totalTokens: 5,
+      costUsd: 0.0001,
+      estimated: false,
+      iteration: 0,
+    });
     return { store, meta };
   }
 

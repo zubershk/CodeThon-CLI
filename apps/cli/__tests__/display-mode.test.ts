@@ -5,7 +5,14 @@ import { ScrollbackPresenter, resolveDisplayContext, type DisplayContext } from 
 import { theme } from '../src/ui/theme';
 import { createSpinner } from '../src/utils/spinner';
 
-const ENV_KEYS = ['NO_COLOR', 'FORCE_COLOR', 'TERM', 'CI', 'CODETHON_REDUCED_MOTION', 'CODETHON_SCREEN_READER'] as const;
+const ENV_KEYS = [
+  'NO_COLOR',
+  'FORCE_COLOR',
+  'TERM',
+  'CI',
+  'CODETHON_REDUCED_MOTION',
+  'CODETHON_SCREEN_READER',
+] as const;
 const savedEnv = new Map<string, string | undefined>();
 
 function setEnv(vars: Record<string, string | undefined>): void {
@@ -54,7 +61,12 @@ const sampleEvent = {
 
 describe('resolveDisplayMode matrix (#105)', () => {
   it('enables color+motion on a capable TTY', () => {
-    expect(resolveDisplayMode({}, { isTTY: true })).toEqual({ color: true, motion: true, bell: true, surface: 'scrollback' });
+    expect(resolveDisplayMode({}, { isTTY: true })).toEqual({
+      color: true,
+      motion: true,
+      bell: true,
+      surface: 'scrollback',
+    });
   });
 
   it('disables color without a TTY', () => {
@@ -83,7 +95,10 @@ describe('resolveDisplayMode matrix (#105)', () => {
 
   it('CI and CODETHON_REDUCED_MOTION disable motion and bell', () => {
     expect(resolveDisplayMode({ CI: 'true' }, { isTTY: true }).motion).toBe(false);
-    expect(resolveDisplayMode({ CODETHON_REDUCED_MOTION: '1' }, { isTTY: true })).toMatchObject({ motion: false, bell: false });
+    expect(resolveDisplayMode({ CODETHON_REDUCED_MOTION: '1' }, { isTTY: true })).toMatchObject({
+      motion: false,
+      bell: false,
+    });
     expect(resolveDisplayMode({ CODETHON_REDUCED_MOTION: '1' }, { isTTY: true }).color).toBe(true);
   });
 
@@ -119,7 +134,14 @@ describe('presenter captures under degraded modes (#105)', () => {
 
   it('screen-reader mode: plain start panel, type-named events, milestone-only tokens', () => {
     const { presenter, output } = fakePresenter({ CODETHON_SCREEN_READER: '1' }, true);
-    presenter.renderStart({ goal: 'build it', model: 'm', sessionId: 's', journalPath: 'j', askMode: true, dryRun: false });
+    presenter.renderStart({
+      goal: 'build it',
+      model: 'm',
+      sessionId: 's',
+      journalPath: 'j',
+      askMode: true,
+      dryRun: false,
+    });
     let text = output();
     expect(text).toContain('Goal: build it');
     expect(text).not.toContain('│');
@@ -161,10 +183,19 @@ describe('theme color gating (#105)', () => {
 
 describe('spinner degraded mode (#105)', () => {
   it('reduced-motion spinner emits no frames, only milestone text lines', () => {
-    setEnv({ CODETHON_REDUCED_MOTION: '1', NO_COLOR: undefined, FORCE_COLOR: undefined, TERM: 'xterm-256color', CI: undefined, CODETHON_SCREEN_READER: undefined });
+    setEnv({
+      CODETHON_REDUCED_MOTION: '1',
+      NO_COLOR: undefined,
+      FORCE_COLOR: undefined,
+      TERM: 'xterm-256color',
+      CI: undefined,
+      CODETHON_SCREEN_READER: undefined,
+    });
     const lines: string[] = [];
     const originalLog = console.log;
-    console.log = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+    console.log = (...args: unknown[]) => {
+      lines.push(args.map(String).join(' '));
+    };
     try {
       const spinner = createSpinner('Working');
       expect(spinner.start()).toBeUndefined();
@@ -183,7 +214,9 @@ describe('spinner degraded mode (#105)', () => {
     setEnv({ CODETHON_SCREEN_READER: '1', CODETHON_REDUCED_MOTION: undefined });
     const lines: string[] = [];
     const originalLog = console.log;
-    console.log = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+    console.log = (...args: unknown[]) => {
+      lines.push(args.map(String).join(' '));
+    };
     try {
       const spinner = createSpinner('Working');
       spinner.start();

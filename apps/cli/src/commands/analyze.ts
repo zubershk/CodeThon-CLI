@@ -19,9 +19,15 @@ function countNodes(nodes: Array<{ children?: any[] }>): number {
 function printRunFacts(rows: Array<{ label: string; value: string }>): void {
   const width = Math.max(60, Math.min(110, (process.stdout.columns || 88) - 4));
   const inner = width - 4;
-  console.log(`  ${chalk.hex('#74d7ff')('┌')}${chalk.hex('#74d7ff')('─'.repeat(width - 2))}${chalk.hex('#74d7ff')('┐')}`);
-  console.log(`  ${chalk.hex('#74d7ff')('│')} ${chalk.hex('#f7fff9').bold('Analysis run'.padEnd(inner))} ${chalk.hex('#74d7ff')('│')}`);
-  console.log(`  ${chalk.hex('#74d7ff')('├')}${chalk.hex('#74d7ff')('─'.repeat(width - 2))}${chalk.hex('#74d7ff')('┤')}`);
+  console.log(
+    `  ${chalk.hex('#74d7ff')('┌')}${chalk.hex('#74d7ff')('─'.repeat(width - 2))}${chalk.hex('#74d7ff')('┐')}`,
+  );
+  console.log(
+    `  ${chalk.hex('#74d7ff')('│')} ${chalk.hex('#f7fff9').bold('Analysis run'.padEnd(inner))} ${chalk.hex('#74d7ff')('│')}`,
+  );
+  console.log(
+    `  ${chalk.hex('#74d7ff')('├')}${chalk.hex('#74d7ff')('─'.repeat(width - 2))}${chalk.hex('#74d7ff')('┤')}`,
+  );
   for (const row of rows) {
     const label = `${row.label}:`.padEnd(12);
     const value = row.value.replace(/\s+/g, ' ');
@@ -29,7 +35,9 @@ function printRunFacts(rows: Array<{ label: string; value: string }>): void {
     const clipped = text.length > inner ? `${text.slice(0, inner - 1)}…` : text.padEnd(inner);
     console.log(`  ${chalk.hex('#74d7ff')('│')} ${chalk.hex('#899691')(clipped)} ${chalk.hex('#74d7ff')('│')}`);
   }
-  console.log(`  ${chalk.hex('#74d7ff')('└')}${chalk.hex('#74d7ff')('─'.repeat(width - 2))}${chalk.hex('#74d7ff')('┘')}`);
+  console.log(
+    `  ${chalk.hex('#74d7ff')('└')}${chalk.hex('#74d7ff')('─'.repeat(width - 2))}${chalk.hex('#74d7ff')('┘')}`,
+  );
   console.log('');
 }
 
@@ -45,26 +53,51 @@ export async function analyzeCommand(targetDir?: string): Promise<CommandResult>
     const cwd = process.cwd();
     // If cwd already has project markers, stay at cwd
     const projectMarkers = [
-      'package.json', 'tsconfig.json', 'Cargo.toml', 'go.mod',
-      'pyproject.toml', 'requirements.txt', 'Gemfile',
-      'Dockerfile', 'Makefile', '.editorconfig',
+      'package.json',
+      'tsconfig.json',
+      'Cargo.toml',
+      'go.mod',
+      'pyproject.toml',
+      'requirements.txt',
+      'Gemfile',
+      'Dockerfile',
+      'Makefile',
+      '.editorconfig',
     ];
-    const hasMarker = projectMarkers.some(m => fs.existsSync(path.join(cwd, m)));
+    const hasMarker = projectMarkers.some((m) => fs.existsSync(path.join(cwd, m)));
 
     if (hasMarker) {
       scanDir = cwd;
     } else {
       // Look for scaffolded project subdirectories
       const entries = fs.readdirSync(cwd, { withFileTypes: true });
-      const projectDirs = entries.filter(e =>
-        e.isDirectory() &&
-        !e.name.startsWith('.') &&
-        ![
-          'node_modules', '.git', 'dist', 'build', 'out', '.next', '.nuxt',
-          '__pycache__', '.venv', 'venv', '.cache', 'coverage',
-          '.turbo', '.nx', '.vscode', '.idea',
-          'apps', 'packages', 'libs', 'modules', 'services',
-        ].includes(e.name)
+      const projectDirs = entries.filter(
+        (e) =>
+          e.isDirectory() &&
+          !e.name.startsWith('.') &&
+          ![
+            'node_modules',
+            '.git',
+            'dist',
+            'build',
+            'out',
+            '.next',
+            '.nuxt',
+            '__pycache__',
+            '.venv',
+            'venv',
+            '.cache',
+            'coverage',
+            '.turbo',
+            '.nx',
+            '.vscode',
+            '.idea',
+            'apps',
+            'packages',
+            'libs',
+            'modules',
+            'services',
+          ].includes(e.name),
       );
       // If there's exactly one non-CLI project dir, use it
       if (projectDirs.length === 1) {
@@ -87,11 +120,11 @@ export async function analyzeCommand(targetDir?: string): Promise<CommandResult>
     const summaryStreams: MarkdownStreamRenderer[] = [];
     let summaryStreamed = false;
     const analysis = await engine.analyzeProject({
-      onProgress: message => logger.info(message),
+      onProgress: (message) => logger.info(message),
       onSummaryStart: () => {
         summaryStreams[0] = createMarkdownStreamRenderer({ title: 'AI Summary' });
       },
-      onSummaryToken: token => {
+      onSummaryToken: (token) => {
         summaryStreamed = true;
         summaryStreams[0]?.write(token);
       },
@@ -116,7 +149,9 @@ export async function analyzeCommand(targetDir?: string): Promise<CommandResult>
         const connector = isLast ? '\u2514\u2500\u2500 ' : '\u251C\u2500\u2500 ';
         const display = path.relative(scanDir, node.path);
         if (!display.startsWith('..')) {
-          console.log(`  ${chalk.hex('#899691')('\u2502')} ${prefix}${chalk.hex('#899691')(connector)}${node.isDir ? chalk.hex('#74d7ff').bold(display) + '/' : chalk.hex('#f7fff9')(display)}`);
+          console.log(
+            `  ${chalk.hex('#899691')('\u2502')} ${prefix}${chalk.hex('#899691')(connector)}${node.isDir ? chalk.hex('#74d7ff').bold(display) + '/' : chalk.hex('#f7fff9')(display)}`,
+          );
           if (node.children) {
             printTree(node.children, prefix + (isLast ? '    ' : '\u2502   '));
           }
@@ -127,23 +162,33 @@ export async function analyzeCommand(targetDir?: string): Promise<CommandResult>
     const firstNodes = analysis.structure.slice(0, 30);
     printTree(firstNodes);
     if (analysis.structure.length > 30) {
-      console.log(`  ${chalk.hex('#899691')('\u2502')}  ${chalk.hex('#899691')('... and ' + (analysis.structure.length - 30) + ' more items')}`);
+      console.log(
+        `  ${chalk.hex('#899691')('\u2502')}  ${chalk.hex('#899691')('... and ' + (analysis.structure.length - 30) + ' more items')}`,
+      );
     }
     process.stdout.write('\n');
 
     if (analysis.issues.length > 0) {
       logger.subsection('Issues Found');
       for (const issue of analysis.issues) {
-        const icon = issue.severity === 'critical' ? chalk.hex('#ff5c7a')('\u2717') :
-                     issue.severity === 'warning' ? chalk.hex('#ffcf5c')('\u26A0') :
-                     chalk.hex('#74d7ff')('\u2139');
-        const sev = issue.severity === 'critical' ? chalk.hex('#ff5c7a')('CRITICAL') :
-                    issue.severity === 'warning' ? chalk.hex('#ffcf5c')('WARNING') :
-                    chalk.hex('#74d7ff')('INFO');
+        const icon =
+          issue.severity === 'critical'
+            ? chalk.hex('#ff5c7a')('\u2717')
+            : issue.severity === 'warning'
+              ? chalk.hex('#ffcf5c')('\u26A0')
+              : chalk.hex('#74d7ff')('\u2139');
+        const sev =
+          issue.severity === 'critical'
+            ? chalk.hex('#ff5c7a')('CRITICAL')
+            : issue.severity === 'warning'
+              ? chalk.hex('#ffcf5c')('WARNING')
+              : chalk.hex('#74d7ff')('INFO');
         console.log(`  ${icon} ${sev}${issue.file ? chalk.hex('#899691')(` [${issue.file}]`) : ''}`);
         console.log(`  ${chalk.hex('#899691')('\u2502')}  ${chalk.hex('#f7fff9')(issue.message)}`);
         if (issue.suggestion) {
-          console.log(`  ${chalk.hex('#899691')('\u2502')}  ${chalk.hex('#82f7a6')('\u21E8')} ${chalk.hex('#899691')(issue.suggestion)}`);
+          console.log(
+            `  ${chalk.hex('#899691')('\u2502')}  ${chalk.hex('#82f7a6')('\u21E8')} ${chalk.hex('#899691')(issue.suggestion)}`,
+          );
         }
         console.log('');
       }

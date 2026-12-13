@@ -16,7 +16,7 @@ const mockState = vi.hoisted(() => ({
   capturedTools: [] as string[][],
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,
@@ -37,11 +37,16 @@ vi.mock('../src/llm/index', () => ({
     supportsTools: true,
     getCost: () => 0,
     streamEvents: async function* (req: { messages: Array<{ content: string }>; tools?: Array<{ name: string }> }) {
-      mockState.captured.push(req.messages.map(m => m.content));
-      mockState.capturedTools.push((req.tools ?? []).map(t => t.name));
+      mockState.captured.push(req.messages.map((m) => m.content));
+      mockState.capturedTools.push((req.tools ?? []).map((t) => t.name));
       const turn = mockState.turns.shift() ?? { content: 'DONE: fallback' };
       if (turn.toolCall) {
-        yield { type: 'tool-call', toolCallId: turn.toolCall.id, toolName: turn.toolCall.tool, input: turn.toolCall.args };
+        yield {
+          type: 'tool-call',
+          toolCallId: turn.toolCall.id,
+          toolName: turn.toolCall.tool,
+          input: turn.toolCall.args,
+        };
       }
       if (turn.content) yield { type: 'text', text: turn.content };
       yield { type: 'finish', finishReason: 'stop', usage: turn.usage };
@@ -80,12 +85,16 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const d of tempDirs.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 });
 
 function allCaptured(): string {
-  return mockState.captured.map(c => c.join('\n')).join('\n---\n');
+  return mockState.captured.map((c) => c.join('\n')).join('\n---\n');
 }
 
 describe('task subagent delegation (#123)', () => {
@@ -93,16 +102,27 @@ describe('task subagent delegation (#123)', () => {
     const store = new SessionStore('proj-subagent-delegation');
     const events: SubagentEvent[] = [];
     mockState.turns = [
-      { toolCall: { id: '1', tool: 'task', args: { prompt: 'create out.txt', title: 'make out', maxIterations: 5 } }, usage: U },
+      {
+        toolCall: { id: '1', tool: 'task', args: { prompt: 'create out.txt', title: 'make out', maxIterations: 5 } },
+        usage: U,
+      },
       writeTurn('c1'),
       verifyTurn('c2'),
       writeTurn('2'),
       verifyTurn('3'),
     ];
-    const loop = new JobLoop(testDir, 40, false, false, false, {}, {
-      subagentSessionStore: store,
-      onSubagentEvent: e => events.push(e),
-    });
+    const loop = new JobLoop(
+      testDir,
+      40,
+      false,
+      false,
+      false,
+      {},
+      {
+        subagentSessionStore: store,
+        onSubagentEvent: (e) => events.push(e),
+      },
+    );
     const result = await loop.execute(GOAL);
 
     expect(result.success).toBe(true);
@@ -113,15 +133,15 @@ describe('task subagent delegation (#123)', () => {
     expect(mockState.capturedTools[0]).toContain('task');
 
     // Lifecycle events in order.
-    expect(events.map(e => e.kind)).toEqual(['started', 'completed']);
+    expect(events.map((e) => e.kind)).toEqual(['started', 'completed']);
 
     // Child session persisted with its own records.
-    const childMeta = store.listSessions().find(s => s.kind === 'subagent');
+    const childMeta = store.listSessions().find((s) => s.kind === 'subagent');
     expect(childMeta).toBeDefined();
     expect(childMeta!.title).toBe('make out');
     expect(events[1].sessionId).toBe(childMeta!.sessionId);
     const loaded = store.loadSession(childMeta!.sessionId)!;
-    const types = loaded.records.map(r => r.type);
+    const types = loaded.records.map((r) => r.type);
     expect(types).toContain('usage');
     expect(types).toContain('checkpoint');
   }, 30_000);
@@ -142,7 +162,7 @@ describe('task subagent delegation (#123)', () => {
     expect(result.success).toBe(true);
     expect(allCaptured()).toContain('depth limit reached');
     // Only one subagent session exists (no grandchild session).
-    expect(store.listSessions().filter(s => s.kind === 'subagent')).toHaveLength(1);
+    expect(store.listSessions().filter((s) => s.kind === 'subagent')).toHaveLength(1);
   }, 30_000);
 
   it('child iteration budget caps the run and reports failure honestly', async () => {
@@ -166,7 +186,10 @@ describe('task subagent delegation (#123)', () => {
     const store = new SessionStore('proj-subagent-cancel');
     mockState.turns = [
       { toolCall: { id: '1', tool: 'task', args: { prompt: 'sleep a long time' } }, usage: U },
-      { toolCall: { id: 'c1', tool: 'run_command', args: { command: 'node -e "setTimeout(() => {}, 30000)"' } }, usage: U },
+      {
+        toolCall: { id: 'c1', tool: 'run_command', args: { command: 'node -e "setTimeout(() => {}, 30000)"' } },
+        usage: U,
+      },
     ];
     const loop = new JobLoop(testDir, 40, false, false, false, {}, { subagentSessionStore: store });
     const started = Date.now();
@@ -182,7 +205,7 @@ describe('task subagent delegation (#123)', () => {
 describe('ToolExecutor task gating (#123)', () => {
   it('without a runner: task definition hidden and calls refused structurally', async () => {
     const executor = new ToolExecutor(testDir);
-    expect(executor.getProviderToolDefinitions().some(d => d.name === 'task')).toBe(false);
+    expect(executor.getProviderToolDefinitions().some((d) => d.name === 'task')).toBe(false);
     const refused = await executor.execute({ id: 'x', tool: 'task', args: { prompt: 'do it' } } as any);
     expect(refused.output).toContain('depth limit');
     const empty = await executor.execute({ id: 'y', tool: 'task', args: { prompt: '  ' } } as any);
@@ -190,13 +213,13 @@ describe('ToolExecutor task gating (#123)', () => {
   });
 
   it('with a runner: definition advertised and result passed through as JSON', async () => {
-    const executor = new ToolExecutor(testDir, false, false, undefined, undefined, async req => ({
+    const executor = new ToolExecutor(testDir, false, false, undefined, undefined, async (req) => ({
       success: true,
       summary: `did: ${req.prompt}`,
       sessionId: 'child-1',
       iterations: 3,
     }));
-    expect(executor.getProviderToolDefinitions().some(d => d.name === 'task')).toBe(true);
+    expect(executor.getProviderToolDefinitions().some((d) => d.name === 'task')).toBe(true);
     const result = await executor.execute({ id: 'z', tool: 'task', args: { prompt: 'make tea' } } as any);
     expect(result.output).toContain('"success":true');
     expect(result.output).toContain('did: make tea');

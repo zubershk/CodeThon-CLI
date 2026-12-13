@@ -181,16 +181,24 @@ function rebuildRunsFromStore(store: SessionStore, marker: MigrationMarker): voi
       }
     }
     if (!runId) continue;
-    marker.runs[runId] = { sessionId: meta.sessionId, eventsImported, metaFingerprint: metaFp, journalCheckpointFingerprint, journalCheckpointSavedAt };
+    marker.runs[runId] = {
+      sessionId: meta.sessionId,
+      eventsImported,
+      metaFingerprint: metaFp,
+      journalCheckpointFingerprint,
+      journalCheckpointSavedAt,
+    };
   }
 }
 
 function runMetaFingerprint(meta: Record<string, unknown>): string {
-  return fingerprint(JSON.stringify({
-    status: meta.status ?? null,
-    completedAt: meta.completedAt ?? null,
-    summary: meta.summary ?? null,
-  }));
+  return fingerprint(
+    JSON.stringify({
+      status: meta.status ?? null,
+      completedAt: meta.completedAt ?? null,
+      summary: meta.summary ?? null,
+    }),
+  );
 }
 
 type JsonRead = { exists: boolean; ok: boolean; raw: string; value: unknown };
@@ -359,7 +367,13 @@ function migrateRun(
   let entry = marker.runs[dirName];
   if (!entry) {
     const sessionId = create({ kind: 'run', title: typeof meta.goal === 'string' ? meta.goal : undefined });
-    entry = { sessionId, eventsImported: 0, metaFingerprint: '', journalCheckpointFingerprint: null, journalCheckpointSavedAt: null };
+    entry = {
+      sessionId,
+      eventsImported: 0,
+      metaFingerprint: '',
+      journalCheckpointFingerprint: null,
+      journalCheckpointSavedAt: null,
+    };
     appendForRun(sessionId, 'run-meta', { source, runId: dirName, meta });
   }
   const metaFp = runMetaFingerprint(meta);
@@ -371,7 +385,11 @@ function migrateRun(
   const eventsPath = path.join(runDir, 'events.jsonl');
   const parsed = parseEventsFile(eventsPath);
   if (parsed.corruptLines > 0) {
-    quarantine(eventsPath, `${parsed.corruptLines} unreadable line(s)${parsed.tornTail ? ' (torn tail)' : ''}`, parsed.raw);
+    quarantine(
+      eventsPath,
+      `${parsed.corruptLines} unreadable line(s)${parsed.tornTail ? ' (torn tail)' : ''}`,
+      parsed.raw,
+    );
   }
   if (parsed.events.length > entry.eventsImported) {
     for (const event of parsed.events.slice(entry.eventsImported)) {
@@ -388,9 +406,10 @@ function migrateRun(
     } else if (isPlainObject(cpRead.value)) {
       const fp = fingerprint(cpRead.raw);
       const savedAt = typeof cpRead.value.savedAt === 'string' ? cpRead.value.savedAt : null;
-      const rebuiltMatch = entry.journalCheckpointFingerprint?.startsWith('rebuilt-')
-        && savedAt !== null
-        && entry.journalCheckpointFingerprint === `rebuilt-${savedAt}`;
+      const rebuiltMatch =
+        entry.journalCheckpointFingerprint?.startsWith('rebuilt-') &&
+        savedAt !== null &&
+        entry.journalCheckpointFingerprint === `rebuilt-${savedAt}`;
       if (entry.journalCheckpointFingerprint !== fp && !rebuiltMatch) {
         appendForRun(entry.sessionId, 'checkpoint', { source: 'execution-journal', checkpoint: cpRead.value });
       }
@@ -492,7 +511,10 @@ function migrateJobLoopCheckpoints(
     const payload = read.value;
     let sessionId = prev?.sessionId ?? null;
     if (!sessionId) {
-      sessionId = create({ kind: 'execute-checkpoint', title: typeof payload.goal === 'string' ? payload.goal : undefined });
+      sessionId = create({
+        kind: 'execute-checkpoint',
+        title: typeof payload.goal === 'string' ? payload.goal : undefined,
+      });
     }
     append(sessionId, 'checkpoint', {
       source: 'jobloop-checkpoint',
@@ -521,7 +543,11 @@ function migrateProjectState(
   const state = loadProject(projectId);
   if (!state) {
     let raw = '';
-    try { raw = fs.readFileSync(p, 'utf-8'); } catch { /* counted below */ }
+    try {
+      raw = fs.readFileSync(p, 'utf-8');
+    } catch {
+      /* counted below */
+    }
     quarantine(p, 'unreadable project state', raw);
     return;
   }
@@ -530,8 +556,12 @@ function migrateProjectState(
   if (prev && prev.projectId === projectId && prev.fingerprint === fp) return;
   let sessionId = prev?.projectId === projectId ? prev.sessionId : null;
   if (!sessionId) {
-    const title = typeof state.name === 'string' && state.name ? state.name
-      : typeof state.idea === 'string' ? state.idea : undefined;
+    const title =
+      typeof state.name === 'string' && state.name
+        ? state.name
+        : typeof state.idea === 'string'
+          ? state.idea
+          : undefined;
     sessionId = create({ kind: 'project-state', title });
   }
   append(sessionId, 'project-state', { projectId, state: state as unknown as Record<string, unknown> });

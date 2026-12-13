@@ -21,13 +21,10 @@ export async function roadmapCommand(): Promise<CommandResult> {
   try {
     let fullOutput = '';
 
-    await agent.runStream(
-      project.idea,
-      (token) => {
-        fullOutput += token;
-        stream.write(token);
-      }
-    );
+    await agent.runStream(project.idea, (token) => {
+      fullOutput += token;
+      stream.write(token);
+    });
     stream.end();
 
     process.stdout.write('\n\n');

@@ -51,10 +51,7 @@ export class TestAgent {
     const ext = path.extname(sourceFile);
     const baseName = path.basename(sourceFile, ext);
     const testExt = framework === 'vitest' || framework === 'jest' ? '.test.ts' : '.test.js';
-    const testFile = path.join(
-      path.dirname(sourceFile),
-      `${baseName}${testExt}`
-    );
+    const testFile = path.join(path.dirname(sourceFile), `${baseName}${testExt}`);
 
     const frameworkExamples: Record<string, string> = {
       vitest: `import { describe, it, expect } from 'vitest';`,
@@ -96,7 +93,7 @@ Use proper describe/it blocks. Cover:
       }
 
       return { file: testFile, content: testContent, framework };
-    } catch (err) {
+    } catch {
       return null;
     }
   }
@@ -140,8 +137,14 @@ Use proper describe/it blocks. Cover:
       { name: 'flip-boolean', apply: (code: string) => code.replace(/===/g, '!==').replace(/!==/g, '===') },
       { name: 'remove-null-check', apply: (code: string) => code.replace(/\s*\?\s*/g, ' ') },
       { name: 'change-threshold', apply: (code: string) => code.replace(/>=/g, '>').replace(/<=/g, '<') },
-      { name: 'swap-ternary', apply: (code: string) => code.replace(/(\w+)\s*\?\s*(\w+)\s*:\s*(\w+)/g, '$1 ? $3 : $2') },
-      { name: 'remove-catch', apply: (code: string) => code.replace(/catch\s*\([^)]*\)\s*\{[^}]*\}/g, 'catch(e) { throw e }') },
+      {
+        name: 'swap-ternary',
+        apply: (code: string) => code.replace(/(\w+)\s*\?\s*(\w+)\s*:\s*(\w+)/g, '$1 ? $3 : $2'),
+      },
+      {
+        name: 'remove-catch',
+        apply: (code: string) => code.replace(/catch\s*\([^)]*\)\s*\{[^}]*\}/g, 'catch(e) { throw e }'),
+      },
     ];
 
     for (let i = 0; i < Math.min(total, mutations.length); i++) {
@@ -164,7 +167,11 @@ Use proper describe/it blocks. Cover:
         killed++;
       }
 
-      try { fs.unlinkSync(fullPath(mutatedPath)); } catch { /* ignore */ }
+      try {
+        fs.unlinkSync(fullPath(mutatedPath));
+      } catch {
+        /* ignore */
+      }
     }
 
     return { passed, killed, total: Math.min(total, mutations.length) };
@@ -203,18 +210,17 @@ Use proper describe/it blocks. Cover:
   private findSourceFiles(dir: string): string[] {
     const srcDir = path.join(this.projectRoot, dir);
     if (!fs.existsSync(srcDir)) return [];
-    return this.walkDir(srcDir).filter(f =>
-      /\.(ts|tsx|js|jsx)$/.test(f) &&
-      !/\.(test|spec|mutated)\./.test(f) &&
-      !f.includes('__tests__') &&
-      !f.includes('node_modules')
+    return this.walkDir(srcDir).filter(
+      (f) =>
+        /\.(ts|tsx|js|jsx)$/.test(f) &&
+        !/\.(test|spec|mutated)\./.test(f) &&
+        !f.includes('__tests__') &&
+        !f.includes('node_modules'),
     );
   }
 
   private findTestFiles(): string[] {
-    return this.walkDir(this.projectRoot).filter(f =>
-      /\.(test|spec)\.(ts|tsx|js|jsx)$/.test(f)
-    );
+    return this.walkDir(this.projectRoot).filter((f) => /\.(test|spec)\.(ts|tsx|js|jsx)$/.test(f));
   }
 
   private walkDir(dir: string): string[] {
@@ -230,7 +236,9 @@ Use proper describe/it blocks. Cover:
           files.push(fullPath);
         }
       }
-    } catch { /* permission denied, skip */ }
+    } catch {
+      /* permission denied, skip */
+    }
     return files;
   }
 

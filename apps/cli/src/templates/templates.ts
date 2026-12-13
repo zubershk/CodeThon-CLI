@@ -10,27 +10,54 @@ const NEXTJS_TAILWIND: Template = {
   description: 'Full-stack Next.js app with TailwindCSS styling and Supabase backend',
   installCmd: 'npm install',
   files: {
-    'package.json': JSON.stringify({
-      name: 'codethon-project',
-      version: '0.1.0',
-      private: true,
-      scripts: { dev: 'next dev', build: 'next build', start: 'next start' },
-      dependencies: { next: '^14.2.0', react: '^18.3.0', 'react-dom': '^18.3.0', '@supabase/supabase-js': '^2.45.0' },
-      devDependencies: { '@types/node': '^20.14.0', '@types/react': '^18.3.0', '@types/react-dom': '^18.3.0', typescript: '^5.4.0', tailwindcss: '^3.4.0', postcss: '^8.4.0', autoprefixer: '^10.4.0' },
-    }, null, 2),
+    'package.json': JSON.stringify(
+      {
+        name: 'codethon-project',
+        version: '0.1.0',
+        private: true,
+        scripts: { dev: 'next dev', build: 'next build', start: 'next start' },
+        dependencies: { next: '^14.2.0', react: '^18.3.0', 'react-dom': '^18.3.0', '@supabase/supabase-js': '^2.45.0' },
+        devDependencies: {
+          '@types/node': '^20.14.0',
+          '@types/react': '^18.3.0',
+          '@types/react-dom': '^18.3.0',
+          typescript: '^5.4.0',
+          tailwindcss: '^3.4.0',
+          postcss: '^8.4.0',
+          autoprefixer: '^10.4.0',
+        },
+      },
+      null,
+      2,
+    ),
     'next.config.js': `/** @type {import('next').NextConfig} */
 const nextConfig = { reactStrictMode: true };
 module.exports = nextConfig;`,
-    'tsconfig.json': JSON.stringify({
-      compilerOptions: {
-        target: 'es2017', lib: ['dom', 'dom.iterable', 'esnext'], allowJs: true, skipLibCheck: true,
-        strict: true, noEmit: true, esModuleInterop: true, module: 'esnext', moduleResolution: 'bundler',
-        resolveJsonModule: true, isolatedModules: true, jsx: 'preserve', incremental: true,
-        plugins: [{ name: 'next' }], paths: { '@/*': ['./*'] },
+    'tsconfig.json': JSON.stringify(
+      {
+        compilerOptions: {
+          target: 'es2017',
+          lib: ['dom', 'dom.iterable', 'esnext'],
+          allowJs: true,
+          skipLibCheck: true,
+          strict: true,
+          noEmit: true,
+          esModuleInterop: true,
+          module: 'esnext',
+          moduleResolution: 'bundler',
+          resolveJsonModule: true,
+          isolatedModules: true,
+          jsx: 'preserve',
+          incremental: true,
+          plugins: [{ name: 'next' }],
+          paths: { '@/*': ['./*'] },
+        },
+        include: ['next-env.d.ts', '**/*.ts', '**/*.tsx', '.next/types/**/*.ts'],
+        exclude: ['node_modules'],
       },
-      include: ['next-env.d.ts', '**/*.ts', '**/*.tsx', '.next/types/**/*.ts'],
-      exclude: ['node_modules'],
-    }, null, 2),
+      null,
+      2,
+    ),
     'postcss.config.js': `module.exports = { plugins: { tailwindcss: {}, autoprefixer: {} } };`,
     'tailwind.config.js': `/** @type {import('tailwindcss').Config} */
 module.exports = {
@@ -125,26 +152,76 @@ const REACT_VITE: Template = {
   description: 'Lightning-fast React SPA with Vite bundler and TypeScript',
   installCmd: 'npm install',
   files: {
-    'package.json': JSON.stringify({
-      name: 'vite-react-app',
-      version: '0.1.0',
-      private: true,
-      type: 'module',
-      scripts: { dev: 'vite', build: 'tsc -b && vite build', preview: 'vite preview' },
-      dependencies: { react: '^18.3.0', 'react-dom': '^18.3.0' },
-      devDependencies: { '@types/react': '^18.3.0', '@types/react-dom': '^18.3.0', '@vitejs/plugin-react': '^4.3.0', typescript: '^5.4.0', vite: '^5.4.0' },
-    }, null, 2),
+    'package.json': JSON.stringify(
+      {
+        name: 'vite-react-app',
+        version: '0.1.0',
+        private: true,
+        type: 'module',
+        scripts: { dev: 'vite', build: 'tsc -b && vite build', preview: 'vite preview' },
+        dependencies: { react: '^18.3.0', 'react-dom': '^18.3.0' },
+        devDependencies: {
+          '@types/react': '^18.3.0',
+          '@types/react-dom': '^18.3.0',
+          '@vitejs/plugin-react': '^4.3.0',
+          typescript: '^5.4.0',
+          vite: '^5.4.0',
+        },
+      },
+      null,
+      2,
+    ),
     'vite.config.ts': `import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 export default defineConfig({ plugins: [react()] });`,
-    'tsconfig.json': JSON.stringify({
-      compilerOptions: { target: 'ES2020', useDefineForClassFields: true, lib: ['ES2020', 'DOM', 'DOM.Iterable'], module: 'ESNext', skipLibCheck: true, moduleResolution: 'bundler', allowImportingTsExtensions: true, isolatedModules: true, moduleDetection: 'force', noEmit: true, jsx: 'react-jsx', strict: true, noUnusedLocals: true, noUnusedParameters: true, noFallthroughCasesInSwitch: true, forceConsistentCasingInFileNames: true },
-      include: ['src'],
-    }, null, 2),
-    'tsconfig.node.json': JSON.stringify({
-      compilerOptions: { target: 'ES2022', lib: ['ES2023'], module: 'ESNext', skipLibCheck: true, moduleResolution: 'bundler', allowImportingTsExtensions: true, isolatedModules: true, moduleDetection: 'force', noEmit: true, strict: true, noUnusedLocals: true, noUnusedParameters: true, noFallthroughCasesInSwitch: true, forceConsistentCasingInFileNames: true },
-      include: ['vite.config.ts'],
-    }, null, 2),
+    'tsconfig.json': JSON.stringify(
+      {
+        compilerOptions: {
+          target: 'ES2020',
+          useDefineForClassFields: true,
+          lib: ['ES2020', 'DOM', 'DOM.Iterable'],
+          module: 'ESNext',
+          skipLibCheck: true,
+          moduleResolution: 'bundler',
+          allowImportingTsExtensions: true,
+          isolatedModules: true,
+          moduleDetection: 'force',
+          noEmit: true,
+          jsx: 'react-jsx',
+          strict: true,
+          noUnusedLocals: true,
+          noUnusedParameters: true,
+          noFallthroughCasesInSwitch: true,
+          forceConsistentCasingInFileNames: true,
+        },
+        include: ['src'],
+      },
+      null,
+      2,
+    ),
+    'tsconfig.node.json': JSON.stringify(
+      {
+        compilerOptions: {
+          target: 'ES2022',
+          lib: ['ES2023'],
+          module: 'ESNext',
+          skipLibCheck: true,
+          moduleResolution: 'bundler',
+          allowImportingTsExtensions: true,
+          isolatedModules: true,
+          moduleDetection: 'force',
+          noEmit: true,
+          strict: true,
+          noUnusedLocals: true,
+          noUnusedParameters: true,
+          noFallthroughCasesInSwitch: true,
+          forceConsistentCasingInFileNames: true,
+        },
+        include: ['vite.config.ts'],
+      },
+      null,
+      2,
+    ),
     'index.html': `<!doctype html>
 <html lang="en">
   <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>CodeThon App</title></head>
@@ -188,19 +265,48 @@ const EXPRESS_API: Template = {
   description: 'Production-ready REST API with Express, TypeScript, error handling, and routing',
   installCmd: 'npm install',
   files: {
-    'package.json': JSON.stringify({
-      name: 'express-api',
-      version: '0.1.0',
-      private: true,
-      scripts: { dev: 'tsx watch src/index.ts', build: 'tsc', start: 'node dist/index.js' },
-      dependencies: { express: '^4.21.0', cors: '^2.8.5', helmet: '^7.1.0', morgan: '^1.10.0' },
-      devDependencies: { '@types/express': '^4.17.21', '@types/cors': '^2.8.17', '@types/morgan': '^1.9.9', '@types/node': '^20.14.0', typescript: '^5.4.0', tsx: '^4.16.0' },
-    }, null, 2),
-    'tsconfig.json': JSON.stringify({
-      compilerOptions: { target: 'ES2020', module: 'commonjs', lib: ['ES2020'], outDir: './dist', rootDir: './src', strict: true, esModuleInterop: true, skipLibCheck: true, forceConsistentCasingInFileNames: true, resolveJsonModule: true, declaration: true, declarationMap: true, sourceMap: true },
-      include: ['src'],
-      exclude: ['node_modules', 'dist'],
-    }, null, 2),
+    'package.json': JSON.stringify(
+      {
+        name: 'express-api',
+        version: '0.1.0',
+        private: true,
+        scripts: { dev: 'tsx watch src/index.ts', build: 'tsc', start: 'node dist/index.js' },
+        dependencies: { express: '^4.21.0', cors: '^2.8.5', helmet: '^7.1.0', morgan: '^1.10.0' },
+        devDependencies: {
+          '@types/express': '^4.17.21',
+          '@types/cors': '^2.8.17',
+          '@types/morgan': '^1.9.9',
+          '@types/node': '^20.14.0',
+          typescript: '^5.4.0',
+          tsx: '^4.16.0',
+        },
+      },
+      null,
+      2,
+    ),
+    'tsconfig.json': JSON.stringify(
+      {
+        compilerOptions: {
+          target: 'ES2020',
+          module: 'commonjs',
+          lib: ['ES2020'],
+          outDir: './dist',
+          rootDir: './src',
+          strict: true,
+          esModuleInterop: true,
+          skipLibCheck: true,
+          forceConsistentCasingInFileNames: true,
+          resolveJsonModule: true,
+          declaration: true,
+          declarationMap: true,
+          sourceMap: true,
+        },
+        include: ['src'],
+        exclude: ['node_modules', 'dist'],
+      },
+      null,
+      2,
+    ),
     'src/index.ts': `import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -405,12 +511,7 @@ class Task(TaskBase):
   },
 };
 
-export const TEMPLATES: Template[] = [
-  NEXTJS_TAILWIND,
-  REACT_VITE,
-  EXPRESS_API,
-  FASTAPI,
-];
+export const TEMPLATES: Template[] = [NEXTJS_TAILWIND, REACT_VITE, EXPRESS_API, FASTAPI];
 
 const TEMPLATE_GITIGNORE = `node_modules/
 dist/

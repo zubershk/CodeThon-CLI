@@ -37,11 +37,24 @@ describe('sanitizeEnv', () => {
 
   it('should strip suffix/prefixed secrets and loader-injection vars', () => {
     const leaked = [
-      'GITHUB_TOKEN', 'GH_TOKEN', 'NPM_TOKEN', 'VERCEL_TOKEN',
-      'STRIPE_SECRET_KEY', 'APP_PASSWORD', 'DATABASE_URL', 'POSTGRES_URL',
-      'GOOGLE_APPLICATION_CREDENTIALS', 'AWS_SESSION_TOKEN',
-      'CODETHON_OPENAI_KEY', 'CODETHON_NVIDIA_KEY', 'CODETHON_OPENAI_API_KEY',
-      'NODE_OPTIONS', 'NODE_PATH', 'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES', 'PYTHONPATH',
+      'GITHUB_TOKEN',
+      'GH_TOKEN',
+      'NPM_TOKEN',
+      'VERCEL_TOKEN',
+      'STRIPE_SECRET_KEY',
+      'APP_PASSWORD',
+      'DATABASE_URL',
+      'POSTGRES_URL',
+      'GOOGLE_APPLICATION_CREDENTIALS',
+      'AWS_SESSION_TOKEN',
+      'CODETHON_OPENAI_KEY',
+      'CODETHON_NVIDIA_KEY',
+      'CODETHON_OPENAI_API_KEY',
+      'NODE_OPTIONS',
+      'NODE_PATH',
+      'LD_PRELOAD',
+      'DYLD_INSERT_LIBRARIES',
+      'PYTHONPATH',
     ];
     try {
       for (const key of leaked) process.env[key] = 'should-not-leak';

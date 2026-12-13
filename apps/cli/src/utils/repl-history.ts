@@ -62,8 +62,15 @@ export class ReplHistoryStore {
 
     if (current.length > this.maxEntries) {
       const kept = current.slice(-this.maxEntries);
-      writeFileAtomic(this.filePath, kept.map(c => JSON.stringify({ ts: new Date().toISOString(), cmd: c })).join('\n') + '\n');
-      try { fs.chmodSync(this.filePath, 0o600); } catch { /* best effort (Windows) */ }
+      writeFileAtomic(
+        this.filePath,
+        kept.map((c) => JSON.stringify({ ts: new Date().toISOString(), cmd: c })).join('\n') + '\n',
+      );
+      try {
+        fs.chmodSync(this.filePath, 0o600);
+      } catch {
+        /* best effort (Windows) */
+      }
       this.cache = kept;
     } else {
       this.cache = current;

@@ -59,7 +59,11 @@ function writeRun(root: string, runId: string, opts: RunFixture): string {
     completedAt: '2026-01-01T00:01:00.000Z',
     summary: opts.summary ?? `done ${runId}`,
   };
-  fs.writeFileSync(path.join(dir, 'meta.json'), opts.corruptMeta ? '{bad json' : JSON.stringify(meta, null, 2), 'utf-8');
+  fs.writeFileSync(
+    path.join(dir, 'meta.json'),
+    opts.corruptMeta ? '{bad json' : JSON.stringify(meta, null, 2),
+    'utf-8',
+  );
   const rawEvents = opts.rawEvents ?? ((opts.events ?? []).length ? (opts.events ?? []).join('\n') + '\n' : '');
   fs.writeFileSync(path.join(dir, 'events.jsonl'), rawEvents, 'utf-8');
   if (opts.checkpoint !== undefined) {
@@ -77,7 +81,11 @@ afterEach(() => {
   if (suiteHome === undefined) delete process.env.CODETHON_HOME;
   else process.env.CODETHON_HOME = suiteHome;
   for (const d of tempDirs.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 });
 
@@ -111,9 +119,12 @@ describe('legacy migration (#72)', () => {
     expect(sessions[0].title).toContain('[REDACTED]');
 
     const loaded = storeA.loadSession(sessions[0].sessionId)!;
-    expect(loaded.records.map(r => r.type)).toEqual(['run-meta', 'journal-event', 'journal-event']);
-    expect(loaded.records.map(r => r.seq)).toEqual([1, 2, 3]);
-    expect(loaded.records.slice(1).map(r => (r.data.event as { message: string }).message)).toEqual(['started A', 'finished A']);
+    expect(loaded.records.map((r) => r.type)).toEqual(['run-meta', 'journal-event', 'journal-event']);
+    expect(loaded.records.map((r) => r.seq)).toEqual([1, 2, 3]);
+    expect(loaded.records.slice(1).map((r) => (r.data.event as { message: string }).message)).toEqual([
+      'started A',
+      'finished A',
+    ]);
     expect(loaded.meta.projectKey).toBe(keyA);
 
     // The other project's store is untouched.
@@ -137,7 +148,7 @@ describe('legacy migration (#72)', () => {
     expect(report3.recordsAppended).toBe(2); // updated run-meta + one new event
     const after = storeA.loadSession(sessions[0].sessionId)!;
     expect(after.records).toHaveLength(5);
-    expect(after.records.map(r => r.seq)).toEqual([1, 2, 3, 4, 5]);
+    expect(after.records.map((r) => r.seq)).toEqual([1, 2, 3, 4, 5]);
     expect(after.records[4].type).toBe('journal-event');
     expect((after.records[4].data.event as { message: string }).message).toBe('later A');
   });
@@ -153,7 +164,7 @@ describe('legacy migration (#72)', () => {
     const key = canonicalProjectKey(repo);
     const report = migrateLegacyStores({ projectKey: key });
 
-    const byPath = new Map(report.quarantined.map(q => [q.path, q.reason]));
+    const byPath = new Map(report.quarantined.map((q) => [q.path, q.reason]));
     const badMetaPath = path.join(runsRoot, 'run-badmeta', 'meta.json');
     const tornEventsPath = path.join(runsRoot, 'run-torn', 'events.jsonl');
     expect(byPath.get(badMetaPath)).toContain('unreadable meta');
@@ -163,8 +174,11 @@ describe('legacy migration (#72)', () => {
     const sessions = store.listSessions();
     expect(sessions).toHaveLength(1);
     const loaded = store.loadSession(sessions[0].sessionId)!;
-    expect(loaded.records.map(r => r.type)).toEqual(['run-meta', 'journal-event', 'journal-event']);
-    expect(loaded.records.slice(1).map(r => (r.data.event as { message: string }).message)).toEqual(['good one', 'good two']);
+    expect(loaded.records.map((r) => r.type)).toEqual(['run-meta', 'journal-event', 'journal-event']);
+    expect(loaded.records.slice(1).map((r) => (r.data.event as { message: string }).message)).toEqual([
+      'good one',
+      'good two',
+    ]);
 
     // Same corrupt content is not reported twice.
     const report2 = migrateLegacyStores({ projectKey: key });
@@ -177,7 +191,10 @@ describe('legacy migration (#72)', () => {
     const repo = makeRepoDir();
     const legacyRoot = path.join(repo, '.codethon', 'runs');
     const legacyDir = writeRun(legacyRoot, 'legacy-1', { cwd: repo, events: [ev('1', 'legacy only')] });
-    writeRun(path.join(home, 'runs'), 'legacy-1', { cwd: repo, events: [ev('1', 'newroot one'), ev('2', 'newroot two')] });
+    writeRun(path.join(home, 'runs'), 'legacy-1', {
+      cwd: repo,
+      events: [ev('1', 'newroot one'), ev('2', 'newroot two')],
+    });
     writeRun(path.join(home, 'runs'), 'new-1', { cwd: repo, events: [ev('1', 'new run')] });
 
     const key = canonicalProjectKey(repo);
@@ -185,14 +202,16 @@ describe('legacy migration (#72)', () => {
     expect(report.sessionsCreated).toBe(2);
 
     const store = new SessionStore(key);
-    const byTitle = new Map(store.listSessions().map(m => [m.title, m]));
+    const byTitle = new Map(store.listSessions().map((m) => [m.title, m]));
     const shared = store.loadSession(byTitle.get('goal-legacy-1')!.sessionId)!;
-    const messages = shared.records.filter(r => r.type === 'journal-event').map(r => (r.data.event as { message: string }).message);
+    const messages = shared.records
+      .filter((r) => r.type === 'journal-event')
+      .map((r) => (r.data.event as { message: string }).message);
     expect(messages).toEqual(['newroot one', 'newroot two']);
 
     // Legacy read paths still work and legacy files are untouched.
     const listed = ExecutionJournal.list(repo);
-    expect(listed.some(r => r.runId === 'new-1')).toBe(true);
+    expect(listed.some((r) => r.runId === 'new-1')).toBe(true);
     expect(ExecutionJournal.readEvents(repo, 'legacy-1')).toHaveLength(2);
     expect(fs.existsSync(path.join(legacyDir, 'meta.json'))).toBe(true);
     expect(fs.existsSync(path.join(legacyDir, 'events.jsonl'))).toBe(true);
@@ -217,9 +236,9 @@ describe('legacy migration (#72)', () => {
     migrateLegacyStores({ projectKey: key });
 
     const store = new SessionStore(key);
-    const session = store.listSessions().find(m => m.kind === 'run')!;
+    const session = store.listSessions().find((m) => m.kind === 'run')!;
     let loaded = store.loadSession(session.sessionId)!;
-    const checkpointRecords = loaded.records.filter(r => r.type === 'checkpoint');
+    const checkpointRecords = loaded.records.filter((r) => r.type === 'checkpoint');
     expect(checkpointRecords).toHaveLength(1);
     expect(checkpointRecords[0].data.source).toBe('execution-journal');
 
@@ -229,7 +248,7 @@ describe('legacy migration (#72)', () => {
     const report2 = migrateLegacyStores({ projectKey: key });
     expect(report2.recordsAppended).toBe(1);
     loaded = store.loadSession(session.sessionId)!;
-    const after = loaded.records.filter(r => r.type === 'checkpoint');
+    const after = loaded.records.filter((r) => r.type === 'checkpoint');
     expect(after).toHaveLength(2);
     expect(after[1].data.source).toBe('latest-runtime-checkpoint');
 
@@ -246,22 +265,29 @@ describe('legacy migration (#72)', () => {
     // in repoA's legacy root; only the latest-runtime checkpoint (pointing
     // at repoA's journalDir) is attributable to repoA.
     writeRun(path.join(home, 'runs'), 'shared-1', { cwd: repoB, events: [ev('1', 'b')] });
-    const legacyDir = writeRun(path.join(repoA, '.codethon', 'runs'), 'shared-1', { cwd: repoA, events: [ev('1', 'a')] });
-    fs.writeFileSync(path.join(home, 'latest-runtime-checkpoint.json'), JSON.stringify({
-      runId: 'shared-1',
-      goal: 'orphan goal',
-      state: 'PLANNING',
-      savedAt: '2026-01-01T00:03:00.000Z',
-      journalDir: legacyDir,
-      data: {},
-    }), 'utf-8');
+    const legacyDir = writeRun(path.join(repoA, '.codethon', 'runs'), 'shared-1', {
+      cwd: repoA,
+      events: [ev('1', 'a')],
+    });
+    fs.writeFileSync(
+      path.join(home, 'latest-runtime-checkpoint.json'),
+      JSON.stringify({
+        runId: 'shared-1',
+        goal: 'orphan goal',
+        state: 'PLANNING',
+        savedAt: '2026-01-01T00:03:00.000Z',
+        journalDir: legacyDir,
+        data: {},
+      }),
+      'utf-8',
+    );
 
     const keyA = canonicalProjectKey(repoA);
     const report = migrateLegacyStores({ projectKey: keyA });
     expect(report.skippedOtherProjects).toBeGreaterThanOrEqual(1);
 
     const store = new SessionStore(keyA);
-    const orphan = store.listSessions().find(m => m.kind === 'checkpoint');
+    const orphan = store.listSessions().find((m) => m.kind === 'checkpoint');
     expect(orphan).toBeDefined();
     expect(orphan!.title).toBe('orphan goal');
     const loaded = store.loadSession(orphan!.sessionId)!;
@@ -277,27 +303,40 @@ describe('legacy migration (#72)', () => {
     const hashFor = (k: string) => crypto.createHash('sha256').update(k).digest('hex').slice(0, 16);
     const cpDir = path.join(home, 'checkpoints');
     fs.mkdirSync(cpDir, { recursive: true });
-    fs.writeFileSync(path.join(cpDir, `execute-${hashFor(key)}.json`), JSON.stringify({
-      iteration: 3,
-      goal: 'finish feature',
-      conversation: [
-        { role: 'user', content: 'API_KEY=canary-jobloop-1' },
-        { role: 'assistant', content: 'working on it' },
-      ],
-      projectContext: 'ctx',
-      startTime: 123,
-      timestamp: 999,
-    }), 'utf-8');
+    fs.writeFileSync(
+      path.join(cpDir, `execute-${hashFor(key)}.json`),
+      JSON.stringify({
+        iteration: 3,
+        goal: 'finish feature',
+        conversation: [
+          { role: 'user', content: 'API_KEY=canary-jobloop-1' },
+          { role: 'assistant', content: 'working on it' },
+        ],
+        projectContext: 'ctx',
+        startTime: 123,
+        timestamp: 999,
+      }),
+      'utf-8',
+    );
     const otherKey = canonicalProjectKey(makeRepoDir('codethon-migrate-other-'));
-    fs.writeFileSync(path.join(cpDir, `execute-${hashFor(otherKey)}.json`), JSON.stringify({
-      iteration: 1, goal: 'other project', conversation: [], projectContext: '', startTime: 1, timestamp: 2,
-    }), 'utf-8');
+    fs.writeFileSync(
+      path.join(cpDir, `execute-${hashFor(otherKey)}.json`),
+      JSON.stringify({
+        iteration: 1,
+        goal: 'other project',
+        conversation: [],
+        projectContext: '',
+        startTime: 1,
+        timestamp: 2,
+      }),
+      'utf-8',
+    );
 
     const report = migrateLegacyStores({ projectKey: key });
     expect(report.sessionsCreated).toBe(1);
 
     const store = new SessionStore(key);
-    const session = store.listSessions().find(m => m.kind === 'execute-checkpoint')!;
+    const session = store.listSessions().find((m) => m.kind === 'execute-checkpoint')!;
     expect(session).toBeDefined();
     expect(session.title).toBe('finish feature');
     const loaded = store.loadSession(session.sessionId)!;
@@ -312,15 +351,24 @@ describe('legacy migration (#72)', () => {
   });
 
   it('links and snapshots project.json state, updating only on change', () => {
-    const home = makeHome();
+    makeHome();
     const repo = makeRepoDir();
     setSessionProjectId('uuid-proj-1', repo);
     const projectDir = path.join(getProjectsDir(), 'uuid-proj-1');
     fs.mkdirSync(projectDir, { recursive: true });
     const projectFile = path.join(projectDir, 'project.json');
-    const writeProject = (name: string) => fs.writeFileSync(projectFile, JSON.stringify({
-      id: 'uuid-proj-1', name, idea: 'demo idea', stack: 'node', sprintPhase: 'ideation',
-    }), 'utf-8');
+    const writeProject = (name: string) =>
+      fs.writeFileSync(
+        projectFile,
+        JSON.stringify({
+          id: 'uuid-proj-1',
+          name,
+          idea: 'demo idea',
+          stack: 'node',
+          sprintPhase: 'ideation',
+        }),
+        'utf-8',
+      );
     writeProject('DemoApp');
 
     const key = canonicalProjectKey(repo);
@@ -328,7 +376,7 @@ describe('legacy migration (#72)', () => {
     expect(report.sessionsCreated).toBe(1);
 
     const store = new SessionStore(key);
-    const session = store.listSessions().find(m => m.kind === 'project-state')!;
+    const session = store.listSessions().find((m) => m.kind === 'project-state')!;
     expect(session).toBeDefined();
     const loaded = store.loadSession(session.sessionId)!;
     expect(loaded.records).toHaveLength(1);

@@ -18,7 +18,7 @@ describe('V3 runtime primitives', () => {
     machine.transition('COMPLETED', 'done');
 
     expect(machine.current()).toBe('COMPLETED');
-    expect(machine.history().map(item => item.to)).toEqual([
+    expect(machine.history().map((item) => item.to)).toEqual([
       'ANALYZING',
       'CHECKPOINTING',
       'PLANNING',
@@ -30,8 +30,10 @@ describe('V3 runtime primitives', () => {
   it('persists and replays runtime events', () => {
     const seen: string[] = [];
     const persisted: string[] = [];
-    const bus = new RuntimeEventBus(event => persisted.push(event.type));
-    bus.subscribe(event => { seen.push(event.message); });
+    const bus = new RuntimeEventBus((event) => persisted.push(event.type));
+    bus.subscribe((event) => {
+      seen.push(event.message);
+    });
 
     bus.emit({
       id: '1',
@@ -42,7 +44,9 @@ describe('V3 runtime primitives', () => {
     });
 
     const replayed: string[] = [];
-    bus.replay(event => { replayed.push(event.type); });
+    bus.replay((event) => {
+      replayed.push(event.type);
+    });
 
     expect(seen).toEqual(['started']);
     expect(persisted).toEqual(['TASK_STARTED']);
@@ -88,8 +92,8 @@ describe('V3 runtime primitives', () => {
       expect(runs[0].status).toBe('completed');
 
       const events = ExecutionJournal.readEvents(cwd, runs[0].runId);
-      expect(events.some(event => event.type === 'FILE_UPDATED')).toBe(true);
-      expect(events.some(event => event.type === 'TASK_COMPLETED')).toBe(true);
+      expect(events.some((event) => event.type === 'FILE_UPDATED')).toBe(true);
+      expect(events.some((event) => event.type === 'TASK_COMPLETED')).toBe(true);
     } finally {
       fs.rmSync(cwd, { recursive: true, force: true });
     }

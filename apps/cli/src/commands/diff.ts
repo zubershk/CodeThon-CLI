@@ -1,4 +1,3 @@
-import chalk from 'chalk';
 import type { CommandResult } from '@codethon/shared-types';
 import { getRuntime } from '../runtime';
 import { logger } from '../utils';
@@ -6,10 +5,11 @@ import { renderDiffViewer } from '../ui/supernova';
 import type { DiffFileSummary } from '../ui/supernova';
 
 function parseNumstat(output: string): DiffFileSummary[] {
-  return output.split(/\r?\n/)
-    .map(line => line.trim())
+  return output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
     .filter(Boolean)
-    .map(line => {
+    .map((line) => {
       const [addedRaw, removedRaw, ...pathParts] = line.split(/\s+/);
       return {
         path: pathParts.join(' '),
@@ -27,7 +27,7 @@ function applyNameStatus(files: DiffFileSummary[], output: string): DiffFileSumm
     const file = parts.join(' ');
     if (code && file) status.set(file, code);
   }
-  return files.map(file => ({ ...file, status: status.get(file.path) || file.status }));
+  return files.map((file) => ({ ...file, status: status.get(file.path) || file.status }));
 }
 
 export async function diffCommand(): Promise<CommandResult> {

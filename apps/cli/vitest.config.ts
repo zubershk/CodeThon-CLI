@@ -18,7 +18,9 @@ export default defineConfig({
     include: ['__tests__/**/*.test.ts'],
     sequence: {
       sequencer: class {
-        sort(files: string[]) { return files; }
+        sort(files: string[]) {
+          return files;
+        }
       },
     },
     pool: 'forks',

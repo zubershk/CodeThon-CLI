@@ -35,7 +35,16 @@ const USE_CASE_STRATEGIES: Record<UseCase, StrategyConfig> = {
   },
 };
 
-const PROVIDER_TYPES: ProviderType[] = ['openai', 'anthropic', 'groq', 'deepseek', 'together', 'ollama', 'local-server', 'nvidia'];
+const PROVIDER_TYPES: ProviderType[] = [
+  'openai',
+  'anthropic',
+  'groq',
+  'deepseek',
+  'together',
+  'ollama',
+  'local-server',
+  'nvidia',
+];
 
 /**
  * Order candidates for a use case: strategy `preferredModels` first
@@ -61,7 +70,7 @@ export function orderCandidates(models: DetectedModel[], useCase: UseCase): Dete
     if ((PROVIDER_TYPES as string[]).includes(maybeProvider)) {
       push(byKey.get(pref));
     } else {
-      push(ranked.find(m => m.modelId === pref));
+      push(ranked.find((m) => m.modelId === pref));
     }
   }
   for (const m of ranked) push(m);
@@ -114,12 +123,13 @@ export class LLMRouter {
     if (!this.initialized) await this.init();
 
     const strategy = USE_CASE_STRATEGIES[useCase];
-    const messages: LLMMessage[] = typeof input === 'string'
-      ? [
-          ...(systemPrompt ? [{ role: 'system' as const, content: systemPrompt }] : []),
-          { role: 'user' as const, content: input },
-        ]
-      : input;
+    const messages: LLMMessage[] =
+      typeof input === 'string'
+        ? [
+            ...(systemPrompt ? [{ role: 'system' as const, content: systemPrompt }] : []),
+            { role: 'user' as const, content: input },
+          ]
+        : input;
 
     let lastError: unknown;
     for (const model of orderCandidates(this.getAvailableModels(), useCase)) {
@@ -137,13 +147,21 @@ export class LLMRouter {
           maxTokens: strategy.maxTokens,
           abortSignal: controller.signal,
         });
-        return { response: response.content, model: model.modelId, providerName: model.provider, usage: response.usage };
+        return {
+          response: response.content,
+          model: model.modelId,
+          providerName: model.provider,
+          usage: response.usage,
+        };
       } catch (err) {
         if (options?.abortSignal?.aborted || (isAbortError(err) && options?.abortSignal?.aborted)) {
           throw err;
         }
         if (controller.signal.aborted && !options?.abortSignal?.aborted) {
-          lastError = new ProviderError(`Model ${model.modelId} timed out after ${strategy.timeout}ms`, { retryable: true, provider: model.provider });
+          lastError = new ProviderError(`Model ${model.modelId} timed out after ${strategy.timeout}ms`, {
+            retryable: true,
+            provider: model.provider,
+          });
           continue;
         }
         if (err instanceof ProviderError && (err.statusCode === 401 || err.statusCode === 403)) {

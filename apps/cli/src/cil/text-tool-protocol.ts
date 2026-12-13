@@ -16,13 +16,15 @@ export function parseTextToolCalls(content: string): ToolCall[] {
       if (parsed.tool && parsed.id) {
         calls.push({ id: parsed.id, tool: parsed.tool, args: parsed.args || {} });
       }
-    } catch { /* skip malformed */ }
+    } catch {
+      /* skip malformed */
+    }
   }
   return calls;
 }
 
 export function formatTextToolDefinitions(): string {
-  return TOOL_DEFINITIONS.map(def => {
+  return TOOL_DEFINITIONS.map((def) => {
     const params = Object.entries(def.parameters as Record<string, { type?: string; description?: string }>)
       .map(([name, spec]) => `${name} (${spec.type || 'string'}${spec.description ? `: ${spec.description}` : ''})`)
       .join(', ');

@@ -35,7 +35,11 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   for (const d of tempDirs.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 });
 
@@ -190,13 +194,17 @@ describe('ReplHistoryStore (#98)', () => {
   it('tolerates corrupt lines and reports them', () => {
     const file = tempFile('codethon-history-');
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, [
-      JSON.stringify({ ts: 't', cmd: 'good one' }),
-      '{not json',
-      JSON.stringify({ cmd: 123 }),
-      JSON.stringify({ ts: 't', cmd: 'good two' }),
-      '',
-    ].join('\n'), 'utf-8');
+    fs.writeFileSync(
+      file,
+      [
+        JSON.stringify({ ts: 't', cmd: 'good one' }),
+        '{not json',
+        JSON.stringify({ cmd: 123 }),
+        JSON.stringify({ ts: 't', cmd: 'good two' }),
+        '',
+      ].join('\n'),
+      'utf-8',
+    );
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const store = new ReplHistoryStore(file);

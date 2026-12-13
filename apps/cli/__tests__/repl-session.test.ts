@@ -10,7 +10,7 @@ const mockState = vi.hoisted(() => ({
   captured: [] as Array<Array<{ role: string; content: string }>>,
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,
@@ -32,7 +32,7 @@ function mockProvider() {
     getCost: () => 0,
     countTokens: (t: string) => Math.ceil(t.length / 4),
     generate: async (req: { messages: Array<{ role: string; content: string }> }) => {
-      mockState.captured.push(req.messages.map(m => ({ role: m.role, content: m.content })));
+      mockState.captured.push(req.messages.map((m) => ({ role: m.role, content: m.content })));
       return { content: mockState.responses.shift() ?? 'mock answer' };
     },
   };
@@ -99,7 +99,11 @@ afterEach(() => {
   if (suiteHome === undefined) delete process.env.CODETHON_HOME;
   else process.env.CODETHON_HOME = suiteHome;
   for (const d of tempDirs.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 });
 
@@ -131,7 +135,7 @@ describe('openReplSession / recordReplTurn (#77)', () => {
       { role: 'assistant', content: 'hi there' },
     ]);
     const loaded = store.loadSession(state.sessionId!)!;
-    expect(loaded.records.map(r => r.type)).toEqual(['message', 'message']);
+    expect(loaded.records.map((r) => r.type)).toEqual(['message', 'message']);
   });
 
   it('resumes a session by id, reopens its status, and loads its history', () => {
@@ -146,8 +150,11 @@ describe('openReplSession / recordReplTurn (#77)', () => {
     const reopened = openReplSession({ resumeId: id }, store);
     expect(reopened.sessionId).toBe(id);
     expect(reopened.created).toBe(false);
-    expect(reopened.history.map(m => m.content)).toEqual([
-      'first question', 'first answer', 'second question', 'second answer',
+    expect(reopened.history.map((m) => m.content)).toEqual([
+      'first question',
+      'first answer',
+      'second question',
+      'second answer',
     ]);
     expect(store.loadSession(id)!.meta.status).toBe('open');
   });
@@ -162,7 +169,7 @@ describe('openReplSession / recordReplTurn (#77)', () => {
     // Bump s1 most-recently-updated, then add an even newer non-repl session.
     // Sleep first: updatedAt is ms-resolution and fast CI hosts can do all
     // of the above inside a single millisecond (observed flake on main).
-    await new Promise(r => setTimeout(r, 15));
+    await new Promise((r) => setTimeout(r, 15));
     store.appendRecord(s1.sessionId!, 'message', { role: 'user', content: 'bump' });
     const run = store.createSession({ kind: 'run', title: 'a run session' });
 
@@ -190,7 +197,7 @@ describe('openReplSession / recordReplTurn (#77)', () => {
     expect(forked.forkedFrom).toBe(seed.sessionId);
     expect(forked.created).toBe(true);
     expect(forked.sessionId).not.toBe(seed.sessionId);
-    expect(forked.history.map(m => m.content)).toEqual(['q1', 'a1']);
+    expect(forked.history.map((m) => m.content)).toEqual(['q1', 'a1']);
     // Source untouched.
     expect(store.loadSession(seed.sessionId!)!.records).toHaveLength(4);
   });
@@ -208,21 +215,17 @@ describe('compactReplHistoryIfNeeded (#77)', () => {
     const state: OpenReplSession = {
       store,
       sessionId: meta.sessionId,
-      history: [
-        { role: 'user', content: 'say hello' },
-        { role: 'user', content: 'x'.repeat(30000) },
-        ...fillers,
-      ],
+      history: [{ role: 'user', content: 'say hello' }, { role: 'user', content: 'x'.repeat(30000) }, ...fillers],
       created: false,
     };
 
     expect(compactReplHistoryIfNeeded(state)).toBe(true);
     expect(state.history).toHaveLength(9);
     expect(state.history[0].content.startsWith('[Context compacted')).toBe(true);
-    expect(state.history.map(m => m.content).join('\n')).not.toContain('x'.repeat(1000));
+    expect(state.history.map((m) => m.content).join('\n')).not.toContain('x'.repeat(1000));
 
     const loaded = store.loadSession(meta.sessionId)!;
-    const compactions = loaded.records.filter(r => r.type === 'compaction');
+    const compactions = loaded.records.filter((r) => r.type === 'compaction');
     expect(compactions).toHaveLength(1);
     expect(compactions[0].data.goal).toContain('say hello');
 

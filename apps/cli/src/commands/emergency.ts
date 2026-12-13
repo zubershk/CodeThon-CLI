@@ -20,14 +20,14 @@ export async function emergencyCommand(): Promise<CommandResult> {
 
   const situation = await promptLongText({
     message: 'Describe the emergency (what crashed, what error you see):',
-    validate: (input: string) => input.trim().length > 0 ? true : 'Please describe the emergency',
+    validate: (input: string) => (input.trim().length > 0 ? true : 'Please describe the emergency'),
   });
 
   const agent = new BaseAgent(EMERGENCY_AGENT_PROMPT);
   const stream = createMarkdownStreamRenderer({ title: 'Emergency Assessment' });
 
   try {
-    const assessment = await agent.runStream('emergency', token => stream.write(token), situation);
+    const assessment = await agent.runStream('emergency', (token) => stream.write(token), situation);
     stream.end();
     logger.info('');
 

@@ -10,7 +10,7 @@ const mockState = vi.hoisted(() => ({
   captured: [] as Array<Array<{ role: string; content: string }>>,
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,
@@ -32,7 +32,7 @@ function mockProvider() {
     getCost: () => 0,
     countTokens: (t: string) => Math.ceil(t.length / 4),
     generate: async (req: { messages: Array<{ role: string; content: string }> }) => {
-      mockState.captured.push(req.messages.map(m => ({ role: m.role, content: m.content })));
+      mockState.captured.push(req.messages.map((m) => ({ role: m.role, content: m.content })));
       return { content: mockState.responses.shift() ?? 'DONE: ok' };
     },
   };
@@ -59,7 +59,6 @@ import { loadProjectInstructions } from '../src/context/instruction-loader';
 
 const suiteCwd = process.cwd();
 const tempDirs: string[] = [];
-let testDir = '';
 
 function makeDir(prefix: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -78,13 +77,17 @@ beforeEach(() => {
   mockState.model = 'llama3.2';
   mockState.responses = [];
   mockState.captured = [];
-  testDir = makeDir('codethon-instr-work-');
+  makeDir('codethon-instr-work-');
 });
 
 afterEach(() => {
   process.chdir(suiteCwd);
   for (const d of tempDirs.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 });
 
@@ -101,8 +104,8 @@ describe('loadProjectInstructions (#76)', () => {
     expect(loaded.block).toContain('Always use tabs.');
     expect(loaded.block).toContain('Prefer const.');
     expect(loaded.block!.indexOf('## AGENTS.md')).toBeLessThan(loaded.block!.indexOf('## CLAUDE.md'));
-    expect(loaded.files.map(f => f.relativePath)).toEqual(['AGENTS.md', 'CLAUDE.md']);
-    expect(loaded.sections.map(s => s.relativePath)).toEqual(['AGENTS.md', 'CLAUDE.md']);
+    expect(loaded.files.map((f) => f.relativePath)).toEqual(['AGENTS.md', 'CLAUDE.md']);
+    expect(loaded.sections.map((s) => s.relativePath)).toEqual(['AGENTS.md', 'CLAUDE.md']);
   });
 
   it('is a silent no-op when no instruction files exist', () => {
@@ -159,7 +162,7 @@ describe('loadProjectInstructions (#76)', () => {
     expect(loadProjectInstructions(repo).sections).toEqual([]);
     // Duplicate nested dirs resolve to the same realpaths and load once.
     const loaded = loadProjectInstructions(repo, { nestedDirs: ['packages/app', 'packages/app'] });
-    expect(loaded.sections.map(s => s.relativePath)).toEqual(['packages/app/AGENTS.md']);
+    expect(loaded.sections.map((s) => s.relativePath)).toEqual(['packages/app/AGENTS.md']);
     expect(loaded.block).toContain('nested rule for app');
   });
 
@@ -209,13 +212,16 @@ describe('JobLoop instruction injection (#76)', () => {
 
     expect(mockState.captured.length).toBeGreaterThan(0);
     const firstCall = mockState.captured[0];
-    const instrMsg = firstCall.find(m => m.content.includes('<PROJECT_INSTRUCTIONS>'));
+    const instrMsg = firstCall.find((m) => m.content.includes('<PROJECT_INSTRUCTIONS>'));
     expect(instrMsg).toBeDefined();
     expect(instrMsg!.role).toBe('user');
     expect(instrMsg!.content).toContain('Always add tests.');
     expect(instrMsg!.content).toContain('Prefer const.');
     expect(instrMsg!.content).not.toContain('canary-instr-2');
-    const systemJoined = firstCall.filter(m => m.role === 'system').map(m => m.content).join('\n');
+    const systemJoined = firstCall
+      .filter((m) => m.role === 'system')
+      .map((m) => m.content)
+      .join('\n');
     expect(systemJoined).not.toContain('Always add tests.');
   });
 
@@ -227,7 +233,7 @@ describe('JobLoop instruction injection (#76)', () => {
     await loop.execute('say hello');
 
     expect(mockState.captured.length).toBeGreaterThan(0);
-    const joined = mockState.captured[0].map(m => m.content).join('\n');
+    const joined = mockState.captured[0].map((m) => m.content).join('\n');
     expect(joined).not.toContain('<PROJECT_INSTRUCTIONS>');
   });
 
@@ -253,8 +259,8 @@ describe('JobLoop instruction injection (#76)', () => {
     ];
     await loop.compactContext(true);
 
-    const contents = (loop.conversation as Array<{ content: string }>).map(m => m.content);
-    expect(contents.some(c => c.includes(pinned))).toBe(true);
+    const contents = (loop.conversation as Array<{ content: string }>).map((m) => m.content);
+    expect(contents.some((c) => c.includes(pinned))).toBe(true);
   });
 });
 
@@ -272,11 +278,14 @@ describe('nl instruction injection (#76)', () => {
 
     expect(mockState.captured.length).toBeGreaterThan(0);
     const messages = mockState.captured[0];
-    const instrMsg = messages.find(m => m.content.includes('<PROJECT_INSTRUCTIONS>'));
+    const instrMsg = messages.find((m) => m.content.includes('<PROJECT_INSTRUCTIONS>'));
     expect(instrMsg).toBeDefined();
     expect(instrMsg!.role).toBe('user');
     expect(instrMsg!.content).toContain('Tube: always cite sources.');
-    const systemJoined = messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
+    const systemJoined = messages
+      .filter((m) => m.role === 'system')
+      .map((m) => m.content)
+      .join('\n');
     expect(systemJoined).not.toContain('Tube: always cite sources.');
     expect(messages[messages.length - 1]).toMatchObject({ role: 'user', content: 'hello there' });
   });

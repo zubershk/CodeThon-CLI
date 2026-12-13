@@ -14,14 +14,22 @@ import fs from 'fs';
 
 function cleanup() {
   const dir = getProjectsDir();
-  try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* */ }
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch {
+    /* */
+  }
   setCurrentProjectId(null);
 }
 
 describe('WorkflowOrchestrator', () => {
-  beforeEach(() => { cleanup(); });
+  beforeEach(() => {
+    cleanup();
+  });
 
-  afterAll(() => { cleanup(); });
+  afterAll(() => {
+    cleanup();
+  });
 
   it('should suggest init when no project exists', () => {
     const wf = new WorkflowOrchestrator();
@@ -52,8 +60,12 @@ describe('WorkflowOrchestrator', () => {
 });
 
 describe('SprintManager', () => {
-  beforeEach(() => { cleanup(); });
-  afterAll(() => { cleanup(); });
+  beforeEach(() => {
+    cleanup();
+  });
+  afterAll(() => {
+    cleanup();
+  });
 
   it('should return null for no project', () => {
     const sprint = new SprintManager();
@@ -88,8 +100,12 @@ describe('SprintManager', () => {
 });
 
 describe('MemoryGraph', () => {
-  beforeEach(() => { cleanup(); });
-  afterAll(() => { cleanup(); });
+  beforeEach(() => {
+    cleanup();
+  });
+  afterAll(() => {
+    cleanup();
+  });
 
   it('should add and retrieve nodes', () => {
     const state = new StateManager();
@@ -124,8 +140,12 @@ describe('MemoryGraph', () => {
 });
 
 describe('FeedbackLoop', () => {
-  beforeEach(() => { cleanup(); });
-  afterAll(() => { cleanup(); });
+  beforeEach(() => {
+    cleanup();
+  });
+  afterAll(() => {
+    cleanup();
+  });
 
   it('should record and retrieve feedback', () => {
     const state = new StateManager();
@@ -160,8 +180,12 @@ describe('FeedbackLoop', () => {
 });
 
 describe('ExecutionTracker', () => {
-  beforeEach(() => { cleanup(); });
-  afterAll(() => { cleanup(); });
+  beforeEach(() => {
+    cleanup();
+  });
+  afterAll(() => {
+    cleanup();
+  });
 
   it('should record execution', () => {
     const state = new StateManager();
@@ -194,8 +218,12 @@ describe('ExecutionTracker', () => {
 });
 
 describe('LaunchReadinessChecker', () => {
-  beforeEach(() => { cleanup(); });
-  afterAll(() => { cleanup(); });
+  beforeEach(() => {
+    cleanup();
+  });
+  afterAll(() => {
+    cleanup();
+  });
 
   it('should return 0 for no project', () => {
     const checker = new LaunchReadinessChecker();
@@ -220,8 +248,12 @@ describe('LaunchReadinessChecker', () => {
 });
 
 describe('Enhanced HealthScore', () => {
-  beforeEach(() => { cleanup(); });
-  afterAll(() => { cleanup(); });
+  beforeEach(() => {
+    cleanup();
+  });
+  afterAll(() => {
+    cleanup();
+  });
 
   it('should include velocity and time pressure', () => {
     const state = new StateManager();
@@ -249,8 +281,12 @@ describe('Enhanced HealthScore', () => {
 });
 
 describe('Enhanced BlockerDetector', () => {
-  beforeEach(() => { cleanup(); });
-  afterAll(() => { cleanup(); });
+  beforeEach(() => {
+    cleanup();
+  });
+  afterAll(() => {
+    cleanup();
+  });
 
   it('should support categories', () => {
     const state = new StateManager();
@@ -285,8 +321,12 @@ describe('Enhanced BlockerDetector', () => {
 });
 
 describe('Enhanced StateManager - Event Sourcing', () => {
-  beforeEach(() => { cleanup(); });
-  afterAll(() => { cleanup(); });
+  beforeEach(() => {
+    cleanup();
+  });
+  afterAll(() => {
+    cleanup();
+  });
 
   it('should emit project_created event on init', () => {
     const state = new StateManager();
@@ -319,8 +359,12 @@ describe('Enhanced StateManager - Event Sourcing', () => {
 });
 
 describe('Enhanced ContextBuilder', () => {
-  beforeEach(() => { cleanup(); });
-  afterAll(() => { cleanup(); });
+  beforeEach(() => {
+    cleanup();
+  });
+  afterAll(() => {
+    cleanup();
+  });
 
   it('should adapt to beginner skill level', () => {
     const state = new StateManager();

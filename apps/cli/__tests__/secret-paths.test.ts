@@ -132,13 +132,29 @@ describe('journal replay validation', () => {
   it('rejects run ids that are not in the journal list', async () => {
     const runDir = path.join(project, '.codethon', 'runs', 'run-1');
     fs.mkdirSync(runDir, { recursive: true });
-    fs.writeFileSync(path.join(runDir, 'meta.json'), JSON.stringify({
-      runId: 'run-1', goal: 'g', command: 'execute', cwd: project,
-      startedAt: '2026-01-01T00:00:00.000Z', status: 'completed',
-    }), 'utf-8');
-    fs.writeFileSync(path.join(runDir, 'events.jsonl'), `${JSON.stringify({
-      id: '1', runId: 'run-1', timestamp: '2026-01-01T00:00:00.000Z', type: 'TASK_STARTED', message: 'started',
-    })}\n`, 'utf-8');
+    fs.writeFileSync(
+      path.join(runDir, 'meta.json'),
+      JSON.stringify({
+        runId: 'run-1',
+        goal: 'g',
+        command: 'execute',
+        cwd: project,
+        startedAt: '2026-01-01T00:00:00.000Z',
+        status: 'completed',
+      }),
+      'utf-8',
+    );
+    fs.writeFileSync(
+      path.join(runDir, 'events.jsonl'),
+      `${JSON.stringify({
+        id: '1',
+        runId: 'run-1',
+        timestamp: '2026-01-01T00:00:00.000Z',
+        type: 'TASK_STARTED',
+        message: 'started',
+      })}\n`,
+      'utf-8',
+    );
     process.chdir(project);
 
     const missing = await replayCommand('../../etc/passwd');

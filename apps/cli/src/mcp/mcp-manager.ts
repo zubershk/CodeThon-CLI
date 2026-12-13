@@ -54,22 +54,26 @@ export class McpToolManager {
   /** Start all servers (idempotent). Individual failures become warnings. */
   start(): Promise<void> {
     if (!this.startPromise) {
-      this.startPromise = this.startAll().catch(() => { /* warnings captured per-server */ });
+      this.startPromise = this.startAll().catch(() => {
+        /* warnings captured per-server */
+      });
     }
     return this.startPromise;
   }
 
   private async startAll(): Promise<void> {
-    await Promise.allSettled(this.servers.map(async server => {
-      const client = new McpClient(server, this.clientOptions);
-      this.clients.set(server.name, client);
-      try {
-        await client.start();
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        this.warnings.push(`MCP server "${server.name}" unavailable: ${message}`);
-      }
-    }));
+    await Promise.allSettled(
+      this.servers.map(async (server) => {
+        const client = new McpClient(server, this.clientOptions);
+        this.clients.set(server.name, client);
+        try {
+          await client.start();
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          this.warnings.push(`MCP server "${server.name}" unavailable: ${message}`);
+        }
+      }),
+    );
   }
 
   private routes(): Map<string, Route> {
@@ -102,10 +106,11 @@ export class McpToolManager {
   definitions(): ToolDefinition[] {
     const defs: ToolDefinition[] = [];
     for (const [ns, route] of this.routes()) {
-      const tool = route.client.tools.find(t => namespacedToolName(route.serverName, t.name) === ns);
-      const schema = tool?.inputSchema && typeof tool.inputSchema === 'object' && !Array.isArray(tool.inputSchema)
-        ? tool.inputSchema
-        : { type: 'object', properties: {} };
+      const tool = route.client.tools.find((t) => namespacedToolName(route.serverName, t.name) === ns);
+      const schema =
+        tool?.inputSchema && typeof tool.inputSchema === 'object' && !Array.isArray(tool.inputSchema)
+          ? tool.inputSchema
+          : { type: 'object', properties: {} };
       defs.push({
         name: ns,
         description: `[MCP:${route.serverName}] ${tool?.description ?? route.toolName}`,
@@ -115,11 +120,18 @@ export class McpToolManager {
     return defs;
   }
 
-  async call(namespaced: string, args: Record<string, unknown>, callId: string, signal?: AbortSignal): Promise<McpCallOutcome> {
+  async call(
+    namespaced: string,
+    args: Record<string, unknown>,
+    callId: string,
+    signal?: AbortSignal,
+  ): Promise<McpCallOutcome> {
     const route = this.routes().get(namespaced);
     if (!route) {
       // Server may be reconnecting: give it one bounded chance via ensureConnected path in callTool.
-      const known = [...this.clients.values()].find(c => c.tools.some(t => namespacedToolName(c.config.name, t.name) === namespaced));
+      const known = [...this.clients.values()].find((c) =>
+        c.tools.some((t) => namespacedToolName(c.config.name, t.name) === namespaced),
+      );
       if (!known) return { output: '', error: `Unknown MCP tool: ${namespaced}` };
       try {
         await known.ensureConnected();
@@ -131,7 +143,13 @@ export class McpToolManager {
     return this.callOn(route.client, namespaced, args, callId, signal);
   }
 
-  private async callOn(client: McpClient, namespaced: string, args: Record<string, unknown>, callId: string, signal?: AbortSignal): Promise<McpCallOutcome> {
+  private async callOn(
+    client: McpClient,
+    namespaced: string,
+    args: Record<string, unknown>,
+    callId: string,
+    signal?: AbortSignal,
+  ): Promise<McpCallOutcome> {
     const { permission } = client.config;
     const toolName = namespaced.slice(`mcp_${sanitizeToolPart(client.config.name)}_`.length);
     if (signal?.aborted) return { output: '', error: 'Cancelled before MCP call' };
@@ -140,18 +158,24 @@ export class McpToolManager {
     }
     if (permission === 'ask') {
       if (!this.approvalPort) {
-        return { output: '', error: `MCP server "${client.config.name}" requires approval but no approval port is configured` };
+        return {
+          output: '',
+          error: `MCP server "${client.config.name}" requires approval but no approval port is configured`,
+        };
       }
       const route = this.routes().get(namespaced);
-      const approved = await this.approvalPort.request({
-        id: callId,
-        tool: namespaced,
-        permission: 'network',
-        risk: route?.destructive ? 'high' : 'medium',
-        command: `${client.config.name}/${toolName}`,
-        description: `MCP tool ${namespaced}`,
-        details: `Server: ${client.config.name}\nTool: ${toolName}`,
-      }, signal);
+      const approved = await this.approvalPort.request(
+        {
+          id: callId,
+          tool: namespaced,
+          permission: 'network',
+          risk: route?.destructive ? 'high' : 'medium',
+          command: `${client.config.name}/${toolName}`,
+          description: `MCP tool ${namespaced}`,
+          details: `Server: ${client.config.name}\nTool: ${toolName}`,
+        },
+        signal,
+      );
       if (!approved) {
         return { output: '', error: `MCP tool ${namespaced} rejected by user (server permission: ask)` };
       }
@@ -166,7 +190,7 @@ export class McpToolManager {
   }
 
   async dispose(): Promise<void> {
-    await Promise.allSettled([...this.clients.values()].map(c => c.dispose()));
+    await Promise.allSettled([...this.clients.values()].map((c) => c.dispose()));
     this.clients.clear();
     this.startPromise = null;
   }

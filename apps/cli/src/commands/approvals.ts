@@ -9,7 +9,7 @@ import { logger } from '../utils';
  * a CLI args array or spread strings.
  */
 export async function approvalsCommand(...args: unknown[]): Promise<CommandResult> {
-  const words = args.flatMap(a => (Array.isArray(a) ? a.map(String) : typeof a === 'string' ? [a] : []));
+  const words = args.flatMap((a) => (Array.isArray(a) ? a.map(String) : typeof a === 'string' ? [a] : []));
   const store = new ApprovalRuleStore();
   const [sub, target] = words;
 

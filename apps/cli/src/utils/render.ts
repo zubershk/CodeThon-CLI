@@ -22,7 +22,7 @@ function cleanControlNoise(content: string): string {
   return content
     .replace(/\r/g, '')
     .split('\n')
-    .filter(line => !line.trim().startsWith('TOOL_CALL:'))
+    .filter((line) => !line.trim().startsWith('TOOL_CALL:'))
     .join('\n')
     .replace(/^DONE:\s*/i, '')
     .trim();
@@ -49,12 +49,15 @@ function renderInline(text: string): string {
   return result;
 }
 
-function printWrapped(text: string, options: {
-  width: number;
-  prefix?: string;
-  continuationPrefix?: string;
-  color?: ColorFn;
-}): void {
+function printWrapped(
+  text: string,
+  options: {
+    width: number;
+    prefix?: string;
+    continuationPrefix?: string;
+    color?: ColorFn;
+  },
+): void {
   const prefix = options.prefix ?? `  ${chalk.hex('#899691')('│')} `;
   const continuationPrefix = options.continuationPrefix ?? prefix;
   const firstPrefixWidth = stripAnsi(prefix).length;
@@ -73,7 +76,11 @@ function printWrapped(text: string, options: {
 }
 
 function printParagraph(lines: string[], width: number): void {
-  const text = lines.map(line => line.trim()).join(' ').replace(/\s+/g, ' ').trim();
+  const text = lines
+    .map((line) => line.trim())
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!text) return;
   printWrapped(text, { width, color: chalk.hex('#f7fff9') });
 }
@@ -144,7 +151,9 @@ function printCodeBlock(lines: string[], lang: string, width: number): void {
   const boxWidth = Math.min(width, Math.max(44, Math.min(96, width)));
   const innerWidth = Math.max(20, boxWidth - 4);
   console.log('');
-  console.log(`  ${chalk.hex('#74d7ff')('┌')} ${label} ${chalk.hex('#74d7ff')('─'.repeat(Math.max(2, innerWidth - stripAnsi(label).length - 1)))}`);
+  console.log(
+    `  ${chalk.hex('#74d7ff')('┌')} ${label} ${chalk.hex('#74d7ff')('─'.repeat(Math.max(2, innerWidth - stripAnsi(label).length - 1)))}`,
+  );
   for (const raw of lines) {
     const line = raw.replace(/\t/g, '  ');
     const wrapped = line.length > innerWidth ? [truncateText(line, innerWidth)] : [line];
@@ -160,7 +169,9 @@ function printCodeBlockStart(lang: string, width: number): { innerWidth: number 
   const boxWidth = Math.min(width, Math.max(44, Math.min(96, width)));
   const innerWidth = Math.max(20, boxWidth - 4);
   console.log('');
-  console.log(`  ${chalk.hex('#74d7ff')('┌')} ${label} ${chalk.hex('#74d7ff')('─'.repeat(Math.max(2, innerWidth - stripAnsi(label).length - 1)))}`);
+  console.log(
+    `  ${chalk.hex('#74d7ff')('┌')} ${label} ${chalk.hex('#74d7ff')('─'.repeat(Math.max(2, innerWidth - stripAnsi(label).length - 1)))}`,
+  );
   return { innerWidth };
 }
 
@@ -176,10 +187,14 @@ function printCodeBlockEnd(innerWidth: number): void {
   console.log(`  ${chalk.hex('#74d7ff')('└')}${chalk.hex('#74d7ff')('─'.repeat(innerWidth + 2))}`);
 }
 
-function renderCompletedMarkdownLine(raw: string, width: number, streamState: {
-  inCodeBlock: boolean;
-  codeInnerWidth: number;
-}): void {
+function renderCompletedMarkdownLine(
+  raw: string,
+  width: number,
+  streamState: {
+    inCodeBlock: boolean;
+    codeInnerWidth: number;
+  },
+): void {
   const line = raw.replace(/\r/g, '').trimEnd();
   let trimmed = line.trim();
 

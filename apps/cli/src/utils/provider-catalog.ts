@@ -116,9 +116,9 @@ export function formatContextWindow(value: number): string {
 }
 
 export function getModelsForProvider(provider: string): ModelInfo[] {
-  return AVAILABLE_MODELS
-    .filter(model => model.provider === provider)
-    .sort((a, b) => Number(b.recommended) - Number(a.recommended) || a.name.localeCompare(b.name));
+  return AVAILABLE_MODELS.filter((model) => model.provider === provider).sort(
+    (a, b) => Number(b.recommended) - Number(a.recommended) || a.name.localeCompare(b.name),
+  );
 }
 
 export function hasProviderCredential(provider: string): boolean {
@@ -128,5 +128,5 @@ export function hasProviderCredential(provider: string): boolean {
 }
 
 export function getRecommendedModel(provider: string): ModelInfo | undefined {
-  return getModelsForProvider(provider).find(model => model.recommended) || getModelsForProvider(provider)[0];
+  return getModelsForProvider(provider).find((model) => model.recommended) || getModelsForProvider(provider)[0];
 }

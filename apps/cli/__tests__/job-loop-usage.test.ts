@@ -18,7 +18,7 @@ const mockState = vi.hoisted(() => ({
   streamCalls: 0,
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,
@@ -41,27 +41,37 @@ vi.mock('../src/llm/index', () => {
       supportsTools: mockState.mode === 'native',
       // Distinct input/output rates so pricing mistakes are visible.
       getCost: (input: number, output: number) => (input * 2 + output * 10) / 1_000_000,
-      streamEvents: (mockState.mode === 'native' || mockState.mode === 'text-streamEvents')
-        ? async function* () {
-            const turn = nextTurn();
-            if (turn.toolCall) {
-              yield { type: 'tool-call', toolCallId: turn.toolCall.id, toolName: turn.toolCall.tool, input: turn.toolCall.args };
+      streamEvents:
+        mockState.mode === 'native' || mockState.mode === 'text-streamEvents'
+          ? async function* () {
+              const turn = nextTurn();
+              if (turn.toolCall) {
+                yield {
+                  type: 'tool-call',
+                  toolCallId: turn.toolCall.id,
+                  toolName: turn.toolCall.tool,
+                  input: turn.toolCall.args,
+                };
+              }
+              if (turn.content) yield { type: 'text', text: turn.content };
+              yield { type: 'finish', finishReason: 'stop', usage: turn.usage };
             }
-            if (turn.content) yield { type: 'text', text: turn.content };
-            yield { type: 'finish', finishReason: 'stop', usage: turn.usage };
-          }
-        : undefined,
-      stream: mockState.mode === 'text-legacy-stream'
-        ? async function* () {
-            mockState.streamCalls++;
-            const turn = nextTurn();
-            if (turn.content) yield turn.content;
-          }
-        : undefined,
+          : undefined,
+      stream:
+        mockState.mode === 'text-legacy-stream'
+          ? async function* () {
+              mockState.streamCalls++;
+              const turn = nextTurn();
+              if (turn.content) yield turn.content;
+            }
+          : undefined,
       generate: async () => {
         // Sentinel: in streamed modes, reaching generate() is a routing failure.
         if (mockState.mode === 'text-streamEvents' || mockState.mode === 'text-legacy-stream') {
-          return { content: 'DONE: wrong path', usage: { promptTokens: 999, completionTokens: 999, totalTokens: 1998 } };
+          return {
+            content: 'DONE: wrong path',
+            usage: { promptTokens: 999, completionTokens: 999, totalTokens: 1998 },
+          };
         }
         const turn = nextTurn();
         return { content: turn.content ?? 'DONE: fallback', usage: turn.usage };
@@ -91,7 +101,6 @@ import { SessionStore } from '../src/sessions/session-store';
 const GOAL = 'build the project and create usage.txt';
 const U1: Usage = { promptTokens: 3, completionTokens: 2, totalTokens: 5 };
 const U2: Usage = { promptTokens: 4, completionTokens: 1, totalTokens: 5 };
-const U3: Usage = { promptTokens: 6, completionTokens: 2, totalTokens: 8 };
 const WRITE_CALL = 'TOOL_CALL: {"id":"1","tool":"write_file","args":{"path":"usage.txt","content":"hi"}}';
 const VERIFY_CALL = 'TOOL_CALL: {"id":"2","tool":"run_command","args":{"command":"npm --version"}}';
 
@@ -129,7 +138,11 @@ afterEach(() => {
   if (suiteHome === undefined) delete process.env.CODETHON_HOME;
   else process.env.CODETHON_HOME = suiteHome;
   for (const d of tempHomes.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
   if (testDir) fs.rmSync(testDir, { recursive: true, force: true });
 });
@@ -152,10 +165,7 @@ describe('JobLoop usage accounting (#73)', () => {
 
   it('streamed text path uses the typed stream and its finish usage (not generate)', async () => {
     mockState.mode = 'text-streamEvents';
-    mockState.turns = [
-      textTurn(WRITE_CALL, U1),
-      textTurn(VERIFY_CALL, U2),
-    ];
+    mockState.turns = [textTurn(WRITE_CALL, U1), textTurn(VERIFY_CALL, U2)];
 
     const loop = new JobLoop(testDir, 5);
     const result = await loop.execute(GOAL);
@@ -169,10 +179,7 @@ describe('JobLoop usage accounting (#73)', () => {
 
   it('legacy stream-only path estimates tokens and flags them estimated', async () => {
     mockState.mode = 'text-legacy-stream';
-    mockState.turns = [
-      textTurn(WRITE_CALL),
-      textTurn(VERIFY_CALL),
-    ];
+    mockState.turns = [textTurn(WRITE_CALL), textTurn(VERIFY_CALL)];
 
     const loop = new JobLoop(testDir, 5);
     const result = await loop.execute(GOAL);
@@ -193,10 +200,7 @@ describe('JobLoop usage accounting (#73)', () => {
 
   it('generate path aggregates reported usage identically', async () => {
     mockState.mode = 'generate';
-    mockState.turns = [
-      textTurn(WRITE_CALL, U1),
-      textTurn(VERIFY_CALL, U2),
-    ];
+    mockState.turns = [textTurn(WRITE_CALL, U1), textTurn(VERIFY_CALL, U2)];
 
     const loop = new JobLoop(testDir, 5);
     const result = await loop.execute(GOAL);
@@ -243,7 +247,16 @@ describe('JobLoop usage accounting (#73)', () => {
     makeHome();
     const store = new SessionStore('proj-usage-persist');
     const session = store.createSession({ kind: 'run', title: 'persist test' });
-    const persist = (usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd: number; estimated: boolean }, iteration: number) => {
+    const persist = (
+      usage: {
+        promptTokens: number;
+        completionTokens: number;
+        totalTokens: number;
+        costUsd: number;
+        estimated: boolean;
+      },
+      iteration: number,
+    ) => {
       store.appendRecord(session.sessionId, 'usage', { ...usage, iteration });
     };
 
@@ -255,9 +268,9 @@ describe('JobLoop usage accounting (#73)', () => {
     expect(result1.usage).toMatchObject({ promptTokens: 7, completionTokens: 3, totalTokens: 10, estimated: false });
 
     const persisted1 = store.loadSession(session.sessionId)!;
-    const usageRecords1 = persisted1.records.filter(r => r.type === 'usage');
+    const usageRecords1 = persisted1.records.filter((r) => r.type === 'usage');
     expect(usageRecords1).toHaveLength(2);
-    expect(usageRecords1.map(r => r.data.iteration)).toEqual([0, 1]);
+    expect(usageRecords1.map((r) => r.data.iteration)).toEqual([0, 1]);
     const sum = (recs: typeof usageRecords1, key: string) => recs.reduce((s, r) => s + (r.data[key] as number), 0);
     expect(sum(usageRecords1, 'promptTokens')).toBe(7);
     expect(sum(usageRecords1, 'completionTokens')).toBe(3);
@@ -267,10 +280,18 @@ describe('JobLoop usage accounting (#73)', () => {
     const V1: Usage = { promptTokens: 1, completionTokens: 1, totalTokens: 2 };
     const V2: Usage = { promptTokens: 2, completionTokens: 1, totalTokens: 3 };
     mockState.turns = [textTurn(WRITE_CALL, V1), textTurn(VERIFY_CALL, V2)];
-    const second = new JobLoop(testDir, 5, false, false, false, {}, {
-      onUsageRecord: persist,
-      initialUsage: result1.usage,
-    });
+    const second = new JobLoop(
+      testDir,
+      5,
+      false,
+      false,
+      false,
+      {},
+      {
+        onUsageRecord: persist,
+        initialUsage: result1.usage,
+      },
+    );
     const result2 = await second.execute(GOAL);
 
     expect(result2.success).toBe(true);
@@ -278,7 +299,7 @@ describe('JobLoop usage accounting (#73)', () => {
     expect(result2.usage!.costUsd).toBeCloseTo((10 * 2 + 5 * 10) / 1_000_000, 12);
 
     const persisted2 = store.loadSession(session.sessionId)!;
-    const usageRecords2 = persisted2.records.filter(r => r.type === 'usage');
+    const usageRecords2 = persisted2.records.filter((r) => r.type === 'usage');
     expect(usageRecords2).toHaveLength(4);
     expect(sum(usageRecords2, 'promptTokens')).toBe(10);
     expect(sum(usageRecords2, 'completionTokens')).toBe(5);
@@ -288,9 +309,17 @@ describe('JobLoop usage accounting (#73)', () => {
   it('seeded initial usage counts toward budgets', async () => {
     mockState.mode = 'generate';
     mockState.turns = [textTurn('DONE: created usage.txt', U1)];
-    const loop = new JobLoop(testDir, 5, false, false, false, { maxTokens: 10 }, {
-      initialUsage: { promptTokens: 20, completionTokens: 0, totalTokens: 20, costUsd: 0, estimated: false },
-    });
+    const loop = new JobLoop(
+      testDir,
+      5,
+      false,
+      false,
+      false,
+      { maxTokens: 10 },
+      {
+        initialUsage: { promptTokens: 20, completionTokens: 0, totalTokens: 20, costUsd: 0, estimated: false },
+      },
+    );
 
     const result = await loop.execute(GOAL);
 

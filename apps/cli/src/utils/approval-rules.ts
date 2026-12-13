@@ -52,7 +52,7 @@ function normalizePath(p: string): string {
 }
 
 function wildcardRegex(pattern: string): RegExp {
-  const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, ch => (ch === '*' ? '.*' : `\\${ch}`));
+  const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, (ch) => (ch === '*' ? '.*' : `\\${ch}`));
   return new RegExp(`^${escaped}$`);
 }
 
@@ -77,7 +77,7 @@ export function ruleMatches(rule: ApprovalRule, req: ApprovalPortRequest): boole
   if (!rule.pattern) return true;
   const candidates = [req.targetPath, req.command].filter((v): v is string => typeof v === 'string' && v.length > 0);
   if (candidates.length === 0) return !rule.pattern;
-  return candidates.some(c => matchRulePattern(rule.pattern, c));
+  return candidates.some((c) => matchRulePattern(rule.pattern, c));
 }
 
 /** Derive a durable allow-rule pattern from an approved request. */
@@ -105,7 +105,7 @@ export class ApprovalRuleStore {
     const home = options.homeDir ?? getCodeThonHome();
     this.filePath = path.join(home, 'approvals.json');
     this.projectKey = options.projectKey ?? canonicalProjectKey();
-    this.warn = options.warn ?? (msg => console.error(`[codethon] warning: ${msg}`));
+    this.warn = options.warn ?? ((msg) => console.error(`[codethon] warning: ${msg}`));
   }
 
   load(): ApprovalRule[] {
@@ -113,10 +113,17 @@ export class ApprovalRuleStore {
     try {
       const parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf-8')) as RulesFile;
       if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.rules)) throw new Error('unexpected shape');
-      return parsed.rules.filter(r => r && typeof r.id === 'string' && typeof r.tool === 'string'
-        && (r.decision === 'allow' || r.decision === 'deny'));
+      return parsed.rules.filter(
+        (r) =>
+          r &&
+          typeof r.id === 'string' &&
+          typeof r.tool === 'string' &&
+          (r.decision === 'allow' || r.decision === 'deny'),
+      );
     } catch (err) {
-      this.warn(`could not load ${this.filePath} (${err instanceof Error ? err.message : String(err)}); treating approvals as empty`);
+      this.warn(
+        `could not load ${this.filePath} (${err instanceof Error ? err.message : String(err)}); treating approvals as empty`,
+      );
       return [];
     }
   }
@@ -127,7 +134,7 @@ export class ApprovalRuleStore {
 
   /** Rules visible to this project (project-scoped + global), newest last. */
   visibleRules(): ApprovalRule[] {
-    return this.load().filter(r => r.scope === 'global' || r.projectKey === this.projectKey);
+    return this.load().filter((r) => r.scope === 'global' || r.projectKey === this.projectKey);
   }
 
   addRule(rule: Omit<ApprovalRule, 'id' | 'createdAt' | 'projectKey'> & { projectKey?: string }): ApprovalRule {
@@ -155,7 +162,7 @@ export class ApprovalRuleStore {
 
   revoke(id: string): boolean {
     const rules = this.load();
-    const next = rules.filter(r => r.id !== id);
+    const next = rules.filter((r) => r.id !== id);
     if (next.length === rules.length) return false;
     this.save(next);
     return true;
@@ -168,7 +175,7 @@ export class ApprovalRuleStore {
   evaluate(req: ApprovalPortRequest): { decision: RuleDecision; rule: ApprovalRule } | null {
     const visible = this.visibleRules();
     for (const decision of ['deny', 'allow'] as RuleDecision[]) {
-      const rule = visible.find(r => r.decision === decision && ruleMatches(r, req));
+      const rule = visible.find((r) => r.decision === decision && ruleMatches(r, req));
       if (rule) return { decision, rule };
     }
     return null;

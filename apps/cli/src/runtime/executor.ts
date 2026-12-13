@@ -33,7 +33,12 @@ export function executeCommand(command: string, timeoutMs = 30000): ExecResult {
     });
 
     if (result.error) throw result.error;
-    return { success: result.status === 0, stdout: (result.stdout ?? '').trim(), stderr: (result.stderr ?? '').trim(), exitCode: result.status };
+    return {
+      success: result.status === 0,
+      stdout: (result.stdout ?? '').trim(),
+      stderr: (result.stderr ?? '').trim(),
+      exitCode: result.status,
+    };
   } catch (error: unknown) {
     if (error instanceof Error) {
       const err = error as Error & { stderr?: string; stdout?: string; status?: number };

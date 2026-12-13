@@ -18,7 +18,6 @@ export class LaunchReadinessChecker {
     }
 
     const checklist = this.buildChecklist(project);
-    const done = checklist.filter((i) => i.done).length;
     const required = checklist.filter((i) => i.required).length;
     const requiredDone = checklist.filter((i) => i.required && i.done).length;
     const overall = required > 0 ? Math.round((requiredDone / required) * 100) : 0;
@@ -59,7 +58,11 @@ export class LaunchReadinessChecker {
       {
         key: 'core_mvp_built',
         label: 'Core MVP features implemented',
-        done: project?.sprintPhase === 'debugging' || project?.sprintPhase === 'deploying' || project?.sprintPhase === 'launching' || project?.sprintPhase === 'done',
+        done:
+          project?.sprintPhase === 'debugging' ||
+          project?.sprintPhase === 'deploying' ||
+          project?.sprintPhase === 'launching' ||
+          project?.sprintPhase === 'done',
         required: true,
       },
       {

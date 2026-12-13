@@ -89,9 +89,11 @@ describe('withHumanOutputToStderr', () => {
 
   it('restores stdout even when fn throws', async () => {
     const before = process.stdout.write;
-    await expect(withHumanOutputToStderr(async () => {
-      throw new Error('boom');
-    })).rejects.toThrow('boom');
+    await expect(
+      withHumanOutputToStderr(async () => {
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
     expect(process.stdout.write).toBe(before);
   });
 });

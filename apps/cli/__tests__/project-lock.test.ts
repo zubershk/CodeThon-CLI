@@ -22,7 +22,11 @@ afterEach(() => {
   if (suiteHome === undefined) delete process.env.CODETHON_HOME;
   else process.env.CODETHON_HOME = suiteHome;
   for (const d of tempDirs.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 });
 
@@ -37,7 +41,7 @@ describe('project-state locking (#79)', () => {
     addBlocker('second blocker', 'high');
 
     const loaded = loadProject(project.id)!;
-    expect(loaded.blockers.map(b => b.description)).toEqual(['first blocker', 'second blocker']);
+    expect(loaded.blockers.map((b) => b.description)).toEqual(['first blocker', 'second blocker']);
     expect(loaded.outputs).toEqual(['first output']);
   });
 
@@ -52,34 +56,45 @@ describe('project-state locking (#79)', () => {
     }
     const storeUrl = pathToFileURL(path.join(process.cwd(), 'src', 'memory', 'session-store.ts')).href;
     const scriptPath = path.join(home, 'writer.ts');
-    fs.writeFileSync(scriptPath, [
-      `import { addBlocker, addOutput } from '${storeUrl}';`,
-      'const mode = process.argv[2];',
-      'const count = Number(process.argv[3] || "20");',
-      'for (let i = 0; i < count; i++) {',
-      "  if (mode === 'blocker') addBlocker('blocker-' + i, 'low');",
-      "  else addOutput('output-' + i);",
-      '}',
-      '',
-    ].join('\n'), 'utf-8');
+    fs.writeFileSync(
+      scriptPath,
+      [
+        `import { addBlocker, addOutput } from '${storeUrl}';`,
+        'const mode = process.argv[2];',
+        'const count = Number(process.argv[3] || "20");',
+        'for (let i = 0; i < count; i++) {',
+        "  if (mode === 'blocker') addBlocker('blocker-' + i, 'low');",
+        "  else addOutput('output-' + i);",
+        '}',
+        '',
+      ].join('\n'),
+      'utf-8',
+    );
 
-    const runWriter = (mode: string) => new Promise<void>((resolve, reject) => {
-      const child = spawn(process.execPath, [viteNodeEntry, scriptPath, mode, '20'], {
-        cwd: process.cwd(),
-        env: { ...process.env, CODETHON_HOME: home },
+    const runWriter = (mode: string) =>
+      new Promise<void>((resolve, reject) => {
+        const child = spawn(process.execPath, [viteNodeEntry, scriptPath, mode, '20'], {
+          cwd: process.cwd(),
+          env: { ...process.env, CODETHON_HOME: home },
+        });
+        let stderr = '';
+        child.stderr?.on('data', (d) => {
+          stderr += String(d);
+        });
+        child.stdout?.on('data', () => {
+          /* drain */
+        });
+        child.on('error', reject);
+        child.on('close', (code) =>
+          code === 0 ? resolve() : reject(new Error(`writer ${mode} exited ${code}: ${stderr.slice(-600)}`)),
+        );
       });
-      let stderr = '';
-      child.stderr?.on('data', d => { stderr += String(d); });
-      child.stdout?.on('data', () => { /* drain */ });
-      child.on('error', reject);
-      child.on('close', code => (code === 0 ? resolve() : reject(new Error(`writer ${mode} exited ${code}: ${stderr.slice(-600)}`))));
-    });
 
     await Promise.all([runWriter('blocker'), runWriter('output')]);
 
     const loaded = loadProject(project.id)!;
     expect(loaded.blockers).toHaveLength(20);
-    expect(new Set(loaded.blockers.map(b => b.description)).size).toBe(20);
+    expect(new Set(loaded.blockers.map((b) => b.description)).size).toBe(20);
     expect(loaded.outputs).toHaveLength(20);
     expect(new Set(loaded.outputs).size).toBe(20);
   }, 120_000);

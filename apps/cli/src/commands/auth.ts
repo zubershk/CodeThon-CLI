@@ -4,10 +4,17 @@ import { getLLMConfig, setLLMConfig } from '../utils/config';
 import { PROVIDER_SETUP } from '../utils/api-error';
 import { logger } from '../utils';
 import { printActionHints, printHero } from '../utils/experience';
-import { formatContextWindow, getModelsForProvider, getProviderDisplayName, getProviderProfile, hasProviderCredential, PROVIDER_ORDER } from '../utils/provider-catalog';
+import {
+  formatContextWindow,
+  getModelsForProvider,
+  getProviderDisplayName,
+  getProviderProfile,
+  hasProviderCredential,
+  PROVIDER_ORDER,
+} from '../utils/provider-catalog';
 import { promptConfirm, promptInput, promptSelect } from '../utils/prompt';
 
-const ALL_PROVIDERS = PROVIDER_ORDER.map(provider => {
+const ALL_PROVIDERS = PROVIDER_ORDER.map((provider) => {
   const profile = getProviderProfile(provider)!;
   return { name: profile.name, value: provider, url: profile.setupUrl };
 });
@@ -31,7 +38,7 @@ async function validateApiKey(provider: string, apiKey: string): Promise<string 
   if (!url) return null;
 
   try {
-    const headers: Record<string, string> = { 'Authorization': `Bearer ${apiKey}` };
+    const headers: Record<string, string> = { Authorization: `Bearer ${apiKey}` };
     if (provider === 'anthropic') {
       headers['x-api-key'] = apiKey;
       headers['anthropic-version'] = '2023-06-01';
@@ -57,7 +64,7 @@ export async function authAddCommand(): Promise<CommandResult> {
 
   const provider = await promptSelect({
     message: 'Choose a provider to configure:',
-    choices: ALL_PROVIDERS.map(p => ({
+    choices: ALL_PROVIDERS.map((p) => ({
       name: `  ${p.name}`,
       value: p.value,
     })),
@@ -96,11 +103,13 @@ export async function authAddCommand(): Promise<CommandResult> {
 
     while (true) {
       if (!apiKey) {
-        apiKey = (await promptInput({
-          message: `Enter ${provider} API key`,
-          password: true,
-          validate: (value: string) => value.trim().length > 0 ? true : 'Please enter an API key',
-        })).trim();
+        apiKey = (
+          await promptInput({
+            message: `Enter ${provider} API key`,
+            password: true,
+            validate: (value: string) => (value.trim().length > 0 ? true : 'Please enter an API key'),
+          })
+        ).trim();
       }
 
       logger.info(`  ${chalk.hex('#899691')('Validating...')}`);
@@ -121,7 +130,9 @@ export async function authAddCommand(): Promise<CommandResult> {
     try {
       const { storeSecret } = await import('../utils/keychain');
       await storeSecret(setup.envVar, apiKey);
-    } catch { /* non-critical */ }
+    } catch {
+      /* non-critical */
+    }
     logger.success('  API key valid');
   } else {
     logger.info(`  ${chalk.hex('#899691')('Local provider — no API key needed.')}`);
@@ -130,13 +141,13 @@ export async function authAddCommand(): Promise<CommandResult> {
   const models = getModelsForProvider(provider);
   const model = await promptSelect({
     message: 'Choose the default model for this provider:',
-    choices: models.map(entry => ({
+    choices: models.map((entry) => ({
       name: `  ${entry.name}  ${chalk.hex('#899691')(`${formatContextWindow(entry.contextWindow)} ctx`)}  ${entry.pricing === 'Free' ? chalk.hex('#82f7a6')('Free') : chalk.hex('#899691')(entry.pricing)}${entry.recommended ? ` ${chalk.bgHex('#82f7a6').hex('#00110b')(' BEST ')}` : ''}`,
       value: entry.id,
     })),
   });
 
-  const pickedModel = models.find(entry => entry.id === model);
+  const pickedModel = models.find((entry) => entry.id === model);
   setLLMConfig({
     provider: provider as any,
     model,
@@ -149,11 +160,15 @@ export async function authAddCommand(): Promise<CommandResult> {
     logger.info(`  Default model: ${chalk.hex('#f7fff9').bold(pickedModel.name)}`);
   }
 
-  printActionHints('Suggested next actions', [
-    { command: 'status', description: 'Review the active provider, model, and project state.' },
-    { command: 'doctor', description: 'Run a full environment check before your first agent task.' },
-    { command: 'plan', description: 'Start turning an idea into a roadmap.' },
-  ], '/');
+  printActionHints(
+    'Suggested next actions',
+    [
+      { command: 'status', description: 'Review the active provider, model, and project state.' },
+      { command: 'doctor', description: 'Run a full environment check before your first agent task.' },
+      { command: 'plan', description: 'Start turning an idea into a roadmap.' },
+    ],
+    '/',
+  );
 
   return { success: true, message: `Provider ${provider} configured` };
 }
@@ -166,7 +181,9 @@ export async function authListCommand(): Promise<CommandResult> {
 
   printHero(
     'Provider Overview',
-    providerReady ? 'Your AI connection is ready. You can switch models or jump back into planning and execution.' : 'A provider is selected, but credentials are still missing.',
+    providerReady
+      ? 'Your AI connection is ready. You can switch models or jump back into planning and execution.'
+      : 'A provider is selected, but credentials are still missing.',
     providerReady ? 'ready' : 'setup',
     providerReady ? 'AI ready' : 'Setup needed',
   );
@@ -184,8 +201,12 @@ export async function authListCommand(): Promise<CommandResult> {
 
   if (configured.length === 0) {
     logger.info('  No providers configured.');
-    logger.info(`  Active selection: ${getProviderDisplayName(activeProvider)}${activeModel ? ` · ${activeModel}` : ''}`);
-    logger.info(`  ${chalk.hex('#899691')('Run')} ${chalk.hex('#74d7ff')('ct auth add')} ${chalk.hex('#899691')('to set one up.')}`);
+    logger.info(
+      `  Active selection: ${getProviderDisplayName(activeProvider)}${activeModel ? ` · ${activeModel}` : ''}`,
+    );
+    logger.info(
+      `  ${chalk.hex('#899691')('Run')} ${chalk.hex('#74d7ff')('ct auth add')} ${chalk.hex('#899691')('to set one up.')}`,
+    );
     return { success: true, message: 'No providers configured' };
   }
 
@@ -208,11 +229,15 @@ export async function authListCommand(): Promise<CommandResult> {
   console.log('');
   logger.labelValue('Active Provider', getProviderDisplayName(activeProvider));
   logger.labelValue('Active Model', activeModel);
-  printActionHints('Suggested next actions', [
-    { command: 'model', description: 'Switch to another model without changing providers.' },
-    { command: 'auth test', description: 'Verify your current provider responds before a long run.' },
-    { command: 'execute "<goal>"', description: 'Run the autonomous agent against a clear task.' },
-  ], '/');
+  printActionHints(
+    'Suggested next actions',
+    [
+      { command: 'model', description: 'Switch to another model without changing providers.' },
+      { command: 'auth test', description: 'Verify your current provider responds before a long run.' },
+      { command: 'execute "<goal>"', description: 'Run the autonomous agent against a clear task.' },
+    ],
+    '/',
+  );
 
   return { success: true, message: `Active: ${activeProvider}` };
 }
@@ -237,7 +262,9 @@ export async function authTestCommand(providerArg?: string): Promise<CommandResu
   const apiKey = process.env[setup.envVar] || config.apiKey;
   if (!apiKey) {
     logger.error(`  No API key found for ${target}.`);
-    logger.info(`  ${chalk.hex('#899691')('Run')} ${chalk.hex('#74d7ff')('ct auth add')} ${chalk.hex('#899691')('to configure.')}`);
+    logger.info(
+      `  ${chalk.hex('#899691')('Run')} ${chalk.hex('#74d7ff')('ct auth add')} ${chalk.hex('#899691')('to configure.')}`,
+    );
     return { success: false, message: 'No API key' };
   }
 
@@ -263,7 +290,7 @@ export async function authTestCommand(providerArg?: string): Promise<CommandResu
 export async function authSwitchCommand(): Promise<CommandResult> {
   const config = getLLMConfig();
 
-  const choices = ALL_PROVIDERS.map(p => {
+  const choices = ALL_PROVIDERS.map((p) => {
     const setup = PROVIDER_SETUP[p.value];
     const hasKey = setup?.envVar ? !!process.env[setup.envVar] : true;
     const isActive = p.value === config.provider;
@@ -320,7 +347,9 @@ export async function authRemoveCommand(providerArg?: string): Promise<CommandRe
     try {
       const { removeSecret } = await import('../utils/keychain');
       await removeSecret(setup.envVar);
-    } catch { /* best effort */ }
+    } catch {
+      /* best effort */
+    }
     delete process.env[setup.envVar];
     logger.info(`  Removed the stored credential for ${target}.`);
     logger.info(`  If you also exported ${setup.envVar} in your shell profile, remove it there as well.`);
@@ -328,7 +357,7 @@ export async function authRemoveCommand(providerArg?: string): Promise<CommandRe
     logger.info(`  ${chalk.hex('#899691')('CMD:')} ${chalk.hex('#74d7ff')(`set ${setup.envVar}=`)}`);
 
     if (config.provider === target) {
-      const remaining = ALL_PROVIDERS.filter(p => {
+      const remaining = ALL_PROVIDERS.filter((p) => {
         const s = PROVIDER_SETUP[p.value];
         if (p.value === target) return false;
         return s?.envVar ? !!process.env[s.envVar] : true;
@@ -351,8 +380,12 @@ export async function authLogoutCommand(): Promise<CommandResult> {
   try {
     const { clearAllSecrets } = await import('../utils/keychain');
     await clearAllSecrets();
-  } catch { /* non-critical */ }
+  } catch {
+    /* non-critical */
+  }
   logger.success('All credentials and configuration cleared.');
-  logger.info(`  ${chalk.hex('#899691')('Run')} ${chalk.hex('#74d7ff')('ct')} ${chalk.hex('#899691')('to restart setup.')}`);
+  logger.info(
+    `  ${chalk.hex('#899691')('Run')} ${chalk.hex('#74d7ff')('ct')} ${chalk.hex('#899691')('to restart setup.')}`,
+  );
   return { success: true, message: 'Logged out' };
 }

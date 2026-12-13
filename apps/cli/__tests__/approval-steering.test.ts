@@ -15,7 +15,7 @@ const mockState = vi.hoisted(() => ({
   captured: [] as string[][],
 }));
 
-vi.mock('../src/utils/config', async importOriginal => {
+vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
   return {
     ...actual,
@@ -36,10 +36,15 @@ vi.mock('../src/llm/index', () => ({
     supportsTools: true,
     getCost: (input: number, output: number) => (input * 2 + output * 10) / 1_000_000,
     streamEvents: async function* (req: { messages: Array<{ content: string }> }) {
-      mockState.captured.push(req.messages.map(m => m.content));
+      mockState.captured.push(req.messages.map((m) => m.content));
       const turn = mockState.turns.shift() ?? { content: 'DONE: fallback' };
       if (turn.toolCall) {
-        yield { type: 'tool-call', toolCallId: turn.toolCall.id, toolName: turn.toolCall.tool, input: turn.toolCall.args };
+        yield {
+          type: 'tool-call',
+          toolCallId: turn.toolCall.id,
+          toolName: turn.toolCall.tool,
+          input: turn.toolCall.args,
+        };
       }
       if (turn.content) yield { type: 'text', text: turn.content };
       yield { type: 'finish', finishReason: 'stop', usage: turn.usage };
@@ -80,18 +85,27 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const d of tempDirs.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 });
 
-const tick = (): Promise<void> => new Promise(r => setImmediate(r));
+const tick = (): Promise<void> => new Promise((r) => setImmediate(r));
 
 describe('CliApprovalPort fail-closed (#101)', () => {
   it('denies immediately without a TTY (test stdin is a pipe)', async () => {
     const port = new CliApprovalPort();
     const result = await port.request({
-      id: 'a1', tool: 'write_file', permission: 'write', risk: 'low',
-      targetPath: 'x.txt', description: 'Modify: x.txt', details: 'd',
+      id: 'a1',
+      tool: 'write_file',
+      permission: 'write',
+      risk: 'low',
+      targetPath: 'x.txt',
+      description: 'Modify: x.txt',
+      details: 'd',
     });
     expect(result).toBe(false);
   });
@@ -101,25 +115,37 @@ describe('ToolExecutor ask-mode gating via ApprovalPort (#101)', () => {
   it('writes when the port approves and captures a structured request', async () => {
     const seen: ApprovalPortRequest[] = [];
     const policy: ApprovalPort = {
-      request: async req => { seen.push(req); return true; },
+      request: async (req) => {
+        seen.push(req);
+        return true;
+      },
     };
     const executor = new ToolExecutor(testDir, true, false, policy);
     const result = await executor.execute({
-      id: 'c1', tool: 'write_file', args: { path: 'out.txt', content: 'hello content' },
+      id: 'c1',
+      tool: 'write_file',
+      args: { path: 'out.txt', content: 'hello content' },
     } as any);
 
     expect(result.error).toBeUndefined();
     expect(result.output).toContain('Wrote out.txt');
     expect(fs.readFileSync(path.join(testDir, 'out.txt'), 'utf-8')).toBe('hello content');
     expect(seen).toHaveLength(1);
-    expect(seen[0]).toMatchObject({ id: 'c1', tool: 'write_file', permission: 'write', targetPath: expect.stringContaining('out.txt') });
+    expect(seen[0]).toMatchObject({
+      id: 'c1',
+      tool: 'write_file',
+      permission: 'write',
+      targetPath: expect.stringContaining('out.txt'),
+    });
   });
 
   it('blocks the write when the port denies', async () => {
     const deny: ApprovalPort = { request: async () => false };
     const executor = new ToolExecutor(testDir, true, false, deny);
     const result = await executor.execute({
-      id: 'c1', tool: 'write_file', args: { path: 'denied.txt', content: 'nope' },
+      id: 'c1',
+      tool: 'write_file',
+      args: { path: 'denied.txt', content: 'nope' },
     } as any);
 
     expect(result.error).toContain('rejected');
@@ -145,31 +171,40 @@ describe('AgentRuntime live approval queue (#101)', () => {
   it('presents FIFO, answers y/n, and journals REQUESTED/GRANTED/DENIED', async () => {
     const { cwd, runtime, rendered } = setupRuntime();
     const req = (id: string): ApprovalPortRequest => ({
-      id, tool: 'write_file', permission: 'write', risk: 'low',
-      targetPath: 'x.txt', description: 'Modify: x.txt', details: 'd', diffSummary: '+ hi',
+      id,
+      tool: 'write_file',
+      permission: 'write',
+      risk: 'low',
+      targetPath: 'x.txt',
+      description: 'Modify: x.txt',
+      details: 'd',
+      diffSummary: '+ hi',
     });
 
     const p1 = runtime.approvalPort.request(req('a1'));
     const p2 = runtime.approvalPort.request(req('a2'));
     await tick();
     // Only the head is presented.
-    expect(rendered.map(r => r.id)).toEqual(['a1']);
+    expect(rendered.map((r) => r.id)).toEqual(['a1']);
     expect(runtime.hasPendingApproval()).toBe(true);
 
     expect(runtime.answerPendingApproval('n')).toBe(true);
     await expect(p1).resolves.toBe(false);
-    expect(rendered.map(r => r.id)).toEqual(['a1', 'a2']);
+    expect(rendered.map((r) => r.id)).toEqual(['a1', 'a2']);
 
     expect(runtime.answerPendingApproval('yes')).toBe(true);
     await expect(p2).resolves.toBe(true);
     expect(runtime.answerPendingApproval('y')).toBe(false);
 
     const events = journalEvents(cwd, runtime.meta.runId);
-    const approvals = events.filter(e => e.type.startsWith('APPROVAL_'));
-    expect(approvals.map(e => e.type)).toEqual([
-      'APPROVAL_REQUESTED', 'APPROVAL_REQUESTED', 'APPROVAL_DENIED', 'APPROVAL_GRANTED',
+    const approvals = events.filter((e) => e.type.startsWith('APPROVAL_'));
+    expect(approvals.map((e) => e.type)).toEqual([
+      'APPROVAL_REQUESTED',
+      'APPROVAL_REQUESTED',
+      'APPROVAL_DENIED',
+      'APPROVAL_GRANTED',
     ]);
-    const denied = approvals.find(e => e.type === 'APPROVAL_DENIED')!;
+    const denied = approvals.find((e) => e.type === 'APPROVAL_DENIED')!;
     expect((denied.data as any).outcome).toBe('denied');
     runtime.detachInputArbiter();
   });
@@ -177,10 +212,18 @@ describe('AgentRuntime live approval queue (#101)', () => {
   it('abort settles the pending approval as denied/cancelled', async () => {
     const { cwd, runtime } = setupRuntime();
     const controller = new AbortController();
-    const pending = runtime.approvalPort.request({
-      id: 'a9', tool: 'run_command', permission: 'execute', risk: 'high',
-      command: 'rm -rf build', description: 'rm -rf build', details: 'd',
-    }, controller.signal);
+    const pending = runtime.approvalPort.request(
+      {
+        id: 'a9',
+        tool: 'run_command',
+        permission: 'execute',
+        risk: 'high',
+        command: 'rm -rf build',
+        description: 'rm -rf build',
+        details: 'd',
+      },
+      controller.signal,
+    );
     await tick();
     expect(runtime.hasPendingApproval()).toBe(true);
 
@@ -189,7 +232,7 @@ describe('AgentRuntime live approval queue (#101)', () => {
     expect(runtime.hasPendingApproval()).toBe(false);
 
     const events = journalEvents(cwd, runtime.meta.runId);
-    const denied = events.find(e => e.type === 'APPROVAL_DENIED');
+    const denied = events.find((e) => e.type === 'APPROVAL_DENIED');
     expect((denied!.data as any).outcome).toBe('cancelled');
     runtime.detachInputArbiter();
   });
@@ -199,12 +242,20 @@ describe('JobLoop steering (#103)', () => {
   it('injects queued steering exactly once at the next iteration boundary', async () => {
     const steeringEvents: Array<[string, string]> = [];
     mockState.turns = [writeTurn(U1), verifyTurn(U2)];
-    const loop = new JobLoop(testDir, 40, false, false, false, {}, {
-      onSteeringEvent: (kind, text) => steeringEvents.push([kind, text]),
-    });
+    const loop = new JobLoop(
+      testDir,
+      40,
+      false,
+      false,
+      false,
+      {},
+      {
+        onSteeringEvent: (kind, text) => steeringEvents.push([kind, text]),
+      },
+    );
     let steered = false;
     let enqueueResult: boolean | undefined;
-    const result = await loop.execute(GOAL, status => {
+    const result = await loop.execute(GOAL, (status) => {
       if (status.phase === 'tool_result' && !steered) {
         steered = true;
         enqueueResult = loop.enqueueSteering('focus on the tests');
@@ -225,10 +276,18 @@ describe('JobLoop steering (#103)', () => {
   it('cancel discards queued steering without injecting it', async () => {
     const steeringEvents: Array<[string, string]> = [];
     mockState.turns = [writeTurn(U1), verifyTurn(U2)];
-    const loop = new JobLoop(testDir, 40, false, false, false, {}, {
-      onSteeringEvent: (kind, text) => steeringEvents.push([kind, text]),
-    });
-    const result = await loop.execute(GOAL, status => {
+    const loop = new JobLoop(
+      testDir,
+      40,
+      false,
+      false,
+      false,
+      {},
+      {
+        onSteeringEvent: (kind, text) => steeringEvents.push([kind, text]),
+      },
+    );
+    const result = await loop.execute(GOAL, (status) => {
       if (status.phase === 'tool_result') {
         loop.enqueueSteering('never applied');
         loop.cancel('stop now');

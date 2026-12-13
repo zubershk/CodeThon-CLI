@@ -2,13 +2,16 @@ import { createProvider } from '@codethon/llm-client';
 import type { LLMProvider, LLMMessage } from '@codethon/llm-client';
 import type { AgentOutput } from '@codethon/shared-types';
 import { getLLMConfig, validateProviderConfig } from '../utils/config';
-import { formatApiError, friendlyAgentError, isAuthError } from '../utils/api-error';
+import { friendlyAgentError, isAuthError } from '../utils/api-error';
 import { SYSTEM_PROMPT } from '../prompts';
 import { ContextBuilder } from '../cil/context-builder';
 import { ToolExecutor } from '../cil/tools';
 
 export class BaseAgentError extends Error {
-  constructor(msg: string, public readonly cause?: unknown) {
+  constructor(
+    msg: string,
+    public readonly cause?: unknown,
+  ) {
     super(msg);
     this.name = 'BaseAgentError';
   }
@@ -37,7 +40,7 @@ export class BaseAgent {
     const config = getLLMConfig();
     try {
       this.provider = createProvider(config);
-    } catch (e) {
+    } catch {
       // provider creation will fail at runtime when used
     }
     this.systemPrompt = `${SYSTEM_PROMPT}\n\n${agentPrompt}`;
@@ -83,7 +86,9 @@ export class BaseAgent {
         details: response.content,
         data: { raw: response.content },
       };
-    } catch (e) { wrapProviderError(e); }
+    } catch (e) {
+      wrapProviderError(e);
+    }
   }
 
   async runStream(command: string, onToken: (token: string) => void, userInput?: string): Promise<string> {
@@ -115,18 +120,26 @@ export class BaseAgent {
       onToken(response.content);
       await this.onComplete(response.content);
       return response.content;
-    } catch (e) { wrapProviderError(e); }
+    } catch (e) {
+      wrapProviderError(e);
+    }
   }
 
   /** Post-generation persistence hook. Subclasses override to save structured output (roadmap/architecture) regardless of run() vs runStream(). */
-  protected async onComplete(_response: string): Promise<void> {}
+  protected async onComplete(_response: string): Promise<void> {}
+
   protected extractSummary(content: string): string {
     const lines = content.split('\n').filter((l) => l.trim());
     for (const line of lines) {
       const trimmed = line.trim();
       if (trimmed.startsWith('## ')) return trimmed.replace('## ', '');
       if (trimmed.startsWith('# ')) return trimmed.replace('# ', '');
-      if (trimmed.length > 10 && !trimmed.startsWith('-') && !trimmed.startsWith('```') && !trimmed.startsWith('TOOL_')) {
+      if (
+        trimmed.length > 10 &&
+        !trimmed.startsWith('-') &&
+        !trimmed.startsWith('```') &&
+        !trimmed.startsWith('TOOL_')
+      ) {
         return trimmed.slice(0, 100);
       }
     }

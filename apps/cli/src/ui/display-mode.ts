@@ -21,14 +21,12 @@ export interface DisplayEnvLike {
   [key: string]: string | undefined;
 }
 
-export function resolveDisplayMode(
-  env: DisplayEnvLike,
-  opts: { isTTY: boolean },
-): DisplayMode {
+export function resolveDisplayMode(env: DisplayEnvLike, opts: { isTTY: boolean }): DisplayMode {
   const screenReader = env.CODETHON_SCREEN_READER === '1';
   const dumb = (env.TERM || '').toLowerCase() === 'dumb';
   const ci = env.CI === 'true' || env.CI === '1';
-  const forceColor = env.FORCE_COLOR !== undefined && env.FORCE_COLOR !== '0' && env.FORCE_COLOR.toLowerCase() !== 'false';
+  const forceColor =
+    env.FORCE_COLOR !== undefined && env.FORCE_COLOR !== '0' && env.FORCE_COLOR.toLowerCase() !== 'false';
   const noColor = env.NO_COLOR !== undefined;
 
   const color = !screenReader && !dumb && (forceColor ? true : noColor ? false : opts.isTTY);

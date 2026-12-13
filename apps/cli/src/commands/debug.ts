@@ -14,7 +14,6 @@ export async function debugCommand(errorInput?: string, askMode = false, dryRun 
   logger.section('CodeThon CLI — Debug Assistant');
 
   const state = new StateManager();
-  const project = state.getProject();
 
   // If no direct error input, try to collect build output automatically
   let errorText = errorInput || '';
@@ -30,9 +29,14 @@ export async function debugCommand(errorInput?: string, askMode = false, dryRun 
     if (approved) {
       const preview = new TerminalPreview();
       renderTerminalBox('Auto-collecting build errors...');
-      const buildResult = await preview.run('npm run build 2>&1', process.cwd(), (line) => {
-        renderTerminalLine(line, 'stdout');
-      }, 60000);
+      const buildResult = await preview.run(
+        'npm run build 2>&1',
+        process.cwd(),
+        (line) => {
+          renderTerminalLine(line, 'stdout');
+        },
+        60000,
+      );
       renderTerminalClose(buildResult);
       errorText = buildResult.stdout + '\n' + buildResult.stderr;
     } else {
@@ -42,9 +46,14 @@ export async function debugCommand(errorInput?: string, askMode = false, dryRun 
     // Auto-collect build errors
     const preview = new TerminalPreview();
     renderTerminalBox('Auto-collecting build errors...');
-    const buildResult = await preview.run('npm run build 2>&1', process.cwd(), (line) => {
-      renderTerminalLine(line, 'stdout');
-    }, 60000);
+    const buildResult = await preview.run(
+      'npm run build 2>&1',
+      process.cwd(),
+      (line) => {
+        renderTerminalLine(line, 'stdout');
+      },
+      60000,
+    );
     renderTerminalClose(buildResult);
     errorText = buildResult.stdout + '\n' + buildResult.stderr;
   }
@@ -85,12 +94,16 @@ export async function debugCommand(errorInput?: string, askMode = false, dryRun 
   try {
     const analysisContext = [
       `Error: ${extraContext}`,
-      parsedErrors.length > 0 ? `Parsed ${parsedErrors.length} errors:\n${parsedErrors.map(e => `- ${e.file}:${e.line}:${e.col} ${e.message}`).join('\n')}` : '',
+      parsedErrors.length > 0
+        ? `Parsed ${parsedErrors.length} errors:\n${parsedErrors.map((e) => `- ${e.file}:${e.line}:${e.col} ${e.message}`).join('\n')}`
+        : '',
       `Auto-suggestions: ${suggestions.join('; ')}`,
       `Full build output:\n\`\`\`\n${errorText.slice(0, 3000)}\n\`\`\``,
-    ].filter(Boolean).join('\n\n');
+    ]
+      .filter(Boolean)
+      .join('\n\n');
 
-    const analysis = await agent.runStream(analysisContext, token => stream.write(token));
+    const analysis = await agent.runStream(analysisContext, (token) => stream.write(token));
     stream.end();
     console.log('');
 
@@ -114,9 +127,7 @@ export async function debugCommand(errorInput?: string, askMode = false, dryRun 
 
         console.log('');
         if (fixResult.filesFixed > 0) {
-          logger.resultSummary('Auto-Fix Applied', [
-            `${chalk.hex('#82f7a6')('Files fixed')}: ${fixResult.filesFixed}`,
-          ]);
+          logger.resultSummary('Auto-Fix Applied', [`${chalk.hex('#82f7a6')('Files fixed')}: ${fixResult.filesFixed}`]);
         }
       }
     }

@@ -31,10 +31,7 @@ function readDependencies(root: string): string[] {
   if (!fs.existsSync(pkgPath)) return [];
   try {
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
-    return [
-      ...Object.keys(pkg.dependencies || {}),
-      ...Object.keys(pkg.devDependencies || {}),
-    ].sort();
+    return [...Object.keys(pkg.dependencies || {}), ...Object.keys(pkg.devDependencies || {})].sort();
   } catch {
     return [];
   }
@@ -45,23 +42,24 @@ export async function buildRepositoryGraph(root = process.cwd()): Promise<Reposi
   const keyFiles = await analyzer.readKeyFiles(root);
   const files = walk(root, root);
 
-  const routes = files.filter(file =>
-    /^(app|pages|src\/pages)\//.test(file) &&
-    /\.(tsx|jsx|ts|js)$/.test(file) &&
-    !/api\//.test(file),
+  const routes = files.filter(
+    (file) => /^(app|pages|src\/pages)\//.test(file) && /\.(tsx|jsx|ts|js)$/.test(file) && !/api\//.test(file),
   );
-  const apiRoutes = files.filter(file => /(^app\/api\/|^pages\/api\/|\/routes\/|\/api\/).*\.(ts|js|tsx|jsx)$/.test(file));
-  const components = files.filter(file => /(^components\/|\/components\/|^src\/components\/).*\.(tsx|jsx|ts|js)$/.test(file));
-  const services = files.filter(file => /(service|client|provider|adapter|repository|lib|utils).*\.(ts|js)$/.test(file));
-  const dataFiles = files.filter(file => /(prisma|schema|migration|supabase|drizzle|database|db).*\.(ts|js|sql|prisma)$/.test(file));
-  const entryPoints = files.filter(file => [
-    'package.json',
-    'app/page.tsx',
-    'pages/index.tsx',
-    'src/main.tsx',
-    'src/index.ts',
-    'index.html',
-  ].includes(file));
+  const apiRoutes = files.filter((file) =>
+    /(^app\/api\/|^pages\/api\/|\/routes\/|\/api\/).*\.(ts|js|tsx|jsx)$/.test(file),
+  );
+  const components = files.filter((file) =>
+    /(^components\/|\/components\/|^src\/components\/).*\.(tsx|jsx|ts|js)$/.test(file),
+  );
+  const services = files.filter((file) =>
+    /(service|client|provider|adapter|repository|lib|utils).*\.(ts|js)$/.test(file),
+  );
+  const dataFiles = files.filter((file) =>
+    /(prisma|schema|migration|supabase|drizzle|database|db).*\.(ts|js|sql|prisma)$/.test(file),
+  );
+  const entryPoints = files.filter((file) =>
+    ['package.json', 'app/page.tsx', 'pages/index.tsx', 'src/main.tsx', 'src/index.ts', 'index.html'].includes(file),
+  );
 
   return {
     root,

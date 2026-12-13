@@ -10,7 +10,10 @@ export class ProviderError extends Error {
   readonly retryAfterMs?: number;
   readonly provider?: string;
 
-  constructor(message: string, opts: { statusCode?: number; retryable?: boolean; retryAfterMs?: number; provider?: string; cause?: unknown } = {}) {
+  constructor(
+    message: string,
+    opts: { statusCode?: number; retryable?: boolean; retryAfterMs?: number; provider?: string; cause?: unknown } = {},
+  ) {
     super(message, opts.cause !== undefined ? { cause: opts.cause } : undefined);
     this.name = 'ProviderError';
     this.statusCode = opts.statusCode;
@@ -21,7 +24,13 @@ export class ProviderError extends Error {
 
   static isRetryableStatus(statusCode: number | undefined, message = ''): boolean {
     if (statusCode !== undefined) {
-      return statusCode === 408 || statusCode === 409 || statusCode === 425 || statusCode === 429 || (statusCode >= 500 && statusCode <= 599);
+      return (
+        statusCode === 408 ||
+        statusCode === 409 ||
+        statusCode === 425 ||
+        statusCode === 429 ||
+        (statusCode >= 500 && statusCode <= 599)
+      );
     }
     return /fetch failed|network|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|socket|timeout/i.test(message);
   }

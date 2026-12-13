@@ -3,7 +3,12 @@ import os from 'os';
 import path from 'path';
 import { PassThrough, Writable } from 'stream';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ScrollbackPresenter, resolveDisplayContext, scrubToolMarkup, type DisplayContext } from '../src/tui/scrollback-presenter';
+import {
+  ScrollbackPresenter,
+  resolveDisplayContext,
+  scrubToolMarkup,
+  type DisplayContext,
+} from '../src/tui/scrollback-presenter';
 import { AgentRuntime } from '../src/runtime/agent-runtime';
 import { ExecutionJournal } from '../src/journal/execution-journal';
 
@@ -11,7 +16,11 @@ const tempDirs: string[] = [];
 
 afterEach(() => {
   for (const d of tempDirs.splice(0)) {
-    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 });
 
@@ -59,13 +68,16 @@ describe('ScrollbackPresenter (#95)', () => {
   it('renders runtime events as single scrollback lines', () => {
     const { ctx, output } = fakeContext();
     const presenter = new ScrollbackPresenter(ctx);
-    presenter.renderEvent({
-      id: '1',
-      runId: 'run-1',
-      timestamp: new Date().toISOString(),
-      type: 'PLAN_CREATED',
-      message: 'Planning step 1',
-    } as any, Date.now());
+    presenter.renderEvent(
+      {
+        id: '1',
+        runId: 'run-1',
+        timestamp: new Date().toISOString(),
+        type: 'PLAN_CREATED',
+        message: 'Planning step 1',
+      } as any,
+      Date.now(),
+    );
 
     const text = output();
     expect(text).toContain('plan created');
@@ -80,7 +92,9 @@ describe('ScrollbackPresenter (#95)', () => {
 
     presenter.writeToken('Hello wor');
     expect(output()).toBe('');
-    presenter.writeToken('ld\nTOOL_CALL: {"id":"1","tool":"write_file","args":{"path":"x.txt"}}\nSecond line\ntail-without-newline');
+    presenter.writeToken(
+      'ld\nTOOL_CALL: {"id":"1","tool":"write_file","args":{"path":"x.txt"}}\nSecond line\ntail-without-newline',
+    );
     expect(output()).toContain('Hello world');
     expect(output()).toContain('Second line');
     expect(output()).not.toContain('TOOL_CALL');
@@ -91,10 +105,16 @@ describe('ScrollbackPresenter (#95)', () => {
   });
 
   it('scrubToolMarkup removes tool-call markup but keeps prose (migrated V4 cases)', () => {
-    expect(scrubToolMarkup('<TOOL_CALL>{"id":"1","tool":"read_file","args":{"path":"package.json"}}</TOOL_CALL>Then I will verify the result.'))
-      .toContain('Then I will verify the result.');
-    expect(scrubToolMarkup('<TOOL_CALL>{"id":"1","tool":"read_file","args":{"path":"package.json"}}</TOOL_CALL>Then I will verify the result.'))
-      .not.toContain('TOOL_CALL');
+    expect(
+      scrubToolMarkup(
+        '<TOOL_CALL>{"id":"1","tool":"read_file","args":{"path":"package.json"}}</TOOL_CALL>Then I will verify the result.',
+      ),
+    ).toContain('Then I will verify the result.');
+    expect(
+      scrubToolMarkup(
+        '<TOOL_CALL>{"id":"1","tool":"read_file","args":{"path":"package.json"}}</TOOL_CALL>Then I will verify the result.',
+      ),
+    ).not.toContain('TOOL_CALL');
     expect(scrubToolMarkup('TOOL_CALL: {"id":"1","tool":"read_file","args":{"path":"package.json"}}')).toBe('');
     expect(scrubToolMarkup('plain prose stays')).toBe('plain prose stays');
   });
@@ -102,24 +122,27 @@ describe('ScrollbackPresenter (#95)', () => {
   it('renders the receipt with artifacts, evidence, and real usage totals', () => {
     const { ctx, output } = fakeContext();
     const presenter = new ScrollbackPresenter(ctx);
-    presenter.renderReceipt({
-      success: true,
-      summary: 'All done',
-      iterations: 3,
-      elapsed: 5,
-      errors: [],
-      receipt: {
+    presenter.renderReceipt(
+      {
         success: true,
-        reason: 'verified_workflow',
-        summary: 'done',
+        summary: 'All done',
+        iterations: 3,
         elapsed: 5,
-        artifacts: [{ path: 'out.txt', bytes: 3, dryRun: false }],
-        checks: [{ tool: 'write_file', label: 'file write', success: true, detail: 'wrote out.txt' }],
         errors: [],
-        toolCount: 2,
-      },
-      usage: { promptTokens: 13, completionTokens: 5, totalTokens: 18, costUsd: 0.000076, estimated: false },
-    } as any, 'journal/path');
+        receipt: {
+          success: true,
+          reason: 'verified_workflow',
+          summary: 'done',
+          elapsed: 5,
+          artifacts: [{ path: 'out.txt', bytes: 3, dryRun: false }],
+          checks: [{ tool: 'write_file', label: 'file write', success: true, detail: 'wrote out.txt' }],
+          errors: [],
+          toolCount: 2,
+        },
+        usage: { promptTokens: 13, completionTokens: 5, totalTokens: 18, costUsd: 0.000076, estimated: false },
+      } as any,
+      'journal/path',
+    );
 
     const text = output();
     expect(text).toContain('Completion Receipt');
@@ -135,14 +158,17 @@ describe('ScrollbackPresenter (#95)', () => {
   it('reports usage unavailable instead of a fabricated figure when totals are zero', () => {
     const { ctx, output } = fakeContext();
     const presenter = new ScrollbackPresenter(ctx);
-    presenter.renderReceipt({
-      success: false,
-      summary: 'stopped',
-      iterations: 1,
-      elapsed: 1,
-      errors: [],
-      usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, costUsd: 0, estimated: true },
-    } as any, 'journal/path');
+    presenter.renderReceipt(
+      {
+        success: false,
+        summary: 'stopped',
+        iterations: 1,
+        elapsed: 1,
+        errors: [],
+        usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, costUsd: 0, estimated: true },
+      } as any,
+      'journal/path',
+    );
 
     expect(output()).toContain('unavailable (provider did not report usage)');
   });
@@ -164,9 +190,9 @@ describe('AgentRuntime usage events (#102)', () => {
 
     const runs = ExecutionJournal.list(cwd);
     const events = ExecutionJournal.readEvents(cwd, runs[0].runId);
-    const modelCalls = events.filter(e => e.type === 'MODEL_CALLED');
+    const modelCalls = events.filter((e) => e.type === 'MODEL_CALLED');
     expect(modelCalls.length).toBeGreaterThan(0);
-    const withUsage = modelCalls.find(e => (e.data as any)?.usage);
+    const withUsage = modelCalls.find((e) => (e.data as any)?.usage);
     expect(withUsage).toBeDefined();
     expect((withUsage!.data as any).usage).toMatchObject({ promptTokens: 13, completionTokens: 5, totalTokens: 18 });
   });
