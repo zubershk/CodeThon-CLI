@@ -45,6 +45,12 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+      - name: Behavioural e2e (brutal -Fast)
+        if: matrix.os == 'windows-latest' && matrix.node == '22'
+        shell: pwsh
+        env:
+          CODETHON_HOME: ${{ runner.temp }}/codethon-home
+        run: pwsh -File __tests__/brutal-e2e.ps1 -Fast
       - name: Smoke (version + help)
         working-directory: ${{ github.workspace }}
         shell: bash
@@ -62,6 +68,44 @@ jobs:
           name: cli-tarball
           path: apps/cli/*.tgz
           if-no-files-found: error
+
+  install-smoke:
+    name: Install smoke (tarball)
+    needs: cli
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli-tarball
+          path: dist-artifacts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install tarball into a fresh project and exercise the binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -tzf dist-artifacts/*.tgz | grep -q 'package/dist/index.js'
+          mkdir -p "$RUNNER_TEMP/install-smoke"
+          cd "$RUNNER_TEMP/install-smoke"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund "$GITHUB_WORKSPACE"/dist-artifacts/*.tgz
+          CT="./node_modules/.bin/ct"
+          ver="$($CT --version)"
+          echo "installed ct --version: $ver"
+          [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          "$CT" help >/dev/null
+          export CODETHON_HOME="$(mktemp -d)"
+          # Clean-stdout contract from a real install (#106): with no
+          # provider configured, --print execute fails fast, stdout empty.
+          set +e
+          "$CT" --print execute "make a thing" >stdout.txt 2>stderr.txt
+          code=$?
+          set -e
+          [ "$code" -ne 0 ]
+          [ ! -s stdout.txt ]
+          "$CT" sessions >/dev/null
+          echo "install smoke OK"
 
   coverage:
     name: Coverage (ubuntu, Node 22)
