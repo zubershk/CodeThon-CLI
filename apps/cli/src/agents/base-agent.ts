@@ -119,8 +119,7 @@ export class BaseAgent {
   }
 
   /** Post-generation persistence hook. Subclasses override to save structured output (roadmap/architecture) regardless of run() vs runStream(). */
-  protected async onComplete(_response: string): Promise<void> {}
-
+  protected async onComplete(_response: string): Promise<void> {}
   protected extractSummary(content: string): string {
     const lines = content.split('\n').filter((l) => l.trim());
     for (const line of lines) {
