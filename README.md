@@ -256,11 +256,50 @@ with no `NO_COLOR` present.
 | `CODETHON_SCREEN_READER=1` | Plain type-named event lines, no box drawing, milestone-only updates, no bell/spinner |
 | `CODETHON_NOTIFY=0` | Disables the completion bell |
 | `CODETHON_PROMPT_CACHE=0` | Disables Anthropic prompt-cache breakpoints |
+| `CODETHON_BASE_URL` / `<PROVIDER>_BASE_URL` (e.g. `OPENAI_BASE_URL`) | Custom provider endpoint; wins over the persisted `baseURL` user config |
+| `CODETHON_CONTEXT_WINDOW` | Context-window override for models not in the registry |
+| `CODETHON_MODEL_SUPPORTS_TOOLS=0\|1` | Force tool-calling capability for custom models |
 | `--tui` / `--no-tui` | Accepted for script compatibility; both are no-ops (output is always scrollback) |
 
 Legacy variables `CODETHON_FULLSCREEN`, `CODETHON_TUI`, `CODETHON_THEME`, and
 `CODETHON_COMMAND_WORKSPACE` have no effect (the fullscreen/workspace surfaces
 they gated were removed); setting them is harmless but ignored.
+
+## Extensibility
+
+### MCP servers
+
+Configure user-level stdio MCP servers in `~/.codethon/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "echo": { "command": "node", "args": ["server.js"], "permission": "ask" }
+  }
+}
+```
+
+- Their tools appear as `mcp_<server>_<tool>` during `ct execute` (and REPL executes).
+- `permission`: `allow` | `ask` (approval prompt) | `deny` (blocked without invoking). Default is `ask`.
+- Stdio transport only. HTTP servers and project-level config are not supported — repo files must never auto-spawn commands.
+- Server environments are sanitized (plus your per-server `env`), tool output is capped, and a crashed server reconnects with bounded backoff. One broken server degrades to a warning; the run continues.
+
+### Subagents (`task` tool)
+
+The model can delegate a bounded sub-goal with `task {prompt, title?, maxIterations?}`. The subagent runs in an isolated child session with its own iteration budget (default 12, max 20), the same approval gate, and returns structured JSON evidence (`success`, `summary`, `artifacts`, `checks`, `usage`, `sessionId`). Nesting is refused (depth 1), parent cancel propagates, and children do not inherit MCP servers.
+
+### Saved approvals
+
+Answer `always` at an approval prompt to persist an allow rule (`~/.codethon/approvals.json`, project-scoped). Deny rules always win over allows, `reject-all` denies every pending prompt, and print mode ignores rules (it always denies). Manage rules with:
+
+```text
+ct approvals            # list saved rules for this project
+ct approvals revoke <rule-id>
+```
+
+### Custom provider endpoints
+
+A custom OpenAI-compatible `baseURL` can be stored in the persisted LLM user config (the `baseURL` field) or set per-provider with env vars — see the Display/Output table above (`CODETHON_BASE_URL`, `<PROVIDER>_BASE_URL`). Unknown/custom models resolve capabilities from the registry fallback; override with `CODETHON_CONTEXT_WINDOW` / `CODETHON_MODEL_SUPPORTS_TOOLS` when needed.
 
 ## Release Readiness
 
