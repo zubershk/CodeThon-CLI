@@ -40,6 +40,7 @@ import {
   testGenCommand,
   profileCommand,
   checkpointCommand,
+  sessionsCommand,
   inspectCommand,
   replayCommand,
   graphCommand,
@@ -112,7 +113,10 @@ program
   .option('-a, --ask', 'require approval before running commands or modifying files')
   .option('-n, --dry-run', 'show what would be done without making changes')
   .option('--tui', 'force the terminal workspace when the terminal supports it')
-  .option('--no-tui', 'use scrollback-safe line output instead of the terminal workspace');
+  .option('--no-tui', 'use scrollback-safe line output instead of the terminal workspace')
+  .option('--continue', 'resume the most recent REPL session')
+  .option('--resume <session-id>', 'resume a REPL session by id')
+  .option('--fork <session-id[@seq]>', 'fork a session (optionally at a message seq) and open the REPL on the fork');
 
 async function ensureAiReady(commandName: string, output: string): Promise<{ success: boolean; message: string } | null> {
   const check = validateProviderConfig();
@@ -205,6 +209,16 @@ function runHandler<T extends { success: boolean; message: string }>(fn: () => P
 
 function currentCommandLabel(): string {
   return commandLabelFromArgv(process.argv.slice(2));
+}
+
+/** Read a `--flag value` / `--flag=value` pair from raw argv (pre-Commander paths). */
+function takeFlagValue(args: string[], name: string): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === name) return args[i + 1];
+    if (arg.startsWith(`${name}=`)) return arg.slice(name.length + 1);
+  }
+  return undefined;
 }
 
 program
@@ -459,8 +473,8 @@ program
 
 program
   .command('sessions')
-  .description('Show the execution session dashboard')
-  .action(() => runHandler(() => inspectCommand()));
+  .description('List persisted sessions for this project')
+  .action(() => runHandler(() => sessionsCommand()));
 
 program
   .command('replay')
@@ -560,11 +574,19 @@ program.exitOverride();
       }
     }
 
-    const { replCommand } = await import('./commands/repl');
+    const { replCommand, parseForkSpec } = await import('./commands/repl');
     // Commander hasn't parsed yet on this path, so read the flags directly.
     const ask = hasCliFlag(userArgv, '--ask', '-a');
     const dryRun = hasCliFlag(userArgv, '--dry-run', '-n');
-    await replCommand(ask, dryRun);
+    const resumeId = takeFlagValue(userArgv, '--resume');
+    const forkRaw = takeFlagValue(userArgv, '--fork');
+    const fork = forkRaw ? parseForkSpec(forkRaw) : undefined;
+    await replCommand(ask, dryRun, {
+      continue: hasCliFlag(userArgv, '--continue'),
+      resumeId,
+      forkId: fork?.sessionId,
+      forkAtSeq: fork?.uptoSeq,
+    });
     return;
   }
 

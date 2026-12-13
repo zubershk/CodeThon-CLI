@@ -32,6 +32,7 @@ export { testGenCommand, testGenCommandWithFlags } from './test-gen';
 export { profileCommand } from './profile';
 export { checkpointCommand, checkpointCommandWithFlags } from './checkpoint';
 export { inspectCommand, replayCommand } from './journal';
+export { sessionsCommand } from './sessions';
 export { graphCommand } from './graph';
 export { memoryCommand } from './memory';
 export { onboardCommand } from './onboard';

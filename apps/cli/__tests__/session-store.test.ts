@@ -280,3 +280,50 @@ describe('SessionStore core (#71)', () => {
     }
   }, 120_000);
 });
+
+describe('SessionStore.forkSession (#77)', () => {
+  it('copies the full record sequence into a new session without touching the source', () => {
+    makeHome();
+    const store = new SessionStore('proj-key-fork');
+    const src = store.createSession({ kind: 'repl', title: 'original title' });
+    store.appendRecord(src.sessionId, 'message', { role: 'user', content: 'one' });
+    store.appendRecord(src.sessionId, 'message', { role: 'assistant', content: 'two' });
+    store.appendRecord(src.sessionId, 'usage', { promptTokens: 3 });
+
+    const fork = store.forkSession(src.sessionId);
+
+    expect(fork.sessionId).not.toBe(src.sessionId);
+    expect(fork.kind).toBe('repl');
+    expect(fork.title).toBe('original title');
+    const forkLoaded = store.loadSession(fork.sessionId)!;
+    expect(forkLoaded.records.map(r => r.type)).toEqual(['message', 'message', 'usage']);
+    expect(forkLoaded.records.map(r => r.seq)).toEqual([1, 2, 3]);
+
+    // Writes to the fork do not leak into the source.
+    store.appendRecord(fork.sessionId, 'message', { role: 'user', content: 'fork only' });
+    expect(store.loadSession(src.sessionId)!.records).toHaveLength(3);
+    expect(store.loadSession(fork.sessionId)!.records).toHaveLength(4);
+  });
+
+  it('forks at a message boundary (uptoSeq) and clamps beyond the tail', () => {
+    makeHome();
+    const store = new SessionStore('proj-key-fork-boundary');
+    const src = store.createSession({ kind: 'repl' });
+    for (const content of ['m1', 'm2', 'm3', 'm4']) {
+      store.appendRecord(src.sessionId, 'message', { role: 'user', content });
+    }
+
+    const partial = store.forkSession(src.sessionId, { uptoSeq: 2 });
+    const partialLoaded = store.loadSession(partial.sessionId)!;
+    expect(partialLoaded.records.map(r => (r.data as { content: string }).content)).toEqual(['m1', 'm2']);
+
+    const clamped = store.forkSession(src.sessionId, { uptoSeq: 999 });
+    expect(store.loadSession(clamped.sessionId)!.records).toHaveLength(4);
+  });
+
+  it('throws for an unknown source session', () => {
+    makeHome();
+    const store = new SessionStore('proj-key-fork-missing');
+    expect(() => store.forkSession('no-such-session')).toThrow(/not found/);
+  });
+});

@@ -14,7 +14,7 @@ function extractUrls(text: string): string[] {
   return matches ? [...new Set(matches)] : [];
 }
 
-export async function naturalLanguageCommand(input: string) {
+export async function naturalLanguageCommand(input: string, options?: { history?: LLMMessage[] }) {
   logger.section('CodeThon CLI — Query');
 
   const state = new StateManager();
@@ -95,6 +95,7 @@ If the user asks about something you don't know, ask if they want you to search 
     const messages: LLMMessage[] = [
       { role: 'system', content: systemContent },
       ...(instructions.block ? [{ role: 'user' as const, content: instructions.block }] : []),
+      ...(options?.history ?? []),
       { role: 'user', content: input },
     ];
 

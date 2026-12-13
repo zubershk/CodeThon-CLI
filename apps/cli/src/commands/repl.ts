@@ -25,10 +25,15 @@ import {
   clearCommand, diffCommand, analyticsCommand, analyzeCommand, buildCommand, autofixCommand, runCommand,
   executeCommand, doctorCommand, explainCommand, summarizeCommand, recoverCommand,
   gitCommand, testGenCommand, profileCommand, checkpointCommand, inspectCommand, replayCommand, graphCommand, memoryCommand, onboardCommand,
-  authAddCommand, authListCommand, authTestCommand, authSwitchCommand, authRemoveCommand, authLogoutCommand,
+  authAddCommand, authListCommand, authTestCommand, authSwitchCommand, authRemoveCommand, authLogoutCommand, sessionsCommand,
 } from './index';
 import { showCategorizedReplHelp } from '../utils/help';
 import { PromptCancelledError, promptConfirm, promptLine, resetSimplePromptSession } from '../utils/prompt';
+import type { LLMMessage } from '@codethon/llm-client';
+import { SessionStore, type LoadedSession } from '../sessions/session-store';
+import { ContextManager } from '../context/context-manager';
+import { getDefaultModelId } from '../llm/model-registry';
+import { buildStructuredCompactionSummary } from '../cil/job-loop';
 
 type ReplTraceKind = 'system' | 'command' | 'success' | 'warning' | 'error';
 
@@ -50,7 +55,7 @@ const CMD_HANDLERS: Record<string, (...a: any[]) => any> = {
   '/autofix': autofixCommand, '/status': statusCommand, '/memory': memoryCommand,
   '/analytics': analyticsCommand, '/graph': graphCommand,
   '/git': gitCommand, '/test': testGenCommand, '/profile': profileCommand,
-  '/checkpoint': checkpointCommand, '/sessions': inspectCommand, '/inspect': inspectCommand, '/replay': replayCommand,
+  '/checkpoint': checkpointCommand, '/sessions': sessionsCommand, '/inspect': inspectCommand, '/replay': replayCommand,
   '/auto': executeCommand, '/onboard': onboardCommand,
 };
 
@@ -71,7 +76,7 @@ const CT_HANDLERS: Record<string, { fn: (...a: any[]) => any; needsArg: boolean 
   explain: { fn: explainCommand, needsArg: true },
   git: { fn: gitCommand, needsArg: false }, test: { fn: testGenCommand, needsArg: false },
   profile: { fn: profileCommand, needsArg: false }, checkpoint: { fn: checkpointCommand, needsArg: false },
-  sessions: { fn: inspectCommand, needsArg: false }, inspect: { fn: inspectCommand, needsArg: false }, replay: { fn: replayCommand, needsArg: false },
+  sessions: { fn: sessionsCommand, needsArg: false }, inspect: { fn: inspectCommand, needsArg: false }, replay: { fn: replayCommand, needsArg: false },
   memory: { fn: memoryCommand, needsArg: false }, analytics: { fn: analyticsCommand, needsArg: false }, graph: { fn: graphCommand, needsArg: false },
   onboard: { fn: onboardCommand, needsArg: false },
   auth: { fn: authListCommand, needsArg: false },
@@ -186,6 +191,134 @@ async function invokeHandler(fn: (...args: any[]) => Promise<any>, args: any[]):
     throw e;
   }
 }
+export interface ReplSessionOptions {
+  continue?: boolean;
+  resumeId?: string;
+  forkId?: string;
+  forkAtSeq?: number;
+}
+
+export interface OpenReplSession {
+  store: SessionStore;
+  sessionId: string | null;
+  history: LLMMessage[];
+  created: boolean;
+  forkedFrom?: string;
+}
+
+let replSessionState: OpenReplSession | null = null;
+
+/** Parse a fork spec: `<session-id>` or `<session-id>@<seq>` (fork-at-message, OpenCode-style). */
+export function parseForkSpec(spec: string): { sessionId: string; uptoSeq?: number } {
+  const at = spec.lastIndexOf('@');
+  if (at > 0) {
+    const seq = Number.parseInt(spec.slice(at + 1), 10);
+    if (Number.isFinite(seq) && seq > 0) return { sessionId: spec.slice(0, at), uptoSeq: seq };
+  }
+  return { sessionId: spec };
+}
+
+export function historyFromSession(loaded: LoadedSession): LLMMessage[] {
+  const out: LLMMessage[] = [];
+  for (const rec of loaded.records) {
+    if (rec.type !== 'message') continue;
+    out.push({
+      role: rec.data.role === 'assistant' ? 'assistant' : 'user',
+      content: typeof rec.data.content === 'string' ? rec.data.content : '',
+    });
+  }
+  return out;
+}
+
+function latestReplSessionId(store: SessionStore): string | undefined {
+  const candidates = store.listSessions()
+    .filter(m => m.kind === 'repl')
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return candidates[0]?.sessionId;
+}
+
+/**
+ * Resolve the REPL session for this launch (#77): fork > resume >
+ * continue-latest-repl > fresh lazy session (created on first turn,
+ * titled from it). Throws when an explicit resume/fork id is unknown.
+ */
+export function openReplSession(options: ReplSessionOptions = {}, store: SessionStore = new SessionStore()): OpenReplSession {
+  if (options.forkId) {
+    const meta = store.forkSession(options.forkId, { uptoSeq: options.forkAtSeq });
+    const loaded = store.loadSession(meta.sessionId);
+    return { store, sessionId: meta.sessionId, history: loaded ? historyFromSession(loaded) : [], created: true, forkedFrom: options.forkId };
+  }
+  const resumeId = options.resumeId ?? (options.continue ? latestReplSessionId(store) : undefined);
+  if (resumeId) {
+    const loaded = store.loadSession(resumeId);
+    if (!loaded) throw new Error(`session not found: ${resumeId}`);
+    store.updateMeta(resumeId, { status: 'open' });
+    return { store, sessionId: resumeId, history: historyFromSession(loaded), created: false };
+  }
+  return { store, sessionId: null, history: [], created: false };
+}
+
+/** Persist one REPL exchange and append it to the in-memory history (auto-title on creation). */
+export function recordReplTurn(state: OpenReplSession, userText: string, assistantText: string): void {
+  if (!state.sessionId) {
+    const title = userText.trim().slice(0, 80);
+    const meta = state.store.createSession({ kind: 'repl', title: title || undefined });
+    state.sessionId = meta.sessionId;
+  }
+  state.store.appendRecord(state.sessionId, 'message', { role: 'user', content: userText });
+  state.store.appendRecord(state.sessionId, 'message', { role: 'assistant', content: assistantText });
+  state.history.push({ role: 'user', content: userText }, { role: 'assistant', content: assistantText });
+}
+
+/** Compact REPL history via the ContextManager budget + structured summarizer when over window; persists a compaction event. */
+export function compactReplHistoryIfNeeded(state: OpenReplSession): boolean {
+  if (state.history.length <= 8) return false;
+  const config = getLLMConfig();
+  const manager = new ContextManager({
+    provider: config.provider,
+    modelId: config.model || getDefaultModelId(config.provider),
+    outputReserveTokens: 4000,
+  });
+  if (!manager.needsCompaction(state.history)) return false;
+  const old = state.history.slice(0, -8);
+  const keep = state.history.slice(-8);
+  const goalText = (state.history.find(m => m.role === 'user')?.content ?? '(repl session)').slice(0, 200);
+  const { text, data } = buildStructuredCompactionSummary({
+    goal: goalText,
+    oldMessages: old,
+    snapshot: { artifacts: [], checks: [], errors: [], toolCount: 0 },
+    todos: [],
+  });
+  state.history = [{ role: 'assistant', content: text }, ...keep];
+  if (state.sessionId) {
+    try {
+      state.store.appendRecord(state.sessionId, 'compaction', {
+        at: new Date().toISOString(), goal: goalText, summary: text, ...data, droppedMessages: old.length,
+      });
+    } catch (err) {
+      console.error(`[codethon] warning: compaction record persistence failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return true;
+}
+
+function markReplSessionCompleted(): void {
+  if (replSessionState?.sessionId) {
+    try { replSessionState.store.updateMeta(replSessionState.sessionId, { status: 'completed' }); } catch { /* best effort */ }
+  }
+}
+
+async function runReplNlTurn(text: string) {
+  if (!replSessionState) replSessionState = openReplSession();
+  compactReplHistoryIfNeeded(replSessionState);
+  const result = await naturalLanguageCommand(text, { history: replSessionState.history });
+  const response = (result as { data?: { response?: unknown } | null }).data?.response;
+  if (result.success && typeof response === 'string' && response) {
+    recordReplTurn(replSessionState, text, response);
+  }
+  return result;
+}
+
 let lastSuggestionInput = '';
 
 const promptStr = `${chalk.hex('#dfff72').bold('CodeThon')} ${chalk.hex('#899691')('>')} `;
@@ -585,6 +718,7 @@ async function handleInput(input: string): Promise<void> {
     console.log('');
     logger.info('Goodbye.');
     console.log('');
+    markReplSessionCompleted();
     process.exit(0);
   }
   if (trimmed === '/') {
@@ -652,7 +786,7 @@ async function handleInput(input: string): Promise<void> {
       if (!(await ensureReplAiReady('AI request'))) {
         return;
       }
-      await invokeHandler(naturalLanguageCommand, [rest]);
+      await invokeHandler(() => runReplNlTurn(rest), []);
     }
   } else {
     const entry = getCommandByName(cmd);
@@ -673,6 +807,7 @@ async function handleInput(input: string): Promise<void> {
         console.log('');
         logger.info('Goodbye.');
         console.log('');
+        markReplSessionCompleted();
         process.exit(0);
       } else if (entry.name === 'build') {
         await invokeHandler(buildCommand, [args.join(' '), askMode, dryRunMode]);
@@ -706,7 +841,7 @@ async function handleInput(input: string): Promise<void> {
     if (!(await ensureReplAiReady('AI request'))) {
       return;
     }
-    await invokeHandler(naturalLanguageCommand, [trimmed]);
+    await invokeHandler(() => runReplNlTurn(trimmed), []);
   }
 }
 
@@ -890,6 +1025,7 @@ function handleKeypress(str: string, key: any): void {
     if (inputBuffer.length === 0) {
       console.log('');
       logger.info('Goodbye.');
+      markReplSessionCompleted();
       process.exit(0);
     }
     return;
@@ -1083,9 +1219,22 @@ function handleKeypress(str: string, key: any): void {
   }
 }
 
-export async function replCommand(ask = false, dryRun = false): Promise<void> {
+export async function replCommand(ask = false, dryRun = false, sessionOptions: ReplSessionOptions = {}): Promise<void> {
   askMode = ask;
   dryRunMode = dryRun;
+  try {
+    replSessionState = openReplSession(sessionOptions);
+    if (replSessionState.sessionId) {
+      const resumed = replSessionState.forkedFrom
+        ? `Forked session ${replSessionState.forkedFrom} → ${replSessionState.sessionId} (${replSessionState.history.length} message(s))`
+        : `Continuing session ${replSessionState.sessionId} (${replSessionState.history.length} message(s))`;
+      logger.info(resumed);
+      pushTrace('system', resumed);
+    }
+  } catch (err) {
+    logger.warn(err instanceof Error ? err.message : String(err));
+    replSessionState = openReplSession();
+  }
   theme.setMode(getThemeMode());
   if (replTrace.length === 0) {
     pushTrace('system', 'OLED workspace started. Type / for commands or ask in plain English.');
@@ -1094,6 +1243,7 @@ export async function replCommand(ask = false, dryRun = false): Promise<void> {
 
   if (shouldUseSimpleRepl()) {
     await simpleReplLoop();
+    markReplSessionCompleted();
     return;
   }
 
