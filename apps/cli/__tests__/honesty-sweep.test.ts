@@ -83,6 +83,34 @@ describe('README honesty guards (#109)', () => {
     }
   });
 
+  it('both READMEs document the P4 extensibility surface honestly', () => {
+    for (const rel of readmes) {
+      const text = readRepo(rel);
+      expect(text, rel).toContain('mcp.json');
+      expect(text, rel).toContain('Stdio transport only');
+      expect(text, rel).toContain('ct approvals');
+      expect(text, rel).toContain('CODETHON_BASE_URL');
+      expect(text, rel).toContain('task');
+      // Name scrub (#122 chore): the external reference name must not
+      // appear anywhere in tracked docs (built dynamically so this
+      // test file itself stays clean).
+      const forbidden = ['open', 'code'].join('');
+      expect(text.toLowerCase(), rel).not.toContain(forbidden);
+    }
+    const roadmap = readRepo('docs/ROADMAP.md');
+    expect(roadmap).toContain('| Complete | Extensibility:');
+    expect(roadmap.toLowerCase()).not.toContain(['open', 'code'].join(''));
+  });
+
+  it('help lists approvals (registry-driven) and index wires MCP + approvals', () => {
+    const text = captureConsoleLog(() => showCategorizedHelp());
+    expect(text).toContain('approvals');
+    const index = readRepo('apps/cli/src/index.ts');
+    expect(index).toContain("'approvals'");
+    const executeSrc = readRepo('apps/cli/src/commands/execute.ts');
+    expect(executeSrc).toContain('loadMcpServers');
+  });
+
   it('index.ts flag copy matches behavior (--tui no-op, --debug wired)', () => {
     const index = readRepo('apps/cli/src/index.ts');
     expect(index).toContain('accepted for compatibility (no-op');
