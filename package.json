@@ -2,6 +2,9 @@
   "name": "codethon-cli-workspace",
   "version": "0.2.0",
   "private": true,
+  "workspaces": [
+    "apps/cli"
+  ],
   "description": "CodeThon CLI — AI-native execution orchestration for hackathons",
   "scripts": {
     "build": "cd apps/cli && npm run build",
@@ -12,8 +15,7 @@
     "typecheck": "cd apps/cli && npm run typecheck",
     "smoke": "npm run build && node apps/cli/dist/index.js help",
     "pack:cli": "cd apps/cli && npm pack",
-    "clean": "if (Test-Path apps/cli/dist) { Remove-Item -Recurse -Force apps/cli/dist }",
-    "postinstall": "cd apps/cli && npm install"
+    "clean": "if (Test-Path apps/cli/dist) { Remove-Item -Recurse -Force apps/cli/dist }"
   },
   "engines": {
     "node": ">=20.0.0"
