@@ -6,7 +6,9 @@ import type { RuntimeEvent, RuntimeEventType } from '../events/types';
 import type { ExecutionContextSnapshot } from '../context/execution-context';
 import { ExecutionJournal } from '../journal/execution-journal';
 import type { ExecutionRunMeta } from '../journal/execution-journal';
-import { CheckpointStore } from '../checkpoints/checkpoint-store';
+import { SessionStore } from '../sessions/session-store';
+import type { SessionMeta, SessionStatus } from '../sessions/session-store';
+import { canonicalProjectKey } from '../utils/config';
 import { SessionManager } from '../sessions/session-manager';
 import type { JobResult, JobStatus } from '../cil/job-loop';
 import type { ToolCall, ToolResult } from '../cil/tools';
@@ -21,15 +23,19 @@ export interface AgentRuntimeOptions {
 export class AgentRuntime {
   readonly bus: RuntimeEventBus;
   readonly journal: ExecutionJournal;
-  readonly checkpointStore: CheckpointStore;
+  readonly sessionStore: SessionStore;
+  readonly sessionMeta: SessionMeta;
   readonly meta: ExecutionRunMeta;
+
+  get sessionId(): string { return this.sessionMeta.sessionId; }
   private readonly state = new AgentStateMachine();
   private completed = false;
 
   constructor(private readonly options: AgentRuntimeOptions) {
     this.meta = new SessionManager(options.cwd).create(options.command, options.goal);
     this.journal = new ExecutionJournal(options.cwd, this.meta);
-    this.checkpointStore = new CheckpointStore(options.cwd);
+    this.sessionStore = new SessionStore(canonicalProjectKey(options.cwd));
+    this.sessionMeta = this.sessionStore.createSession({ kind: 'run', title: options.goal });
     this.bus = new RuntimeEventBus(event => this.journal.append(event));
   }
 
@@ -89,6 +95,7 @@ export class AgentRuntime {
         this.transition('FAILED', status.error);
         this.emit('TASK_FAILED', status.error, { iteration: status.iteration + 1, data: { receipt: status.receipt } });
         this.journal.complete('failed', status.error);
+        this.markSessionStatus('failed');
         this.completed = true;
         return;
       }
@@ -103,7 +110,7 @@ export class AgentRuntime {
         data: { receipt: status.receipt },
       });
       this.journal.complete('completed', status.description || 'Task completed');
-      this.checkpointStore.clear();
+      this.markSessionStatus('completed');
       this.completed = true;
     }
   }
@@ -115,7 +122,7 @@ export class AgentRuntime {
       this.transition('COMPLETED', 'job loop returned success');
       this.emit('TASK_COMPLETED', result.summary || 'Task completed', { data: { receipt: result.receipt } });
       this.journal.complete('completed', result.summary || 'Task completed');
-      this.checkpointStore.clear();
+      this.markSessionStatus('completed');
       this.completed = true;
       return;
     }
@@ -130,6 +137,7 @@ export class AgentRuntime {
     this.emit('TASK_FAILED', result.summary || 'Task incomplete', { data: { errors: result.errors, receipt: result.receipt } });
     this.journal.complete('failed', result.summary || 'Task incomplete');
     this.saveCheckpoint('failed', { result });
+    this.markSessionStatus('failed');
     this.completed = true;
   }
 
@@ -139,6 +147,7 @@ export class AgentRuntime {
     this.emit('TASK_CANCELLED', reason);
     this.journal.complete('cancelled', reason);
     this.saveCheckpoint('cancelled', { reason });
+    this.markSessionStatus('cancelled');
     this.completed = true;
   }
 
@@ -194,6 +203,10 @@ export class AgentRuntime {
     }
   }
 
+  private markSessionStatus(status: SessionStatus): void {
+    try { this.sessionStore.updateMeta(this.sessionMeta.sessionId, { status }); } catch { /* best effort */ }
+  }
+
   private saveCheckpoint(reason: string, data: Record<string, unknown> = {}): void {
     const stateBeforeCheckpoint = this.state.current();
     this.transition('CHECKPOINTING', reason);
@@ -207,8 +220,17 @@ export class AgentRuntime {
       data,
     };
     const safeCheckpoint = redactValue(checkpoint) as typeof checkpoint;
-    this.journal.checkpoint(safeCheckpoint);
-    this.checkpointStore.save(safeCheckpoint);
+    try {
+      this.sessionStore.appendRecord(this.sessionMeta.sessionId, 'runtime-checkpoint', {
+        source: 'agent-runtime',
+        reason,
+        state: stateBeforeCheckpoint,
+        goal: this.options.goal,
+        data: safeCheckpoint.data,
+      });
+    } catch (err) {
+      console.error(`[codethon] warning: runtime checkpoint persistence failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
     this.emit('CHECKPOINT_CREATED', `Checkpoint saved: ${reason}`, { data: checkpoint });
     const isTerminal = stateBeforeCheckpoint === 'COMPLETED' || stateBeforeCheckpoint === 'FAILED' || stateBeforeCheckpoint === 'CANCELLED';
     if (stateBeforeCheckpoint !== 'CHECKPOINTING' && !isTerminal) {

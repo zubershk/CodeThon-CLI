@@ -1,15 +1,16 @@
 import type { CommandResult } from '@codethon/shared-types';
 import { JobLoop } from '../cil/job-loop';
-import type { JobStatus } from '../cil/job-loop';
+import type { CheckpointState, CompactionRecord, JobStatus, ResumeFromCheckpoint, TurnUsage } from '../cil/job-loop';
 import type { ToolCall, ToolResult } from '../cil/tools';
 import { listToolRegistrations } from '../cil/tools';
 import type { ExecutionReceipt, ExecutionSnapshot } from '../cil/execution-ledger';
 import { AgentRuntime } from '../runtime/agent-runtime';
 import { buildExecutionContextSnapshot, formatExecutionContextForPrompt, type ExecutionContextSnapshot } from '../context/execution-context';
+import { SessionStore } from '../sessions/session-store';
 import type { RuntimeEvent } from '../events/types';
 import { renderExecuteStart, renderRuntimeEventLine } from '../ui/supernova';
 import { V4WorkspaceRenderer } from '../tui/v4-workspace';
-import { getLLMConfig } from '../utils/config';
+import { canonicalProjectKey, getLLMConfig } from '../utils/config';
 import { logger } from '../utils';
 import { renderAgentOutput } from '../utils/render';
 import { TerminalRenderer } from '../ui/terminal-renderer';
@@ -19,6 +20,57 @@ import { stripAnsi, truncateText, wrapText } from '../ui/terminal-text';
 const HUMAN_TOOL: Record<string, string> = Object.fromEntries(
   listToolRegistrations().map(reg => [reg.name, reg.label]),
 );
+
+interface ExecuteResumeContext {
+  from: ResumeFromCheckpoint;
+  store: SessionStore;
+  sessionId: string;
+}
+
+/** JobLoop persistence wiring: checkpoint/usage/compaction events into the run's store session (#78). */
+function runSessionOptions(store: SessionStore, sessionId: string) {
+  return {
+    onCheckpoint: (state: CheckpointState) => store.appendRecord(sessionId, 'checkpoint', { source: 'jobloop', ...state }),
+    onUsageRecord: (usage: TurnUsage, iteration: number) => store.appendRecord(sessionId, 'usage', { ...usage, iteration }),
+    onCompaction: (record: CompactionRecord) => store.appendRecord(sessionId, 'compaction', { ...record }),
+  };
+}
+
+function sumUsageRecords(store: SessionStore, sessionId: string): TurnUsage {
+  const totals: TurnUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, costUsd: 0, estimated: false };
+  const loaded = store.loadSession(sessionId);
+  if (!loaded) return totals;
+  for (const rec of loaded.records) {
+    if (rec.type !== 'usage') continue;
+    totals.promptTokens += typeof rec.data.promptTokens === 'number' ? rec.data.promptTokens : 0;
+    totals.completionTokens += typeof rec.data.completionTokens === 'number' ? rec.data.completionTokens : 0;
+    totals.totalTokens += typeof rec.data.totalTokens === 'number' ? rec.data.totalTokens : 0;
+    totals.costUsd += typeof rec.data.costUsd === 'number' ? rec.data.costUsd : 0;
+    if (rec.data.estimated === true) totals.estimated = true;
+  }
+  return totals;
+}
+
+function resolveExecuteResume(store: SessionStore, sessionId?: string): ExecuteResumeContext | null {
+  const checkpoint = sessionId
+    ? JobLoop.loadStoredCheckpoint(store, sessionId)
+    : JobLoop.findLatestResumableRunSession(store);
+  if (!checkpoint) return null;
+  return {
+    store,
+    sessionId: checkpoint.sessionId,
+    from: {
+      conversation: checkpoint.conversation,
+      iteration: checkpoint.iteration,
+      snapshot: checkpoint.snapshot,
+      usage: sumUsageRecords(store, checkpoint.sessionId),
+    },
+  };
+}
+
+function markRunSession(store: SessionStore, sessionId: string, success: boolean): void {
+  try { store.updateMeta(sessionId, { status: success ? 'completed' : 'failed' }); } catch { /* best effort */ }
+}
 
 const MIN_RENDER_WIDTH = 72;
 const MIN_RENDER_HEIGHT = 24;
@@ -912,11 +964,15 @@ async function executeLineMode(
   modelLabel: string,
   contextSnapshot: ExecutionContextSnapshot,
   promptContext: string,
+  resume?: ExecuteResumeContext,
 ): Promise<CommandResult> {
   const maxIterations = 40;
-  const loop = new JobLoop(process.cwd(), maxIterations, askMode, dryRun);
-  loop.setExecutionContext(promptContext);
   const runtime = new AgentRuntime({ cwd: process.cwd(), command: 'execute', goal });
+  const loop = new JobLoop(
+    process.cwd(), maxIterations, askMode, dryRun, false, {},
+    runSessionOptions(resume?.store ?? runtime.sessionStore, resume?.sessionId ?? runtime.sessionId),
+  );
+  loop.setExecutionContext(promptContext);
   const startMs = Date.now();
   let interruptCount = 0;
   let lastInterruptAt = 0;
@@ -991,9 +1047,11 @@ async function executeLineMode(
           lastPlannerPulse = now;
         }
       },
+      resume?.from,
     );
 
     runtime.complete(result);
+    if (resume) markRunSession(resume.store, resume.sessionId, result.success);
     logger.divider();
     notifyExecutionResult(result);
     printFinalReceipt(result, runtime.journalPathForDisplay());
@@ -1018,11 +1076,15 @@ async function executeV4WorkspaceMode(
   providerLabel: string,
   contextSnapshot: ExecutionContextSnapshot,
   promptContext: string,
+  resume?: ExecuteResumeContext,
 ): Promise<CommandResult> {
   const maxIterations = 40;
-  const loop = new JobLoop(process.cwd(), maxIterations, askMode, dryRun);
-  loop.setExecutionContext(promptContext);
   const runtime = new AgentRuntime({ cwd: process.cwd(), command: 'execute', goal });
+  const loop = new JobLoop(
+    process.cwd(), maxIterations, askMode, dryRun, false, {},
+    runSessionOptions(resume?.store ?? runtime.sessionStore, resume?.sessionId ?? runtime.sessionId),
+  );
+  loop.setExecutionContext(promptContext);
   const workspace = new V4WorkspaceRenderer({
     sessionId: runtime.meta.runId,
     goal,
@@ -1080,7 +1142,7 @@ async function executeV4WorkspaceMode(
   const started = workspace.start(cancelExecution);
   if (!started) {
     cleanupSignalHandlers();
-    return executeLineMode(goal, askMode, dryRun, modelLabel, contextSnapshot, promptContext);
+    return executeLineMode(goal, askMode, dryRun, modelLabel, contextSnapshot, promptContext, resume);
   }
 
   const unsubscribe = runtime.bus.subscribe(event => workspace.applyEvent(event));
@@ -1110,9 +1172,11 @@ async function executeV4WorkspaceMode(
           lastPlannerPulse = now;
         }
       },
+      resume?.from,
     );
 
     runtime.complete(result);
+    if (resume) markRunSession(resume.store, resume.sessionId, result.success);
     workspace.finish(result);
     await new Promise(resolve => setTimeout(resolve, 900));
     workspace.stop();
@@ -1130,7 +1194,31 @@ async function executeV4WorkspaceMode(
   }
 }
 
-export async function executeCommand(goal: string, askMode = false, dryRun = false, tuiPreference = true): Promise<CommandResult> {
+export async function executeCommand(
+  goal: string,
+  askMode = false,
+  dryRun = false,
+  tuiPreference = true,
+  resume?: { sessionId?: string },
+): Promise<CommandResult> {
+  let resumeContext: ExecuteResumeContext | undefined;
+  if (resume) {
+    const store = new SessionStore(canonicalProjectKey(process.cwd()));
+    const resolved = resolveExecuteResume(store, resume.sessionId);
+    if (!resolved) {
+      return {
+        success: false,
+        message: resume.sessionId
+          ? `No resumable checkpoint for session ${resume.sessionId} (missing or already completed).`
+          : 'No resumable execution session found. Run a new execution first.',
+      };
+    }
+    resumeContext = resolved;
+    if (!goal) goal = JobLoop.loadStoredCheckpoint(store, resolved.sessionId)?.goal ?? '';
+    if (!goal) {
+      return { success: false, message: 'Resumable session has no recorded goal. Start a new execution instead.' };
+    }
+  }
   if (!goal) {
     process.stderr.write(`${theme.style('Error: No goal specified.', 'error')} Usage: /execute <goal> inside ct, or ct execute <goal> from your shell\n`);
     return { success: false, message: 'No goal specified' };
@@ -1143,15 +1231,20 @@ export async function executeCommand(goal: string, askMode = false, dryRun = fal
   const promptContext = formatExecutionContextForPrompt(contextSnapshot);
 
   if (shouldUseV4Workspace(tuiPreference)) {
-    return executeV4WorkspaceMode(goal, askMode, dryRun, modelLabel, providerLabel, contextSnapshot, promptContext);
+    return executeV4WorkspaceMode(goal, askMode, dryRun, modelLabel, providerLabel, contextSnapshot, promptContext, resumeContext);
   }
 
   if (!shouldUseFullscreenRenderer()) {
-    return executeLineMode(goal, askMode, dryRun, modelLabel, contextSnapshot, promptContext);
+    return executeLineMode(goal, askMode, dryRun, modelLabel, contextSnapshot, promptContext, resumeContext);
   }
 
   const maxIterations = 40;
-  const loop = new JobLoop(process.cwd(), maxIterations, askMode, dryRun);
+  const runStore = resumeContext?.store ?? new SessionStore(canonicalProjectKey(process.cwd()));
+  const runSessionId = resumeContext?.sessionId ?? runStore.createSession({ kind: 'run', title: goal }).sessionId;
+  const loop = new JobLoop(
+    process.cwd(), maxIterations, askMode, dryRun, false, {},
+    runSessionOptions(runStore, runSessionId),
+  );
   loop.setExecutionContext(promptContext);
   const renderer = new TerminalRenderer();
   const view = {
@@ -1364,6 +1457,7 @@ export async function executeCommand(goal: string, askMode = false, dryRun = fal
         view.assistantBuffer = streamBuffer;
         scheduleRender();
       },
+      resumeContext?.from,
     );
 
     scheduleRender(true);
@@ -1373,6 +1467,7 @@ export async function executeCommand(goal: string, askMode = false, dryRun = fal
   }
 
   if (!result) {
+    markRunSession(runStore, runSessionId, false);
     return { success: false, message: 'Execution failed before result was produced' };
   }
 
@@ -1388,6 +1483,7 @@ export async function executeCommand(goal: string, askMode = false, dryRun = fal
     renderAgentOutput(result.summary);
   }
   console.log('');
+  markRunSession(runStore, runSessionId, result.success);
 
   return {
     success: result.success,

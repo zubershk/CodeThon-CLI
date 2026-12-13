@@ -84,6 +84,14 @@ export class ExecutionLedger {
     });
   }
 
+  /** Hydrate from a persisted snapshot when resuming a run (#78), so already-verified steps are not repeated. */
+  seedFromSnapshot(snapshot: ExecutionSnapshot): void {
+    this.artifacts.push(...snapshot.artifacts.map(a => ({ ...a })));
+    this.checks.push(...snapshot.checks.map(c => ({ ...c })));
+    this.errors.push(...snapshot.errors);
+    this.toolCount += snapshot.toolCount;
+  }
+
   snapshot(): ExecutionSnapshot {
     return {
       artifacts: [...this.artifacts],

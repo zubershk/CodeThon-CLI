@@ -3,7 +3,6 @@ import os from 'os';
 import path from 'path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExecutionJournal } from '../src/journal/execution-journal';
-import { CheckpointStore } from '../src/checkpoints/checkpoint-store';
 import { writeFileAtomic } from '../src/utils/file-utils';
 import { getSessionProjectId, setSessionProjectId } from '../src/utils/config';
 
@@ -63,15 +62,9 @@ describe('ExecutionJournal corruption tolerance', () => {
   });
 });
 
-describe('CheckpointStore corruption tolerance', () => {
-  it('loadLatest() returns null instead of throwing on corrupt JSON', () => {
-    const store = new CheckpointStore(cwd);
-    const file = path.join(cwd, '.codethon', 'latest-runtime-checkpoint.json');
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, '{corrupt', 'utf-8');
-    expect(store.loadLatest()).toBeNull();
-  });
-});
+// CheckpointStore was deleted by the #78 convergence (session-store events
+// are the single checkpoint write path); its corruption tolerance is now
+// covered by the SessionStore suite (torn-tail/meta quarantine tests).
 
 describe('sessions.json corruption', () => {
   it('backs up the corrupt file before the next save discards its mappings', () => {
