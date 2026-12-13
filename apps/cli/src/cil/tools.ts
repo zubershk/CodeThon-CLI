@@ -2,7 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
 import { sanitizeEnv } from '../utils/env';
-import { requireApproval, showDiffAndApprove } from '../utils/approval';
+import { buildFileDiffApproval } from '../utils/approval';
+import { CliApprovalPort, type ApprovalPort } from '../utils/approval-port';
 
 /** LLM-supplied command timeouts are untrusted input: default 30s, clamp to [1s, 300s]. */
 export function clampCommandTimeout(value: unknown): number {
@@ -251,11 +252,13 @@ export class ToolExecutor {
   private askMode: boolean;
   private dryRun: boolean;
   private todos: TodoItem[] = [];
+  private readonly approvalPort: ApprovalPort;
 
-  constructor(projectRoot: string, askMode = false, dryRun = false) {
+  constructor(projectRoot: string, askMode = false, dryRun = false, approvalPort?: ApprovalPort) {
     this.projectRoot = path.resolve(projectRoot);
     this.askMode = askMode;
     this.dryRun = dryRun;
+    this.approvalPort = approvalPort ?? new CliApprovalPort();
   }
 
   private handlers(): Record<string, (call: ToolCall) => Promise<ToolResult>> {
@@ -431,7 +434,11 @@ export class ToolExecutor {
 
     const protectedPath = isProtectedRelPath(this.relForPolicyCheck(filePath));
     if (protectedPath || this.askMode) {
-      const approved = await showDiffAndApprove(filePath, call.args.content);
+      const diff = buildFileDiffApproval(filePath, call.args.content);
+      const approved = await this.approvalPort.request({
+        id: call.id, tool: 'write_file', permission: 'write', risk: diff.risk,
+        targetPath: filePath, description: diff.description, details: diff.details, diffSummary: diff.diffSummary,
+      }, this.abortSignal);
       if (!approved) {
         return {
           id: call.id,
@@ -497,7 +504,11 @@ export class ToolExecutor {
 
     const protectedPath = isProtectedRelPath(this.relForPolicyCheck(filePath));
     if (protectedPath || this.askMode) {
-      const approved = await showDiffAndApprove(filePath, proposed);
+      const diff = buildFileDiffApproval(filePath, proposed);
+      const approved = await this.approvalPort.request({
+        id: call.id, tool: 'edit_file', permission: 'write', risk: diff.risk,
+        targetPath: filePath, description: diff.description, details: diff.details, diffSummary: diff.diffSummary,
+      }, this.abortSignal);
       if (!approved) {
         return {
           id: call.id,
@@ -763,12 +774,13 @@ export class ToolExecutor {
     }
 
     if (this.askMode) {
-      const approved = await requireApproval({
-        type: 'command',
+      const approved = await this.approvalPort.request({
+        id: call.id, tool: 'run_command', permission: 'execute',
+        risk: cmd.startsWith('rm ') || cmd.startsWith('sudo ') ? 'high' : 'medium',
+        command: cmd,
         description: cmd.slice(0, 120),
         details: `Directory: ${this.projectRoot}\nTimeout: ${timeout}ms`,
-        risk: cmd.startsWith('rm ') || cmd.startsWith('sudo ') ? 'high' : 'medium',
-      });
+      }, this.abortSignal);
       if (!approved) {
         return { id: call.id, tool: call.tool, output: '', error: 'Command rejected by user (--ask mode)' };
       }

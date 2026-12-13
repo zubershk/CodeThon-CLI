@@ -4,6 +4,7 @@ import type { JobResult } from '../cil/job-loop';
 import { stageForEvent } from '../ui/supernova';
 import { stripAnsi, truncateText } from '../ui/terminal-text';
 import { theme } from '../ui/theme';
+import type { ApprovalPortRequest } from '../utils/approval-port';
 
 /**
  * Scrollback presenter (P3-02, ADR 0001): the single run renderer.
@@ -114,6 +115,26 @@ export class ScrollbackPresenter {
     const clean = scrubToolMarkup(this.tokenBuffer);
     this.tokenBuffer = '';
     if (clean) this.writeLine(clean);
+  }
+
+  /** Live approval prompt (P3-08): the answer itself is read by the run input arbiter, not the presenter. */
+  renderApprovalRequest(req: ApprovalPortRequest): void {
+    const lines: Array<string | null> = [
+      `  ◆ Approval needed — ${req.tool} (${req.risk})`,
+      req.targetPath ? `  ${truncateText(req.targetPath, 100)}` : null,
+      req.command ? `  $ ${truncateText(req.command, 100)}` : null,
+      ...(req.diffSummary ? req.diffSummary.split('\n').slice(0, 30).map(l => `  │ ${l}`) : []),
+      '  [y] approve · anything else rejects',
+    ];
+    this.writeBlock(lines.filter(Boolean).join('\n') + '\n');
+  }
+
+  renderSteeringQueued(text: string): void {
+    this.writeLine(`◆ Steering queued (takes effect at next step): ${truncateText(scrubToolMarkup(text), 80)}`);
+  }
+
+  renderSteeringRejected(text: string): void {
+    this.writeLine(`◆ Steering rejected (queue full or too long): ${truncateText(scrubToolMarkup(text), 80)}`);
   }
 
   renderReceipt(result: JobResult, journalPath: string): void {

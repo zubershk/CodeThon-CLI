@@ -1,3 +1,4 @@
+import readline from 'readline';
 import type { CommandResult } from '@codethon/shared-types';
 import { JobLoop } from '../cil/job-loop';
 import type { CheckpointState, CompactionRecord, JobStatus, ResumeFromCheckpoint, TurnUsage } from '../cil/job-loop';
@@ -138,7 +139,14 @@ async function executeLineMode(
   const runtime = new AgentRuntime({ cwd: process.cwd(), command: 'execute', goal });
   const loop = new JobLoop(
     process.cwd(), maxIterations, askMode, dryRun, false, {},
-    runSessionOptions(resume?.store ?? runtime.sessionStore, resume?.sessionId ?? runtime.sessionId),
+    {
+      ...runSessionOptions(resume?.store ?? runtime.sessionStore, resume?.sessionId ?? runtime.sessionId),
+      approvalPort: runtime.approvalPort,
+      onSteeringEvent: (kind, text) => {
+        if (kind === 'queued') runtime.emitSteeringQueued(text);
+        else runtime.emitSteeringInjected(text);
+      },
+    },
   );
   loop.setExecutionContext(promptContext);
   const startMs = Date.now();
@@ -192,6 +200,21 @@ async function executeLineMode(
   runtime.start();
   runtime.contextBuilt(contextSnapshot);
 
+  // Single stdin arbiter for the run (#101 approvals + #103 steering):
+  // lines answer a pending approval first, otherwise queue as steering.
+  runtime.attachPresenter(presenter);
+  const inputReader = process.stdin.isTTY ? readline.createInterface({ input: process.stdin, terminal: false }) : null;
+  if (inputReader) {
+    runtime.attachInputArbiter();
+    inputReader.on('line', (line: string) => {
+      if (runtime.answerPendingApproval(line)) return;
+      const text = line.trim();
+      if (!text) return;
+      if (loop.enqueueSteering(text)) presenter.renderSteeringQueued(text);
+      else presenter.renderSteeringRejected(text);
+    });
+  }
+
   try {
     const result = await loop.execute(
       goal,
@@ -233,6 +256,9 @@ async function executeLineMode(
       data: result as unknown as Record<string, unknown>,
     };
   } finally {
+    inputReader?.close();
+    runtime.detachInputArbiter();
+    runtime.attachPresenter(null);
     unsubscribe();
     cleanupSignalHandlers();
   }
