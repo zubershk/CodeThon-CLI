@@ -1,6 +1,7 @@
 import { createProvider } from '@codethon/llm-client';
 import type { LLMMessage } from '@codethon/llm-client';
-import { getLLMConfig, validateProviderConfig } from '../utils/config';
+import { canonicalProjectKey, getLLMConfig, validateProviderConfig } from '../utils/config';
+import { loadProjectInstructions } from '../context/instruction-loader';
 import { StateManager } from '../cil/state-manager';
 import { logger, createSpinner } from '../utils';
 import { streamMarkdownResponse } from '../utils/llm-stream';
@@ -88,8 +89,12 @@ Respond naturally but be concise and actionable. Use markdown formatting.
 
 If the user asks about something you don't know, ask if they want you to search the web or crawl a specific URL.`;
 
+    // Project instructions ride as a delimited DATA user block, never
+    // interpolated into the system prompt (#76).
+    const instructions = loadProjectInstructions(canonicalProjectKey());
     const messages: LLMMessage[] = [
       { role: 'system', content: systemContent },
+      ...(instructions.block ? [{ role: 'user' as const, content: instructions.block }] : []),
       { role: 'user', content: input },
     ];
 

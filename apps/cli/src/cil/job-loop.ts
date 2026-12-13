@@ -20,6 +20,7 @@ import { redactSecrets, redactValue } from '../security/redact';
 import { buildTextToolPromptSection, parseTextToolCalls } from './text-tool-protocol';
 import { ProviderError, isAbortError } from '../llm/providers/errors';
 import { buildExecutionContextSnapshot } from '../context/execution-context';
+import { loadProjectInstructions, renderInstructionsBlock } from '../context/instruction-loader';
 
 export interface JobStatus {
   iteration: number;
@@ -350,6 +351,8 @@ export class JobLoop {
   private costUsedUsd = 0;
   private usageEstimated = false;
   private contextManager: ContextManager | null = null;
+  private pinnedInstructions: string | null = null;
+  private pinnedInstructionFiles: string[] = [];
   private ledger: ExecutionLedger | null = null;
   private injectedExecutionContext = '';
 
@@ -580,11 +583,40 @@ export class JobLoop {
    * injected instructions re-asserted verbatim (the #76 pinning seam).
    * Returns null when there is nothing worth injecting.
    */
+  /** Repo-relative dirs of files written so far, for nested instruction discovery at refresh. */
+  private artifactDirs(): string[] {
+    const root = this.executor.getProjectRoot();
+    const dirs = new Set<string>();
+    for (const artifact of this.executionLedger().snapshot().artifacts) {
+      const relRaw = path.isAbsolute(artifact.path) ? path.relative(root, artifact.path) : artifact.path;
+      const rel = relRaw.replace(/\\/g, '/');
+      if (!rel || rel.startsWith('..')) continue;
+      const dir = path.posix.dirname(rel);
+      if (dir && dir !== '.') dirs.add(dir);
+    }
+    return [...dirs].slice(0, 5);
+  }
+
   private async buildRefreshedContextBlock(): Promise<string | null> {
     try {
       const snapshot = await buildExecutionContextSnapshot(this.goal, this.executor.getProjectRoot());
-      const hasPinned = this.injectedExecutionContext.trim().length > 0;
-      if (!snapshot.changedFiles.length && !snapshot.scripts.length && !snapshot.keyFiles.length && !hasPinned) {
+      const pinnedParts: string[] = [];
+      if (this.pinnedInstructions) {
+        pinnedParts.push(this.pinnedInstructions);
+        const nestedDirs = this.artifactDirs();
+        if (nestedDirs.length) {
+          const extra = loadProjectInstructions(this.executor.getProjectRoot(), { nestedDirs })
+            .sections.filter(s => !this.pinnedInstructionFiles.includes(s.relativePath));
+          if (extra.length) pinnedParts.push(renderInstructionsBlock(extra));
+        }
+      } else {
+        const fresh = loadProjectInstructions(this.executor.getProjectRoot(), { nestedDirs: this.artifactDirs() });
+        if (fresh.block) pinnedParts.push(fresh.block);
+      }
+      if (this.injectedExecutionContext.trim().length > 0) {
+        pinnedParts.push(`Pinned instructions:\n${this.injectedExecutionContext}`);
+      }
+      if (!snapshot.changedFiles.length && !snapshot.scripts.length && !snapshot.keyFiles.length && !pinnedParts.length) {
         return null;
       }
       const cap = (items: string[], n: number): string =>
@@ -595,7 +627,7 @@ export class JobLoop {
         `Changed files: ${snapshot.changedFiles.length ? cap(snapshot.changedFiles, 20) : 'none'}`,
         snapshot.scripts.length ? `Package scripts: ${cap(snapshot.scripts, 12)}` : null,
         snapshot.keyFiles.length ? `Key files: ${cap(snapshot.keyFiles, 14)}` : null,
-        hasPinned ? `Pinned instructions:\n${this.injectedExecutionContext}` : null,
+        pinnedParts.length ? pinnedParts.join('\n\n') : null,
         '</REFRESHED_CONTEXT>',
       ];
       return lines.filter(Boolean).join('\n');
@@ -762,8 +794,12 @@ export class JobLoop {
       return { success: false, iterations: 0, summary: msg, errors, elapsed: 0, usage: this.usageSnapshot() };
     }
 
+    const instructions = loadProjectInstructions(this.executor.getProjectRoot());
+    this.pinnedInstructions = instructions.block;
+    this.pinnedInstructionFiles = instructions.files.map(f => f.relativePath);
     this.projectContext = [
       await this.buildProjectContext(),
+      instructions.block,
       this.injectedExecutionContext,
     ].filter(Boolean).join('\n\n');
 
