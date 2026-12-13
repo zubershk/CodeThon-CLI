@@ -7,7 +7,7 @@ npm install -g codethon-cli
 ct
 ```
 
-Current package: `codethon-cli@1.1.0`
+Current package: `codethon-cli` (latest version: https://www.npmjs.com/package/codethon-cli)
 
 ## What It Is
 
@@ -49,7 +49,7 @@ ct
 
 Requirements:
 
-- Node.js 18 or newer
+- Node.js 20 or newer
 - Git for repository-aware workflows
 - one hosted provider API key or a local model server
 
