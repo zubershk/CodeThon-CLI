@@ -195,7 +195,6 @@ export function toProviderToolDefinitions(): ProviderToolDefinition[] {
     },
   }));
 }
-
 export type ToolPermission = 'read' | 'write' | 'execute' | 'network' | 'interaction';
 
 export interface ToolRegistration extends ToolDef {
