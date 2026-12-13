@@ -4,7 +4,7 @@ import path from 'path';
 import { canonicalProjectKey } from '../utils/config';
 import { warnCorrupt, writeFileAtomic } from '../utils/file-utils';
 import { getCodeThonHome } from '../utils/home';
-import { redactValue } from '../security/redact';
+import { redactSecrets, redactValue } from '../security/redact';
 
 /**
  * Versioned append-only session store (P2 core, issue #71).
@@ -107,8 +107,8 @@ export class SessionStore {
         schema: SESSION_SCHEMA_VERSION,
         sessionId,
         projectKey: this.projectKey,
-        kind: options.kind ?? 'session',
-        title: options.title ?? null,
+        kind: redactSecrets(options.kind ?? 'session'),
+        title: options.title ? redactSecrets(options.title) : null,
         status: options.status ?? 'open',
         createdAt: now,
         updatedAt: now,
@@ -197,8 +197,8 @@ export class SessionStore {
     return this.withLock(sessionId, () => {
       const meta = this.readMeta(sessionId);
       if (!meta) throw new Error(`session not found: ${sessionId}`);
-      if (patch.kind !== undefined) meta.kind = patch.kind;
-      if (patch.title !== undefined) meta.title = patch.title;
+      if (patch.kind !== undefined) meta.kind = redactSecrets(patch.kind);
+      if (patch.title !== undefined) meta.title = patch.title ? redactSecrets(patch.title) : null;
       if (patch.status !== undefined) meta.status = patch.status;
       meta.updatedAt = new Date().toISOString();
       this.writeMeta(meta);
@@ -290,62 +290,76 @@ export class SessionStore {
     }
   }
 
-  private acquireLock(sessionId: string): string {
-    fs.mkdirSync(this.projectDir, { recursive: true });
-    const lockPath = this.lockPath(sessionId);
-    const token = `${process.pid}-${crypto.randomBytes(8).toString('hex')}`;
-    const deadline = Date.now() + this.lockTimeoutMs;
-    for (;;) {
-      try {
-        const fd = fs.openSync(lockPath, 'wx');
-        try {
-          fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, token, acquiredAt: new Date().toISOString() }), 'utf-8');
-        } finally {
-          fs.closeSync(fd);
-        }
-        return token;
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-      }
-      // Best-effort stale recovery: a lock untouched for staleLockMs is
-      // presumed abandoned by a dead holder. Re-stat right before unlink
-      // narrows the race with a waiter that just recreated it.
-      try {
-        const before = fs.statSync(lockPath);
-        if (Date.now() - before.mtimeMs > this.staleLockMs) {
-          const after = fs.statSync(lockPath);
-          if (after.mtimeMs === before.mtimeMs && after.ino === before.ino) {
-            try { fs.unlinkSync(lockPath); } catch { /* another waiter won */ }
-          }
-          continue;
-        }
-      } catch {
-        continue;
-      }
-      if (Date.now() >= deadline) {
-        throw new Error(`timed out waiting for session lock (${sessionId})`);
-      }
-      // Synchronous backoff: lock holds are a single append + meta write.
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
-    }
-  }
-
-  private releaseLock(sessionId: string, token: string): void {
-    const lockPath = this.lockPath(sessionId);
-    try {
-      const raw = JSON.parse(fs.readFileSync(lockPath, 'utf-8')) as { token?: unknown };
-      if (raw && raw.token === token) fs.unlinkSync(lockPath);
-    } catch {
-      // Lock already gone or replaced; never delete another holder's lock.
-    }
-  }
 
   private withLock<T>(sessionId: string, fn: () => T): T {
-    const token = this.acquireLock(sessionId);
+    return withLockFile(this.lockPath(sessionId), fn, {
+      staleLockMs: this.staleLockMs,
+      lockTimeoutMs: this.lockTimeoutMs,
+    });
+  }
+}
+
+/**
+ * Run fn under an exclusive lockfile at lockPath (created with 'wx'),
+ * released token-checked in a finally. Stale locks untouched for
+ * staleLockMs are presumed abandoned and recovered best-effort.
+ * Shared by SessionStore (per-session locks) and the legacy migration
+ * (per-project migration lock).
+ */
+export function withLockFile<T>(lockPath: string, fn: () => T, options: SessionStoreOptions = {}): T {
+  const token = acquireLockFile(lockPath, options.staleLockMs ?? 30_000, options.lockTimeoutMs ?? 5_000);
+  try {
+    return fn();
+  } finally {
+    releaseLockFile(lockPath, token);
+  }
+}
+
+function acquireLockFile(lockPath: string, staleLockMs: number, lockTimeoutMs: number): string {
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+  const token = `${process.pid}-${crypto.randomBytes(8).toString('hex')}`;
+  const deadline = Date.now() + lockTimeoutMs;
+  for (;;) {
     try {
-      return fn();
-    } finally {
-      this.releaseLock(sessionId, token);
+      const fd = fs.openSync(lockPath, 'wx');
+      try {
+        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, token, acquiredAt: new Date().toISOString() }), 'utf-8');
+      } finally {
+        fs.closeSync(fd);
+      }
+      return token;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
     }
+    // Best-effort stale recovery: a lock untouched for staleLockMs is
+    // presumed abandoned by a dead holder. Re-stat right before unlink
+    // narrows the race with a waiter that just recreated it.
+    try {
+      const before = fs.statSync(lockPath);
+      if (Date.now() - before.mtimeMs > staleLockMs) {
+        const after = fs.statSync(lockPath);
+        if (after.mtimeMs === before.mtimeMs && after.ino === before.ino) {
+          try { fs.unlinkSync(lockPath); } catch { /* another waiter won */ }
+        }
+        continue;
+      }
+    } catch {
+      continue;
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(`timed out waiting for lock (${lockPath})`);
+    }
+    // Synchronous backoff: lock holds are short (one append + meta write,
+    // or one migration pass).
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+  }
+}
+
+function releaseLockFile(lockPath: string, token: string): void {
+  try {
+    const raw = JSON.parse(fs.readFileSync(lockPath, 'utf-8')) as { token?: unknown };
+    if (raw && raw.token === token) fs.unlinkSync(lockPath);
+  } catch {
+    // Lock already gone or replaced; never delete another holder's lock.
   }
 }

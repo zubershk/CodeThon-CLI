@@ -75,14 +75,25 @@ function loadDotenv(startDir: string): void {
 loadDotenv(process.cwd());
 
 // Auto-detect repo root and restore session context
-import { getLLMConfig, getRepoRoot, getSessionProjectId, getThemeMode, validateProviderConfig } from './utils/config';
+import { getLLMConfig, getRepoRoot, getThemeMode, validateProviderConfig } from './utils/config';
+import { migrateLegacyStores } from './sessions/legacy-migration';
 import { printActionHints, printHero } from './utils/experience';
 import { commandLabelFromArgv, findScopedCommandSuggestions, firstPositionalArg, formatCliUsage, hasCliFlag } from './utils/command-registry';
 import { theme } from './ui/theme';
 import { renderCommandWorkspaceSummary, shouldRenderCommandWorkspace } from './tui/ink-command-workspace';
 const repoRoot = getRepoRoot();
-if (repoRoot && !getSessionProjectId(repoRoot)) {
-  // No active session for this repo — that's fine, new repos have no state
+if (repoRoot) {
+  // One-time (idempotent) import of legacy journals/checkpoints/project
+  // state into the session store for this project (#72). Never blocks
+  // startup: failures warn, and the legacy stores remain readable.
+  try {
+    const report = migrateLegacyStores({ projectKey: repoRoot });
+    if (report.recordsAppended > 0 || report.quarantined.length > 0) {
+      console.error(`[codethon] migrated ${report.recordsAppended} legacy record(s) into the session store${report.quarantined.length ? ` (${report.quarantined.length} quarantined)` : ''}`);
+    }
+  } catch (err) {
+    console.error(`[codethon] warning: legacy session migration skipped: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 const shutdown = new GracefulShutdown();
