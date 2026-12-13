@@ -5,7 +5,9 @@ import { getDefaultModelId, getModelInfo } from '../llm/model-registry';
 import { estimateTokens } from '../llm/token-counter';
 import { ContextManager, estimateMessagesTokens } from '../context/context-manager';
 import type { ProviderType } from '../llm/providers/index';
-import { ToolExecutor, toProviderToolDefinitions, isParallelSafeTool } from './tools';
+import { ToolExecutor } from './tools';
+import { McpToolManager } from '../mcp/mcp-manager';
+import type { McpServerConfig } from '../mcp/mcp-config';
 import type { ToolCall, ToolResult } from './tools';
 import { searchWeb, crawlUrl } from '../utils/web-search';
 import { ProjectAnalyzer } from '../agents/project-analyzer';
@@ -112,6 +114,8 @@ export interface JobLoopOptions {
   approvalPort?: ApprovalPort;
   /** Steering lifecycle events: queued on enqueue, injected at the iteration boundary (#103). */
   onSteeringEvent?: (kind: 'queued' | 'injected', text: string) => void;
+  /** MCP servers to attach for this run (#122); empty/undefined = no MCP tools. */
+  mcpServers?: McpServerConfig[];
   /** Totals carried over from a previous (persisted) segment of the same run; budgets and results accumulate on top. */
   initialUsage?: Partial<TurnUsage>;
 }
@@ -378,6 +382,7 @@ export class JobLoop {
   private readonly onCompaction?: (record: CompactionRecord) => void;
   private readonly onCheckpoint?: (state: CheckpointState) => void;
   private readonly onSteeringEvent?: (kind: 'queued' | 'injected', text: string) => void;
+  private readonly mcpManager?: McpToolManager;
   private steeringQueue: string[] = [];
   private tokensUsed = 0;
   private promptTokensUsed = 0;
@@ -407,7 +412,13 @@ export class JobLoop {
       costUsd: seed.costUsd ?? 0,
       estimated: seed.estimated ?? false,
     };
-    this.executor = new ToolExecutor(projectRoot, askMode, dryRun, options.approvalPort);
+    // MCP (#122): manager starts connecting immediately; execute()
+    // awaits readiness and always disposes (no orphan servers).
+    if (options.mcpServers && options.mcpServers.length > 0) {
+      this.mcpManager = new McpToolManager(options.mcpServers, { approvalPort: options.approvalPort });
+      void this.mcpManager.start();
+    }
+    this.executor = new ToolExecutor(projectRoot, askMode, dryRun, options.approvalPort, this.mcpManager);
     this.maxIterations = maxIterations;
 
     if (useFallback) {
@@ -849,6 +860,19 @@ export class JobLoop {
     onToken?: (token: string) => void,
     resumeFrom?: ResumeFromCheckpoint,
   ): Promise<JobResult> {
+    try {
+      return await this.executeInternal(goal, onStatus, onToken, resumeFrom);
+    } finally {
+      await this.mcpManager?.dispose();
+    }
+  }
+
+  private async executeInternal(
+    goal: string,
+    onStatus?: (status: JobStatus) => void,
+    onToken?: (token: string) => void,
+    resumeFrom?: ResumeFromCheckpoint,
+  ): Promise<JobResult> {
     const errors: string[] = [];
     this.startTime = Date.now();
     this.goal = goal;
@@ -874,6 +898,13 @@ export class JobLoop {
       errors.push(msg);
       onStatus?.({ iteration: 0, phase: 'done', description: msg, done: true, error: msg });
       return { success: false, iterations: 0, summary: msg, errors, elapsed: 0, usage: this.usageSnapshot() };
+    }
+
+    if (this.mcpManager) {
+      await this.mcpManager.start();
+      for (const warning of this.mcpManager.warnings) {
+        console.error(`[codethon] warning: ${warning}`);
+      }
     }
 
     const instructions = loadProjectInstructions(this.executor.getProjectRoot());
@@ -1171,11 +1202,11 @@ export class JobLoop {
           }
 
           const call = toolCalls[idx];
-          if (isParallelSafeTool(call.tool)) {
+          if (this.executor.isParallelSafe(call.tool)) {
             const batch: ToolCall[] = [];
             while (
               idx < toolCalls.length &&
-              isParallelSafeTool(toolCalls[idx].tool) &&
+              this.executor.isParallelSafe(toolCalls[idx].tool) &&
               batch.length < MAX_PARALLEL_TOOLS
             ) {
               batch.push(toolCalls[idx]);
@@ -1311,7 +1342,7 @@ export class JobLoop {
       messages: this.conversation,
       temperature: 0.3,
       maxTokens: 4000,
-      tools: toProviderToolDefinitions(),
+      tools: this.executor.getProviderToolDefinitions(),
       toolChoice: 'auto',
       abortSignal: this.abortController?.signal,
     });

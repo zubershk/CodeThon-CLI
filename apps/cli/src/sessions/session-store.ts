@@ -281,7 +281,7 @@ export class SessionStore {
   }
 
   /**
-   * Branch a session into a new session (OpenCode-style fork): records
+   * Branch a session into a new session (fork-at-message): records
    * with seq <= uptoSeq (all when omitted) are copied in order and
    * renumbered from 1 in the fork; the source is never modified.
    */
