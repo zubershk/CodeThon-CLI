@@ -24,6 +24,13 @@ when the phase starts (P0 children already exist and are sub-issues of the P0 ep
 | P4 | [#20](https://github.com/zubershk/CodeThon-CLI/issues/20) | Extensibility: MCP client, real subagents (`task` tool), single model registry, custom provider endpoints |
 | P5 | [#7](https://github.com/zubershk/CodeThon-CLI/issues/7) | Quality gates: CI matrix, lint/format, npm workspaces + single lockfile, version single-sourcing, behavioural e2e, path-filtered Vercel previews ([#27](https://github.com/zubershk/CodeThon-CLI/issues/27)) |
 
+## Inspiration
+
+Proven patterns from [OpenCode](https://github.com/anomalyco/opencode) are adopted
+selectively per phase — see the decision log in
+[`docs/inspiration-opencode.md`](inspiration-opencode.md), tracked by epic
+[#86](https://github.com/zubershk/CodeThon-CLI/issues/86).
+
 ## Target architecture (P1–P2 end state)
 
 ```text
