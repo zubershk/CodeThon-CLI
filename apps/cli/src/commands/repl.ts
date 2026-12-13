@@ -8,6 +8,7 @@ import { naturalLanguageCommand } from './nl';
 import { theme } from '../ui/theme';
 import { buildPromptLayout, padByDisplayWidth, stripAnsi, truncateText } from '../ui/terminal-text';
 import { buildSuggestedActions } from '../utils/experience';
+import { maybeGenerateSessionTitle } from '../sessions/auto-title';
 import { getProviderDisplayName } from '../utils/provider-catalog';
 import {
   AI_COMMAND_NAMES,
@@ -379,14 +380,21 @@ export function openReplSession(
 
 /** Persist one REPL exchange and append it to the in-memory history (auto-title on creation). */
 export function recordReplTurn(state: OpenReplSession, userText: string, assistantText: string): void {
-  if (!state.sessionId) {
+  let sessionId = state.sessionId;
+  const createdNow = !sessionId;
+  if (!sessionId) {
     const title = userText.trim().slice(0, 80);
     const meta = state.store.createSession({ kind: 'repl', title: title || undefined });
-    state.sessionId = meta.sessionId;
+    sessionId = meta.sessionId;
+    state.sessionId = sessionId;
   }
-  state.store.appendRecord(state.sessionId, 'message', { role: 'user', content: userText });
-  state.store.appendRecord(state.sessionId, 'message', { role: 'assistant', content: assistantText });
+  state.store.appendRecord(sessionId, 'message', { role: 'user', content: userText });
+  state.store.appendRecord(sessionId, 'message', { role: 'assistant', content: assistantText });
   state.history.push({ role: 'user', content: userText }, { role: 'assistant', content: assistantText });
+  // Refine the truncated placeholder title after the first exchange (#148).
+  if (createdNow) {
+    void maybeGenerateSessionTitle(state.store, sessionId, { force: true });
+  }
 }
 
 /** Compact REPL history via the ContextManager budget + structured summarizer when over window; persists a compaction event. */

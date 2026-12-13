@@ -12,6 +12,7 @@ import { ApprovalRuleStore, PolicyApprovalPort } from '../utils/approval-rules';
 import type { ApprovalPort, ApprovalPortRequest } from '../utils/approval-port';
 import { truncateText } from '../ui/terminal-text';
 import { CODETHON_VERSION } from '../utils/version';
+import { maybeGenerateSessionTitle } from '../sessions/auto-title';
 
 /**
  * ACP (Agent Client Protocol) agent over stdio (#128): NDJSON
@@ -820,6 +821,11 @@ export class AcpServer {
       } catch {
         /* best effort */
       }
+      // Auto-title after the first exchange (#148): replaces the
+      // directory-basename placeholder title when it is still in place.
+      void maybeGenerateSessionTitle(store, sessionId, {
+        forceTitleIfEquals: path.basename(session.cwd),
+      });
 
       if (!streamedAny && result.summary) {
         this.sessionUpdate(sessionId, {
