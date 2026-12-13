@@ -26,6 +26,10 @@ const REAL_STDOUT_WRITE = process.stdout.write.bind(process.stdout);
 export interface ExecuteCommandOptions {
   printMode?: boolean;
   writeStdout?: (text: string) => void;
+  /** Per-run provider/model override (#149 markdown command frontmatter). */
+  modelOverride?: { provider: string; modelId: string };
+  /** Extra execution context appended to the project-context prompt (#149 agent presets). */
+  executionContext?: string;
 }
 
 interface ExecuteResumeContext {
@@ -167,6 +171,7 @@ async function executeLineMode(
   writeStdout: (text: string) => void = (text) => {
     REAL_STDOUT_WRITE(text);
   },
+  modelOverride?: { provider: string; modelId: string },
 ): Promise<CommandResult> {
   const maxIterations = 40;
   const runtime = new AgentRuntime({ cwd: process.cwd(), command: 'execute', goal });
@@ -204,6 +209,7 @@ async function executeLineMode(
       // lifecycle emits first-class journal events.
       subagentSessionStore: resume?.store ?? runtime.sessionStore,
       onSubagentEvent: (event) => runtime.emitSubagentEvent(event),
+      modelOverride,
       onSteeringEvent: (kind, text) => {
         if (kind === 'queued') runtime.emitSteeringQueued(text);
         else runtime.emitSteeringInjected(text);
@@ -378,7 +384,9 @@ export async function executeCommand(
   const config = getLLMConfig();
   const modelLabel = config.model?.split('/').pop() || config.model || 'unknown';
   const contextSnapshot = await buildExecutionContextSnapshot(goal, process.cwd());
-  const promptContext = formatExecutionContextForPrompt(contextSnapshot);
+  const promptContext =
+    formatExecutionContextForPrompt(contextSnapshot) +
+    (options?.executionContext ? `\n\n${options.executionContext}` : '');
 
   // --print (#106): bind the presenter to stderr explicitly so progress
   // never touches the piped-stdout contract, even without the CLI-level
@@ -404,5 +412,6 @@ export async function executeCommand(
     presenter,
     printMode,
     options?.writeStdout,
+    options?.modelOverride,
   );
 }

@@ -13,6 +13,7 @@ import type { ApprovalPort, ApprovalPortRequest } from '../utils/approval-port';
 import { truncateText } from '../ui/terminal-text';
 import { CODETHON_VERSION } from '../utils/version';
 import { maybeGenerateSessionTitle } from '../sessions/auto-title';
+import { discoverUserCommands, resolveUserCommandInvocation } from '../commands/markdown-commands';
 
 /**
  * ACP (Agent Client Protocol) agent over stdio (#128): NDJSON
@@ -340,9 +341,16 @@ export class AcpServer {
 
   private sendAvailableCommands(sessionId: unknown): void {
     if (typeof sessionId !== 'string') return;
+    const session = this.sessions.get(sessionId);
+    const userCommands = session
+      ? [...discoverUserCommands({ cwd: session.cwd }).values()].map((c) => ({
+          name: c.name,
+          description: c.description || `User command /${c.name}`,
+        }))
+      : [];
     this.sessionUpdate(sessionId, {
       sessionUpdate: 'available_commands_update',
-      availableCommands: [{ name: 'compact', description: 'Compact the session' }],
+      availableCommands: [{ name: 'compact', description: 'Compact the session' }, ...userCommands],
     });
   }
 
@@ -702,10 +710,43 @@ export class AcpServer {
       this.respondError(id, -32602, `Session ${session.sessionId} already has an active prompt`);
       return;
     }
-    const promptText = this.extractPromptText(params.prompt);
+    let promptText = this.extractPromptText(params.prompt);
     if (!promptText.trim()) {
       this.respondError(id, -32602, 'prompt must contain at least one text/resource block');
       return;
+    }
+
+    // Markdown user commands (#149): `/name args` expands before the
+    // built-in /compact check (built-ins win name collisions).
+    let promptModelOverride = session.modelOverride;
+    const trimmedPrompt = promptText.trim();
+    if (trimmedPrompt.startsWith('/')) {
+      const spaceIdx = trimmedPrompt.indexOf(' ');
+      const cmdName = spaceIdx >= 0 ? trimmedPrompt.slice(1, spaceIdx) : trimmedPrompt.slice(1);
+      const cmdArgs = spaceIdx >= 0 ? trimmedPrompt.slice(spaceIdx + 1) : '';
+      if (cmdName && cmdName !== 'compact') {
+        const invocation = resolveUserCommandInvocation(cmdName, cmdArgs, { cwd: session.cwd });
+        if (invocation?.kind === 'error') {
+          this.sessionUpdate(session.sessionId, {
+            sessionUpdate: 'agent_message_chunk',
+            content: { type: 'text', text: invocation.message },
+          });
+          this.respond(id, { stopReason: 'end_turn' });
+          return;
+        }
+        if (invocation) {
+          if (invocation.kind === 'execute') {
+            promptText = invocation.executionContext
+              ? `${invocation.executionContext}\n\n---\n${invocation.text}`
+              : invocation.text;
+            if (invocation.modelOverride) {
+              promptModelOverride = invocation.modelOverride;
+            }
+          } else {
+            promptText = invocation.text;
+          }
+        }
+      }
     }
 
     if (promptText.trim() === '/compact') {
@@ -758,7 +799,7 @@ export class AcpServer {
         mcpServers: session.mcpServers.length ? session.mcpServers : undefined,
         subagentSessionStore: store,
         onSubagentEvent: (event) => this.forwardSubagent(session, event),
-        modelOverride: session.modelOverride,
+        modelOverride: promptModelOverride,
         onCheckpoint: (state) => store.appendRecord(sessionId, 'checkpoint', { source: 'jobloop', ...state }),
         onUsageRecord: (usage, iteration) => store.appendRecord(sessionId, 'usage', { ...usage, iteration }),
         onCompaction: (record) => store.appendRecord(sessionId, 'compaction', { ...record }),
