@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockState = vi.hoisted(() => ({
-  models: [] as Array<Record<string, unknown>>,
+  models: [] as Array<import('../src/llm/auto-detect').DetectedModel>,
   behaviors: new Map<string, (req: any) => Promise<unknown>>(),
   attempts: [] as string[],
   captured: new Map<string, unknown>(),

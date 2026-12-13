@@ -24,7 +24,7 @@ function fakeContext(): { ctx: DisplayContext; output: () => string } {
     },
   });
   const ctx = resolveDisplayContext({
-    stdin: new PassThrough() as DisplayContext['stdin'],
+    stdin: new PassThrough() as unknown as DisplayContext['stdin'],
     stdout: stdout as DisplayContext['stdout'],
     columns: 80,
     rows: 24,

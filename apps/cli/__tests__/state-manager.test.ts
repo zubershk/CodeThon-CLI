@@ -38,6 +38,7 @@ describe('StateManager', () => {
     manager.saveRoadmap({
       milestones: [{ title: 'Setup', tasks: ['Init'], priority: 'critical', status: 'pending' }],
       overview: 'Test',
+      generatedAt: '2026-01-01T00:00:00.000Z',
     });
     const project = manager.getProject();
     expect(project?.roadmap?.milestones[0].title).toBe('Setup');

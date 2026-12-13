@@ -1,8 +1,16 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadSecret, removeSecret, storeSecret } from '../src/utils/keychain';
+
+// Unique key per run: on macOS the backend is the REAL login keychain,
+// shared across suite runs on the same runner (CI now runs the suite
+// twice per job — Test step + prepack gate). A fixed key collided with
+// the legacy-migration test's leftover entry ('add-generic-password'
+// refuses duplicates, so the stale value won on re-run).
+const TEST_KEY = `OPENAI_API_KEY_TEST_${crypto.randomBytes(6).toString('hex')}`;
 
 const originalHome = process.env.CODETHON_HOME;
 let home = '';
@@ -30,24 +38,26 @@ function expectNoPlaintextSecret(secret: string): void {
 
 describe('credential storage', () => {
   it('round-trips through store/load without leaving plaintext credentials on disk', async () => {
-    await storeSecret('OPENAI_API_KEY', 'sk-test-roundtrip-1234567890');
+    await storeSecret(TEST_KEY, 'sk-test-roundtrip-1234567890');
     expectNoPlaintextSecret('sk-test-roundtrip-1234567890');
 
-    await expect(loadSecret('OPENAI_API_KEY')).resolves.toBe('sk-test-roundtrip-1234567890');
+    await expect(loadSecret(TEST_KEY)).resolves.toBe('sk-test-roundtrip-1234567890');
 
-    await removeSecret('OPENAI_API_KEY');
-    await expect(loadSecret('OPENAI_API_KEY')).resolves.toBeNull();
+    await removeSecret(TEST_KEY);
+    await expect(loadSecret(TEST_KEY)).resolves.toBeNull();
   });
 
   it('migrates legacy plaintext credentials without losing them', async () => {
-    fs.writeFileSync(credFile(), JSON.stringify({ OPENAI_API_KEY: 'sk-legacy-1234567890' }), 'utf-8');
+    fs.writeFileSync(credFile(), JSON.stringify({ [TEST_KEY]: 'sk-legacy-1234567890' }), 'utf-8');
 
-    await expect(loadSecret('OPENAI_API_KEY')).resolves.toBe('sk-legacy-1234567890');
+    await expect(loadSecret(TEST_KEY)).resolves.toBe('sk-legacy-1234567890');
 
     // Explicit re-store migrates regardless of OS backend availability:
     // OS keychain on success, encrypted file fallback otherwise.
-    await storeSecret('OPENAI_API_KEY', 'sk-legacy-1234567890');
+    await storeSecret(TEST_KEY, 'sk-legacy-1234567890');
     expectNoPlaintextSecret('sk-legacy-1234567890');
-    await expect(loadSecret('OPENAI_API_KEY')).resolves.toBe('sk-legacy-1234567890');
+    await expect(loadSecret(TEST_KEY)).resolves.toBe('sk-legacy-1234567890');
+
+    await removeSecret(TEST_KEY);
   });
 });

@@ -279,8 +279,9 @@ describe('sessionsCommand (#77)', () => {
       store.appendRecord(meta.sessionId, 'message', { role: 'user', content: 'q' });
       result = await sessionsCommand();
       expect(result.success).toBe(true);
-      expect(result.data?.sessions).toHaveLength(1);
-      expect(result.data?.sessions[0].sessionId).toBe(meta.sessionId);
+      const sessions = result.data?.sessions as Array<{ sessionId: string }>;
+      expect(sessions).toHaveLength(1);
+      expect(sessions[0].sessionId).toBe(meta.sessionId);
     } finally {
       process.chdir(suiteCwd);
     }
