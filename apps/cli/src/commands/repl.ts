@@ -10,6 +10,7 @@ import { buildPromptLayout, padByDisplayWidth, stripAnsi, truncateText } from '.
 import { buildSuggestedActions } from '../utils/experience';
 import { maybeGenerateSessionTitle } from '../sessions/auto-title';
 import { resolveUserCommandInvocation } from './markdown-commands';
+import { discoverSkills, resolveSkillInvocation } from '../skills/skills';
 import { getProviderDisplayName } from '../utils/provider-catalog';
 import {
   AI_COMMAND_NAMES,
@@ -976,10 +977,19 @@ async function handleInput(input: string): Promise<void> {
           } else {
             await invokeHandler(() => runReplNlTurn(invocation.text), []);
           }
-        } else if (args.length === 0) {
-          showCommandSuggestions(cmd);
         } else {
-          logger.warn(`Unknown: ${cmd}. Try /help.`);
+          // Skills (#151): `/skill-name rest` prepends the skill body as context.
+          const skillInvocation = resolveSkillInvocation(trimmed, discoverSkills({ cwd: process.cwd() }));
+          if (skillInvocation) {
+            if (!(await ensureReplAiReady(cmd))) {
+              return;
+            }
+            await invokeHandler(() => runReplNlTurn(skillInvocation.text), []);
+          } else if (args.length === 0) {
+            showCommandSuggestions(cmd);
+          } else {
+            logger.warn(`Unknown: ${cmd}. Try /help.`);
+          }
         }
       }
     }

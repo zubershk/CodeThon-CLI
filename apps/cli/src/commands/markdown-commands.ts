@@ -1,7 +1,13 @@
 import fs from 'fs';
 import path from 'path';
 import { getCodeThonHome } from '../utils/home';
-import { discoverAgentPresets, parseFrontmatter, parseModelRef, type AgentPreset } from '../agents/agent-presets';
+import {
+  collectMarkdownFiles,
+  discoverAgentPresets,
+  parseFrontmatter,
+  parseModelRef,
+  type AgentPreset,
+} from '../agents/agent-presets';
 
 /**
  * Markdown user slash commands (#149): `.codethon/commands/*.md`
@@ -30,21 +36,6 @@ export interface DiscoverUserCommandsOptions {
   cwd: string;
   homeDir?: string;
   warn?: (msg: string) => void;
-}
-
-function collectMarkdownFiles(dir: string, out: string[] = []): string[] {
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return out;
-  }
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) collectMarkdownFiles(full, out);
-    else if (entry.isFile() && entry.name.endsWith('.md')) out.push(full);
-  }
-  return out;
 }
 
 export function parseUserSlashCommand(
