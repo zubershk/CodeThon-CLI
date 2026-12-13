@@ -67,6 +67,24 @@ function toProviderError(error: unknown, displayName: string): Error {
   );
 }
 
+/**
+ * Anthropic prompt-cache breakpoints (#79, decision: implement).
+ * Evidence: @ai-sdk/anthropic 4.0.120 exposes call-level
+ * `cacheControl: { type: 'ephemeral', ttl?: '5m'|'1h' }` in
+ * AnthropicLanguageModelOptions, which the SDK applies to system/tools/
+ * last message. Scoped to the first-party anthropic provider (proxies
+ * with anthropic cache format are a documented follow-up) and opt-out
+ * via CODETHON_PROMPT_CACHE=0.
+ */
+export function anthropicCacheProviderOptions(
+  providerType: ProviderType,
+  enabled: boolean,
+): { anthropic: { cacheControl: { type: 'ephemeral' } } } | undefined {
+  return enabled && providerType === 'anthropic'
+    ? { anthropic: { cacheControl: { type: 'ephemeral' } } }
+    : undefined;
+}
+
 function mapUsage(usage: { inputTokens?: number; outputTokens?: number; totalTokens?: number } | undefined): LLMResponse['usage'] {
   if (!usage) return undefined;
   const promptTokens = usage.inputTokens ?? 0;
@@ -90,6 +108,8 @@ export class AiSdkProvider implements LLMProvider {
   private readonly defaultTemperature: number;
   private readonly defaultMaxTokens: number;
   private readonly costs: Costs;
+  private readonly providerType: ProviderType;
+  private readonly promptCacheEnabled: boolean;
 
   constructor(config: ProviderConfig) {
     this.name = config.provider;
@@ -101,6 +121,8 @@ export class AiSdkProvider implements LLMProvider {
     this.defaultTemperature = config.temperature ?? 0.3;
     this.defaultMaxTokens = config.maxTokens ?? 4096;
     this.costs = resolveCosts(config.provider, this.modelId, config);
+    this.providerType = config.provider;
+    this.promptCacheEnabled = process.env.CODETHON_PROMPT_CACHE !== '0';
     this.model = this.resolveModel(config);
   }
 
@@ -186,6 +208,7 @@ export class AiSdkProvider implements LLMProvider {
         tools: this.toAiSdkTools(request),
         toolChoice: this.toAiSdkToolChoice(request),
         abortSignal: request.abortSignal,
+        providerOptions: anthropicCacheProviderOptions(this.providerType, this.promptCacheEnabled),
       });
       const toolCalls: ToolCallInfo[] = (result.toolCalls ?? []).map(tc => ({
         toolCallId: tc.toolCallId,
@@ -213,6 +236,7 @@ export class AiSdkProvider implements LLMProvider {
         temperature: request.temperature ?? this.defaultTemperature,
         maxOutputTokens: request.maxTokens ?? this.defaultMaxTokens,
         abortSignal: request.abortSignal,
+        providerOptions: anthropicCacheProviderOptions(this.providerType, this.promptCacheEnabled),
       });
       return {
         object: result.object as T,
@@ -234,6 +258,7 @@ export class AiSdkProvider implements LLMProvider {
         tools: this.toAiSdkTools(request),
         toolChoice: this.toAiSdkToolChoice(request),
         abortSignal: request.abortSignal,
+        providerOptions: anthropicCacheProviderOptions(this.providerType, this.promptCacheEnabled),
       });
       for await (const part of result.fullStream) {
         switch (part.type) {

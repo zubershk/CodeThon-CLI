@@ -5,7 +5,7 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { canonicalProjectKey } from '../src/utils/config';
-import { SessionStore } from '../src/sessions/session-store';
+import { SessionStore, summarizeStoreHealth } from '../src/sessions/session-store';
 
 const suiteHome = process.env.CODETHON_HOME;
 const suiteCwd = process.cwd();
@@ -325,5 +325,90 @@ describe('SessionStore.forkSession (#77)', () => {
     makeHome();
     const store = new SessionStore('proj-key-fork-missing');
     expect(() => store.forkSession('no-such-session')).toThrow(/not found/);
+  });
+});
+
+describe('SessionStore prune + health (#79)', () => {
+  const ageSession = (store: SessionStore, id: string, updatedAt: string): void => {
+    const p = path.join(store.projectDir, `${id}.meta.json`);
+    const meta = JSON.parse(fs.readFileSync(p, 'utf-8'));
+    meta.updatedAt = updatedAt;
+    fs.writeFileSync(p, JSON.stringify(meta, null, 2), 'utf-8');
+  };
+  const daysAgo = (days: number): string => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+
+  it('dry-run reports aged terminal candidates without deleting; open sessions are never candidates', () => {
+    makeHome();
+    const store = new SessionStore('proj-prune-age');
+    const old = store.createSession({ kind: 'run' });
+    store.appendRecord(old.sessionId, 'message', { role: 'user', content: 'old' });
+    store.updateMeta(old.sessionId, { status: 'completed' });
+    ageSession(store, old.sessionId, daysAgo(100));
+    const recent = store.createSession({ kind: 'run' });
+    store.updateMeta(recent.sessionId, { status: 'completed' });
+    const openOld = store.createSession({ kind: 'repl' });
+    ageSession(store, openOld.sessionId, daysAgo(200));
+
+    const dry = store.pruneSessions({ dryRun: true });
+    expect(dry.candidates).toEqual([old.sessionId]);
+    expect(dry.removed).toEqual([]);
+    expect(dry.keptActive).toBe(1);
+    expect(dry.total).toBe(3);
+    expect(store.listSessions()).toHaveLength(3);
+
+    const real = store.pruneSessions();
+    expect(real.removed).toEqual([old.sessionId]);
+    expect(store.listSessions().map(m => m.sessionId).sort()).toEqual([openOld.sessionId, recent.sessionId].sort());
+    expect(fs.existsSync(path.join(store.projectDir, `${old.sessionId}.meta.json`))).toBe(false);
+  });
+
+  it('count cap prunes oldest terminal sessions first', () => {
+    makeHome();
+    const store = new SessionStore('proj-prune-count');
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const s = store.createSession({ kind: 'run' });
+      store.updateMeta(s.sessionId, { status: 'completed' });
+      ageSession(store, s.sessionId, daysAgo(10 - i)); // ids[0] oldest ... ids[4] newest
+      ids.push(s.sessionId);
+    }
+
+    const report = store.pruneSessions({ maxAgeMs: 365 * 24 * 60 * 60 * 1000, maxCount: 3 });
+    expect(report.removed).toEqual([ids[0], ids[1]]);
+    expect(store.listSessions().map(m => m.sessionId).sort()).toEqual([ids[2], ids[3], ids[4]].sort());
+  });
+
+  it('summarizeStoreHealth counts corrupt meta/lines, torn tails, stale locks, migration, and prune candidates', () => {
+    makeHome();
+    const store = new SessionStore('proj-health');
+    const done = store.createSession({ kind: 'run' });
+    store.appendRecord(done.sessionId, 'message', { role: 'user', content: 'q' });
+    store.updateMeta(done.sessionId, { status: 'completed' });
+    ageSession(store, done.sessionId, daysAgo(100));
+
+    const torn = store.createSession({ kind: 'repl' });
+    store.appendRecord(torn.sessionId, 'message', { role: 'user', content: 'live' });
+    fs.appendFileSync(path.join(store.projectDir, `${torn.sessionId}.events.jsonl`), '{"schema":1,"seq":99,"type":"mess', 'utf-8');
+
+    fs.writeFileSync(path.join(store.projectDir, 'bad-meta.meta.json'), '{bad', 'utf-8');
+    const lockPath = path.join(store.projectDir, 'orphan.lock');
+    fs.writeFileSync(lockPath, '{"token":"stale"}', 'utf-8');
+    const staleTime = new Date(Date.now() - 60_000);
+    fs.utimesSync(lockPath, staleTime, staleTime);
+    fs.writeFileSync(
+      path.join(store.projectDir, '.legacy-migration.json'),
+      JSON.stringify({ schema: 1, lastRunAt: '2026-01-01T00:00:00.000Z', runs: { a: {}, b: {} } }),
+      'utf-8',
+    );
+
+    const health = summarizeStoreHealth(store);
+    expect(health.total).toBe(2);
+    expect(health.byStatus).toEqual({ completed: 1, open: 1 });
+    expect(health.corruptMetaFiles).toBe(1);
+    expect(health.corruptEventLines).toBeGreaterThanOrEqual(1);
+    expect(health.tornTailSessions).toBe(1);
+    expect(health.locks).toEqual({ total: 1, stale: 1 });
+    expect(health.migration).toEqual({ lastRunAt: '2026-01-01T00:00:00.000Z', runsTracked: 2 });
+    expect(health.pruneCandidates).toBe(1);
   });
 });

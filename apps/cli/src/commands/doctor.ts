@@ -8,6 +8,7 @@ import { getLLMConfig } from '../utils/config';
 import { PROVIDER_SETUP } from '../utils/api-error';
 import { printActionHints, printHero } from '../utils/experience';
 import { sanitizeEnv } from '../utils/env';
+import { SessionStore, summarizeStoreHealth, type StoreHealth } from '../sessions/session-store';
 
 interface DoctorCheck {
   name: string;
@@ -224,6 +225,36 @@ function checkProject(): DoctorCheck[] {
   return checks;
 }
 
+function checkSessionStore(health: StoreHealth): DoctorCheck {
+  const problems: string[] = [];
+  if (health.corruptMetaFiles) problems.push(`${health.corruptMetaFiles} corrupt session meta file(s)`);
+  if (health.corruptEventLines) problems.push(`${health.corruptEventLines} unreadable event line(s)`);
+  if (health.tornTailSessions) problems.push(`${health.tornTailSessions} session(s) with torn writes`);
+  if (health.locks.stale) problems.push(`${health.locks.stale} stale lock(s)`);
+  const statusPart = Object.entries(health.byStatus).map(([k, v]) => `${k}:${v}`).join(' ');
+  const base = health.total === 0
+    ? 'no sessions yet'
+    : `${health.total} session(s)${statusPart ? ` (${statusPart})` : ''}, scanned ${health.scannedSessions}`;
+  if (problems.length) {
+    return {
+      name: 'Session store',
+      status: 'warn',
+      message: `${base}; ${problems.join('; ')}`,
+      fix: health.pruneCandidates ? 'Run ct sessions --prune to remove expired terminal sessions' : 'Inspect the session store files under your CodeThon home',
+    };
+  }
+  if (health.pruneCandidates) {
+    return {
+      name: 'Session store',
+      status: 'warn',
+      message: `${base}; ${health.pruneCandidates} prune candidate(s)`,
+      fix: 'Run ct sessions --prune to remove expired terminal sessions',
+    };
+  }
+  const migrationPart = health.migration ? `; legacy migration last run ${health.migration.lastRunAt} (${health.migration.runsTracked} run(s))` : '';
+  return { name: 'Session store', status: 'pass', message: `${base}${migrationPart}` };
+}
+
 export async function doctorCommand(): Promise<CommandResult> {
   printHero(
     'CodeThon Doctor',
@@ -245,6 +276,10 @@ export async function doctorCommand(): Promise<CommandResult> {
   // Auth check (async — run inline)
   const authCheck = await checkAuth();
   checks.push(authCheck);
+
+  // Session-store health (read-only; prune preview lives here, action is ct sessions --prune)
+  const storeHealth = summarizeStoreHealth(new SessionStore());
+  checks.push(checkSessionStore(storeHealth));
 
   // Render
   const pass = checks.filter(c => c.status === 'pass');
@@ -300,5 +335,5 @@ export async function doctorCommand(): Promise<CommandResult> {
 
   printActionHints('Recommended next actions', actions, '/');
 
-  return { success: fail.length === 0, message: `${checks.length} checks: ${pass.length} passed, ${warn.length} warnings, ${fail.length} failures` };
+  return { success: fail.length === 0, message: `${checks.length} checks: ${pass.length} passed, ${warn.length} warnings, ${fail.length} failures`, data: { storeHealth } };
 }

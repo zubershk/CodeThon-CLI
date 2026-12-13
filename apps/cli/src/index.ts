@@ -478,7 +478,8 @@ program
 program
   .command('sessions')
   .description('List persisted sessions for this project')
-  .action(() => runHandler(() => sessionsCommand()));
+  .option('--prune', 'remove terminal sessions older than 90 days (or beyond the newest 500)')
+  .action((opts?: { prune?: boolean }) => runHandler(() => sessionsCommand(opts?.prune === true)));
 
 program
   .command('replay')
