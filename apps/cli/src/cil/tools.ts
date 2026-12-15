@@ -6,6 +6,7 @@ import { buildFileDiffApproval } from '../utils/approval';
 import { CliApprovalPort, type ApprovalPort } from '../utils/approval-port';
 import type { McpToolManager } from '../mcp/mcp-manager';
 import { formatFileAfterEdit, type FormatterConfig } from '../utils/formatters';
+import { diagnosticsAuto, formatIssueSummary, loadDiagnosticsSection, runDiagnostics } from '../utils/diagnostics';
 import { getFormatterConfig } from '../utils/config';
 
 /** LLM-supplied command timeouts are untrusted input: default 30s, clamp to [1s, 300s]. */
@@ -206,6 +207,14 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
       },
     },
   },
+  {
+    name: 'diagnostics',
+    description:
+      'Run config-defined diagnostic checks (layered codethon.jsonc diagnostics.checks, policy-gated argv; default: project tsc --noEmit when a tsconfig + local TypeScript exist) and return structured issues as JSON {configured, checksRun, issues[{file,line,column,severity,message,source}], notes}. Optionally pass path to only run checks matching that file. When not configured, configured:false with guidance in notes (not an error).',
+    parameters: {
+      path: { type: 'string', description: 'Optional project-relative file to scope checks to' },
+    },
+  },
 ];
 
 import { isAllowedBinary, BLOCKED_PATTERNS } from '../security/policy';
@@ -224,6 +233,7 @@ const REQUIRED_PARAMS: Record<string, string[]> = {
   todo_write: ['todos'],
   ask_user: ['question'],
   task: ['prompt'],
+  diagnostics: [],
 };
 
 /** TOOL_DEFINITIONS shapes converted to proper JSON-Schema tool definitions for provider-native tool calling. */
@@ -260,6 +270,7 @@ const TOOL_METADATA: Record<string, { label: string; permission: ToolPermission;
   todo_read: { label: 'todo list', permission: 'read', parallelSafe: true },
   ask_user: { label: 'ask user', permission: 'interaction', parallelSafe: false },
   task: { label: 'subagent', permission: 'interaction', parallelSafe: true },
+  diagnostics: { label: 'diagnostics', permission: 'execute', parallelSafe: false },
 };
 
 /** Subagent delegation request (#123), handled by the injected runner. */
@@ -311,6 +322,7 @@ export class ToolExecutor {
   private readonly mcpManager?: McpToolManager;
   private readonly taskRunner?: TaskRunner;
   private readonly formatterConfig?: FormatterConfig | (() => FormatterConfig);
+  private readonly diagnosticsConfig?: unknown;
 
   constructor(
     projectRoot: string,
@@ -320,6 +332,7 @@ export class ToolExecutor {
     mcpManager?: McpToolManager,
     taskRunner?: TaskRunner,
     formatterConfig?: FormatterConfig | (() => FormatterConfig),
+    diagnosticsConfig?: unknown,
   ) {
     this.projectRoot = path.resolve(projectRoot);
     this.askMode = askMode;
@@ -328,6 +341,48 @@ export class ToolExecutor {
     this.mcpManager = mcpManager;
     this.taskRunner = taskRunner;
     this.formatterConfig = formatterConfig;
+    this.diagnosticsConfig = diagnosticsConfig;
+  }
+
+  /**
+   * Raw `diagnostics` config section (#169): injected value/function
+   * wins; otherwise the layered codethon.jsonc section for this
+   * project (loaded fresh per use, like other layered keys).
+   */
+  private diagnosticsSection(): unknown {
+    const injected =
+      typeof this.diagnosticsConfig === 'function'
+        ? (this.diagnosticsConfig as () => unknown)()
+        : this.diagnosticsConfig;
+    return injected !== undefined ? injected : loadDiagnosticsSection(this.projectRoot);
+  }
+
+  /**
+   * Diagnostics auto-run (#169): only when `diagnostics.auto` is true
+   * (default off). Never throws and never fails the write — outcomes
+   * are a suffix note, like format-on-edit.
+   */
+  private async diagnosticsNote(filePath: string): Promise<string> {
+    try {
+      const section = this.diagnosticsSection();
+      if (!diagnosticsAuto(section)) return '';
+      const result = await runDiagnostics({
+        cwd: this.projectRoot,
+        filePath,
+        config: section,
+        signal: this.abortSignal,
+      });
+      if (!result.configured) return '';
+      if (result.issues.length > 0) {
+        const first = formatIssueSummary(result.issues[0]);
+        return ` · diagnostics: ${result.issues.length} issue(s)${result.truncated ? '+' : ''} (${first})`;
+      }
+      if (result.checksRun.length > 0) return ' · diagnostics: clean';
+      if (result.notes.length > 0) return ` (diagnostics: ${result.notes.join('; ')})`;
+      return '';
+    } catch {
+      return '';
+    }
   }
 
   /**
@@ -377,6 +432,7 @@ export class ToolExecutor {
       todo_read: (call) => this.readTodos(call),
       ask_user: (call) => this.askUser(call),
       task: (call) => this.taskTool(call),
+      diagnostics: (call) => this.diagnosticsTool(call),
       web_search: async (call) => ({
         id: call.id,
         tool: call.tool,
@@ -625,10 +681,11 @@ export class ToolExecutor {
     }
     fs.writeFileSync(filePath, call.args.content, 'utf-8');
     const formatSuffix = await this.formatNote(filePath);
+    const diagnosticsSuffix = await this.diagnosticsNote(filePath);
     return {
       id: call.id,
       tool: call.tool,
-      output: `Wrote ${requestedPath} (${call.args.content.length} bytes)${formatSuffix}`,
+      output: `Wrote ${requestedPath} (${call.args.content.length} bytes)${formatSuffix}${diagnosticsSuffix}`,
     };
   }
 
@@ -709,7 +766,12 @@ export class ToolExecutor {
     this.fileHistory.set(filePath, current);
     fs.writeFileSync(filePath, proposed, 'utf-8');
     const formatSuffix = await this.formatNote(filePath);
-    return { id: call.id, tool: call.tool, output: `Edited ${requestedPath} (1 replacement)${formatSuffix}` };
+    const diagnosticsSuffix = await this.diagnosticsNote(filePath);
+    return {
+      id: call.id,
+      tool: call.tool,
+      output: `Edited ${requestedPath} (1 replacement)${formatSuffix}${diagnosticsSuffix}`,
+    };
   }
 
   private formatTodos(): string {
@@ -808,6 +870,42 @@ export class ToolExecutor {
         output: JSON.stringify({ success: false, error: e?.message || String(e) }),
       };
     }
+  }
+
+  /**
+   * Diagnostics tool (#169): runs config-defined checks (policy-gated
+   * argv, sanitized env) and returns structured issues as JSON.
+   * Not-configured / denied / timed-out checkers are reported in
+   * `notes`, never as a tool error; only a bad `path` argument errors.
+   */
+  private async diagnosticsTool(call: ToolCall): Promise<ToolResult> {
+    const requestedPath = this.stringArg(call, ['path', 'file', 'filePath', 'filename', 'target']);
+    let filePath: string | undefined;
+    if (requestedPath) {
+      const resolved = this.resolvePath(requestedPath);
+      if (!fs.existsSync(resolved)) {
+        return { id: call.id, tool: call.tool, output: '', error: `File not found: ${requestedPath}` };
+      }
+      if (!fs.statSync(resolved).isFile()) {
+        return { id: call.id, tool: call.tool, output: '', error: `Path is not a file: ${requestedPath}` };
+      }
+      filePath = resolved;
+    }
+    if (this.dryRun) {
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: `[DRY RUN] Would run diagnostics${filePath ? ` for ${requestedPath}` : ''} (no checker spawned)`,
+      };
+    }
+    const section = this.diagnosticsSection();
+    const result = await runDiagnostics({
+      cwd: this.projectRoot,
+      filePath,
+      config: section,
+      signal: this.abortSignal,
+    });
+    return { id: call.id, tool: call.tool, output: JSON.stringify(result, null, 2) };
   }
 
   private async searchFiles(call: ToolCall): Promise<ToolResult> {

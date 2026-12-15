@@ -11,13 +11,15 @@ import { getCodeThonHome } from './home';
  * String values support `{env:NAME}` and `{file:relative-or-absolute}`
  * substitution (file paths resolve relative to the defining file).
  *
- * This layer owns NEW keys (`compaction`, `toolOutput`); the existing
+ * This layer owns NEW keys (`compaction`, `toolOutput`, `diagnostics`); the existing
  * Conf-backed llm/formatter config stays authoritative for its keys.
  */
 
 export interface LayeredConfig {
   compaction?: { bufferPercent?: number };
   toolOutput?: { maxChars?: number };
+  /** Diagnostics checks (#169): raw section, validated by utils/diagnostics. */
+  diagnostics?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
