@@ -54,6 +54,7 @@ import { logger } from './utils';
 import { GracefulShutdown } from './features/recovery';
 import { hasPrintFlag, parseOutputFlag, withHumanOutputToStderr } from './utils/output-mode';
 import { resolveDisplayMode } from './ui/display-mode';
+import { applyConfiguredTheme } from './ui/theme';
 
 import fs from 'fs';
 import path from 'path';
@@ -71,6 +72,10 @@ function loadDotenv(startDir: string): void {
   }
 }
 loadDotenv(process.cwd());
+// Theme palette (#163): layered-config `theme` key, with CODETHON_THEME
+// winning on read. Applied once here so every surface (splash, REPL,
+// presenter, logger) renders the same palette. Warnings go to stderr.
+applyConfiguredTheme({ cwd: process.cwd() });
 // --debug gates the logger's debug level (and announces itself on
 // stderr so stdout contracts — json/print — are unaffected, #109).
 if (process.argv.includes('--debug')) process.env.CODETHON_DEBUG = '1';
