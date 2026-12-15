@@ -11,13 +11,15 @@ import { getCodeThonHome } from './home';
  * String values support `{env:NAME}` and `{file:relative-or-absolute}`
  * substitution (file paths resolve relative to the defining file).
  *
- * This layer owns NEW keys (`compaction`, `toolOutput`); the existing
+ * This layer owns NEW keys (`compaction`, `toolOutput`, `keybinds`); the existing
  * Conf-backed llm/formatter config stays authoritative for its keys.
  */
 
 export interface LayeredConfig {
   compaction?: { bufferPercent?: number };
   toolOutput?: { maxChars?: number };
+  /** REPL keybind chords (#164): raw action→chord(s) map, validated by commands/repl-keybinds. */
+  keybinds?: Record<string, unknown>;
   [key: string]: unknown;
 }
 

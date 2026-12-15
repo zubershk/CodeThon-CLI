@@ -82,6 +82,39 @@ In the REPL editor: `Ctrl+K` opens the command palette, `Ctrl+D` exits,
 `Shift+Enter` inserts a newline, `↑`/`↓` recall persistent command history,
 and `Ctrl+W`/`Alt+B`/`Alt+F`/`Alt+D`/`Ctrl+U` edit by word.
 
+#### Configurable REPL keybinds
+
+The chorded editor actions below are remappable via the layered-config
+`keybinds` map (see Configuration). Defaults shown are the historical chords;
+with no `keybinds` config the editor behaves exactly as before.
+
+| Action | Default chord(s) | Effect |
+|---|---|---|
+| `palette` | `ctrl+k` | Open the command palette |
+| `exit` | `ctrl+d` | Exit the REPL when the editor is empty |
+| `newline` | `shift+enter` | Insert a newline |
+| `deleteWordBack` | `ctrl+w`, `alt+backspace` | Delete the word before the cursor |
+| `wordLeft` | `alt+b` | Move one word left |
+| `wordRight` | `alt+f` | Move one word right |
+| `deleteWordForward` | `alt+d` | Delete the word after the cursor |
+| `killToStart` | `ctrl+u` | Delete everything before the cursor |
+| `home` | `ctrl+a` | Move to the start (the `Home` key always works too) |
+| `end` | `ctrl+e` | Move to the end (the `End` key always works too) |
+
+```jsonc
+// codethon.jsonc — example: move the palette off ctrl+k
+{ "keybinds": { "palette": "ctrl+g", "deleteWordBack": ["ctrl+w", "alt+backspace"] } }
+```
+
+Rules: every chord needs a modifier (`ctrl`/`alt`/`shift`; `control`/`meta`/
+`option` and `enter`/`return` spellings also parse); unmodified keys keep
+their always-on behavior and cannot be bound. Unknown actions, malformed
+chords, and empties warn and fall back to that action's defaults. On
+conflicts the actions above win in table order: an earlier action keeps the
+chord, a later user-bound action falls back to its defaults, and if those
+still collide it loses just that chord (warned). `Ctrl+C` (cancel) and
+`Ctrl+L` (clear) are fixed and not bindable.
+
 ## Commands
 
 ### Setup
@@ -197,7 +230,7 @@ npm pack --dry-run
 
 ### Layered config file (`codethon.jsonc`)
 
-Optional JSONC config layers merge far-to-near: `~/.codethon/codethon.jsonc` (global), then `.codethon/codethon.jsonc` from the filesystem root down to your current directory (nearest wins; objects deep-merge, arrays concatenate). Comments and trailing commas are allowed; string values support `{env:NAME}` and `{file:path}` substitution. Current keys: `compaction.bufferPercent` (5–50: reserve that percent of the model context window instead of the fixed 4000-token reserve) and `toolOutput.maxChars` (200–200000: cap on tool results fed back to the model, including MCP tool output). The persisted LLM/formatter config above stays authoritative for its own keys.
+Optional JSONC config layers merge far-to-near: `~/.codethon/codethon.jsonc` (global), then `.codethon/codethon.jsonc` from the filesystem root down to your current directory (nearest wins; objects deep-merge, arrays concatenate). Comments and trailing commas are allowed; string values support `{env:NAME}` and `{file:path}` substitution. Current keys: `compaction.bufferPercent` (5-50: reserve that percent of the model context window instead of the fixed 4000-token reserve), `toolOutput.maxChars` (200-200000: cap on tool results fed back to the model, including MCP tool output), and `keybinds` (action→chord map for the REPL editor; see Configurable REPL keybinds above). The persisted LLM/formatter config above stays authoritative for its own keys.
 
 ## Display, Output Modes, And Environment
 
