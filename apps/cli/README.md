@@ -318,6 +318,7 @@ command because the palette is config, not a mode.
 | `CODETHON_CONTEXT_WINDOW` | Context-window override for models not in the registry |
 | `CODETHON_MODEL_SUPPORTS_TOOLS=0\|1` | Force tool-calling capability for custom models |
 | `CODETHON_MODEL_CATALOG_URL` | External catalog URL for `ct model sync` (default `https://models.dev/api.json`) |
+| `CODETHON_MODEL_SUPPORTS_IMAGES=0\|1` | Force image-input capability for custom models (wins over the registry flag; unset = registry) |
 | `--tui` / `--no-tui` | Accepted for script compatibility; both are no-ops (output is always scrollback) |
 
 Legacy variables `CODETHON_FULLSCREEN`, `CODETHON_TUI`, and
@@ -346,7 +347,7 @@ Configure user-level stdio MCP servers in `~/.codethon/mcp.json`:
 
 ### Editor protocol (`ct acp`)
 
-`ct acp` runs CodeThon as an Agent Client Protocol (ACP) agent over stdio for editor clients (e.g. Zed): sessions (new/load/resume/fork/list/close/delete), prompts with streamed tool-call updates, and permission requests (allow once / always allow / reject) answered by the editor. Stdout carries protocol messages only; sessions persist in the same session store as the terminal CLI. Image prompt blocks are acknowledged but not passed to the model, and there is no `--login` terminal-auth flow yet — configure credentials with `ct auth add` first.
+`ct acp` runs CodeThon as an Agent Client Protocol (ACP) agent over stdio for editor clients (e.g. Zed): sessions (new/load/resume/fork/list/close/delete), prompts with streamed tool-call updates, and permission requests (allow once / always allow / reject) answered by the editor. Stdout carries protocol messages only; sessions persist in the same session store as the terminal CLI. Image prompt blocks (base64 `data` or http(s)/data `uri`) become real image parts when the active model is vision-capable (advertised via `promptCapabilities.image`; caps: 4 images per turn, 5 MiB decoded per image, 10 MiB total — oversize is a clear prompt error). Unsupported models, remote URLs to Anthropic, and malformed blocks degrade to an explicit omission note in the prompt text — never silent. Images round-trip through checkpoints/session records but do not survive compaction (the summary notes their omission), and there is no `--login` terminal-auth flow yet — configure credentials with `ct auth add` first.
 
 ### Subagents (`task` tool)
 

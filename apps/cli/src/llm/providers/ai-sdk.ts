@@ -18,10 +18,12 @@ import {
   FALLBACK_PRICING,
   getDefaultModelId,
   getModelInfo,
+  modelSupportsImages,
   resolveModelInfo,
   splitModelVariant,
   validateModelVariant,
 } from '../model-registry';
+import { MAX_IMAGE_BYTES, base64DecodedBytes, imageDegradationNote, type MessageImagePart } from './index';
 
 type Costs = { input: number; output: number };
 
@@ -173,6 +175,8 @@ export class AiSdkProvider implements LLMProvider {
   readonly name: string;
   readonly supportsTools: boolean;
   readonly supportsStructuredOutputs: boolean;
+  /** Native image parts for this model (#168); false degrades images to explicit notes. */
+  readonly supportsImages: boolean;
   /** Reasoning-effort variant (#165), when set via `#variant` suffix or config. */
   readonly variant?: string;
   /** Whether the variant actually maps to provider options for this provider. */
@@ -202,6 +206,7 @@ export class AiSdkProvider implements LLMProvider {
     const info = resolveModelInfo(config.provider, this.modelId);
     this.supportsTools = info.supportsTools;
     this.supportsStructuredOutputs = info.supportsStructuredOutputs ?? false;
+    this.supportsImages = modelSupportsImages(config.provider, this.modelId);
     this.displayName = config.displayName || DISPLAY_NAMES[config.provider];
     this.defaultTemperature = config.temperature ?? 0.3;
     this.defaultMaxTokens = config.maxTokens ?? 4096;
@@ -280,8 +285,51 @@ export class AiSdkProvider implements LLMProvider {
           ],
         };
       }
+      if (m.images?.length) {
+        const parts: any[] = [];
+        if (m.content) parts.push({ type: 'text', text: m.content });
+        if (!this.supportsImages) {
+          parts.push({
+            type: 'text',
+            text: imageDegradationNote(m.images, `model ${this.modelId} does not support image input`),
+          });
+        } else {
+          for (const img of m.images) parts.push(...this.imagePart(img));
+        }
+        return { role: m.role, content: parts };
+      }
       return { role: m.role, content: m.content };
     });
+  }
+
+  /** One AI-SDK content part per attached image (#168), degrading explicitly per part. */
+  private imagePart(img: MessageImagePart): any[] {
+    if (img.data) {
+      if (base64DecodedBytes(img.data) > MAX_IMAGE_BYTES) {
+        return [
+          {
+            type: 'text',
+            text: imageDegradationNote([img], `embedded image exceeds the ${MAX_IMAGE_BYTES} byte cap`),
+          },
+        ];
+      }
+      return [{ type: 'image', image: img.data, ...(img.mediaType ? { mediaType: img.mediaType } : {}) }];
+    }
+    if (img.url) {
+      if (this.providerType === 'anthropic' && !img.url.startsWith('data:')) {
+        return [
+          {
+            type: 'text',
+            text: imageDegradationNote([img], 'remote URL images are not sent to Anthropic; send base64 data'),
+          },
+        ];
+      }
+      if (/^(https?:\/\/|data:)/i.test(img.url)) {
+        return [{ type: 'image', image: img.url, ...(img.mediaType ? { mediaType: img.mediaType } : {}) }];
+      }
+      return [{ type: 'text', text: imageDegradationNote([img], 'unsupported image URI scheme') }];
+    }
+    return [{ type: 'text', text: imageDegradationNote([img], 'malformed image part (no data or url)') }];
   }
 
   private toAiSdkTools(request: LLMRequest) {

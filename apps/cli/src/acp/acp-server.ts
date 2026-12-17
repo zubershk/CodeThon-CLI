@@ -10,9 +10,18 @@ import {
   listModels,
   resolveModelInfo,
   getModelInfo,
+  modelSupportsImages,
   splitModelVariant,
   validateModelVariant,
 } from '../llm/model-registry';
+import {
+  MAX_IMAGE_BYTES,
+  MAX_IMAGES_PER_TURN,
+  MAX_TOTAL_IMAGE_BYTES,
+  base64DecodedBytes,
+  imageDegradationNote,
+  type MessageImagePart,
+} from '../llm/providers/index';
 import { loadMcpServers, type McpServerConfig } from '../mcp/mcp-config';
 import { performRedo, performUndo } from '../sessions/git-shadow-snapshots';
 import { ApprovalRuleStore, PolicyApprovalPort } from '../utils/approval-rules';
@@ -256,7 +265,12 @@ export class AcpServer {
       protocolVersion: 1,
       agentCapabilities: {
         loadSession: true,
-        promptCapabilities: { embeddedContext: true },
+        promptCapabilities: {
+          embeddedContext: true,
+          // Advertised only when the configured model actually accepts
+          // images (#168); per-prompt degradation notes cover switches.
+          image: modelSupportsImages(getLLMConfig().provider as never, getLLMConfig().model ?? ''),
+        },
         mcpCapabilities: { stdio: true, http: false },
         sessionCapabilities: {
           list: {},
@@ -659,12 +673,109 @@ export class AcpServer {
         if (text) parts.push(text);
       } else if (block.type === 'resource_link' && typeof block.uri === 'string') {
         parts.push(this.resourceLinkText(block.uri));
-      } else if (block.type === 'image') {
-        parts.push('[image content omitted — this agent does not accept image input]');
       }
-      // audio blocks are ignored by design.
+      // Image blocks are handled by extractPromptImages (#168), not as
+      // text; audio blocks are ignored by design.
     }
     return parts.join('\n');
+  }
+
+  /**
+   * Image-block extraction (#168): validates base64 data and data-URI
+   * forms, enforces per-image/total/count caps (oversize is a clear
+   * prompt rejection, never truncation), passes http(s) URIs through
+   * as remote parts, and turns every other shape into an explicit
+   * omission note. Support gating by model happens in handlePrompt.
+   */
+  private extractPromptImages(blocks: unknown): {
+    parts: MessageImagePart[];
+    notes: string[];
+    error?: string;
+  } {
+    const parts: MessageImagePart[] = [];
+    const notes: string[] = [];
+    if (!Array.isArray(blocks)) return { parts, notes };
+    let imageBlocks = 0;
+    let totalBytes = 0;
+    for (const block of blocks) {
+      if (!isRecord(block) || block.type !== 'image') continue;
+      imageBlocks++;
+      if (imageBlocks > MAX_IMAGES_PER_TURN) {
+        return { parts, notes, error: `too many images in one prompt (max ${MAX_IMAGES_PER_TURN} per turn)` };
+      }
+      const parsed = this.parseImageBlock(block);
+      if (parsed.note) notes.push(parsed.note);
+      if (parsed.part) {
+        if (parsed.part.data) {
+          const bytes = base64DecodedBytes(parsed.part.data);
+          if (bytes > MAX_IMAGE_BYTES) {
+            return {
+              parts,
+              notes,
+              error: `image exceeds the ${MAX_IMAGE_BYTES} byte per-image limit (${bytes} bytes decoded)`,
+            };
+          }
+          totalBytes += bytes;
+          if (totalBytes > MAX_TOTAL_IMAGE_BYTES) {
+            return {
+              parts,
+              notes,
+              error: `images exceed the ${MAX_TOTAL_IMAGE_BYTES} byte total limit for one prompt`,
+            };
+          }
+        }
+        parts.push(parsed.part);
+      }
+    }
+    return { parts, notes };
+  }
+
+  private parseImageBlock(block: Record<string, any>): { part?: MessageImagePart; note?: string } {
+    const mimeRaw = typeof block.mimeType === 'string' ? block.mimeType.trim().toLowerCase() : undefined;
+    const validMime = (mime: string | undefined): boolean => mime === undefined || mime.startsWith('image/');
+
+    if (typeof block.data === 'string' && block.data.trim()) {
+      if (!validMime(mimeRaw)) {
+        return {
+          note: imageDegradationNote([{ mediaType: mimeRaw }], `invalid mimeType "${mimeRaw}"`),
+        };
+      }
+      const cleaned = block.data.replace(/\s/g, '');
+      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned) || cleaned.length % 4 === 1) {
+        return { note: imageDegradationNote([{ mediaType: mimeRaw }], 'malformed base64 image data') };
+      }
+      return { part: { mediaType: mimeRaw ?? 'image/png', data: cleaned } };
+    }
+
+    if (typeof block.uri === 'string' && block.uri.trim()) {
+      const uri = block.uri.trim();
+      const dataUri = /^data:([^;,]*)(;base64)?,([\s\S]*)$/i.exec(uri);
+      if (dataUri) {
+        const mime = dataUri[1] ? dataUri[1].toLowerCase() : mimeRaw;
+        if (!dataUri[2]) {
+          return { note: imageDegradationNote([{ url: uri }], 'non-base64 data URI images are not supported') };
+        }
+        if (!validMime(mime)) {
+          return { note: imageDegradationNote([{ url: uri }], 'data URI is not an image') };
+        }
+        const cleaned = dataUri[3].replace(/\s/g, '');
+        if (!/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned) || cleaned.length % 4 === 1) {
+          return { note: imageDegradationNote([{ url: uri }], 'malformed base64 image data') };
+        }
+        return { part: { mediaType: mime ?? 'image/png', data: cleaned } };
+      }
+      if (/^https?:\/\//i.test(uri)) {
+        if (!validMime(mimeRaw)) {
+          return { note: imageDegradationNote([{ url: uri }], `invalid mimeType "${mimeRaw}"`) };
+        }
+        return { part: { url: uri, ...(mimeRaw ? { mediaType: mimeRaw } : {}) } };
+      }
+      return {
+        note: imageDegradationNote([{ url: uri }], 'unsupported image URI scheme (send base64 data or an http(s) URL)'),
+      };
+    }
+
+    return { note: imageDegradationNote([{}], 'malformed image block (no data or uri)') };
   }
 
   private resourceLinkText(uri: string): string {
@@ -705,6 +816,7 @@ export class AcpServer {
       .map((r) => ({
         role: (typeof r.data.role === 'string' ? r.data.role : 'user') as 'user' | 'assistant',
         content: typeof r.data.content === 'string' ? r.data.content : '',
+        ...(Array.isArray(r.data.images) ? { images: r.data.images as MessageImagePart[] } : {}),
       }));
     if (messages.length <= 8) {
       this.sessionUpdate(session.sessionId, {
@@ -758,9 +870,14 @@ export class AcpServer {
       this.respondError(id, -32602, `Session ${session.sessionId} already has an active prompt`);
       return;
     }
+    const extractedImages = this.extractPromptImages(params.prompt);
+    if (extractedImages.error) {
+      this.respondError(id, -32602, extractedImages.error);
+      return;
+    }
     let promptText = this.extractPromptText(params.prompt);
-    if (!promptText.trim()) {
-      this.respondError(id, -32602, 'prompt must contain at least one text/resource block');
+    if (!promptText.trim() && extractedImages.parts.length === 0 && extractedImages.notes.length === 0) {
+      this.respondError(id, -32602, 'prompt must contain at least one text/resource/image block');
       return;
     }
 
@@ -850,6 +967,35 @@ export class AcpServer {
       }
     }
 
+    // Image support gating (#168) after slash/@agent model overrides
+    // settle: unsupported models get an explicit omission note in the
+    // prompt text; supported models carry real image parts into the
+    // loop (and thereby into checkpoints/session records).
+    let promptImages: MessageImagePart[] = [];
+    {
+      const llmForImages = getLLMConfig();
+      const imageProvider = promptModelOverride?.provider ?? llmForImages.provider;
+      const imageModel = promptModelOverride?.modelId ?? llmForImages.model ?? '';
+      const imageNotes: string[] = [...extractedImages.notes];
+      if (extractedImages.parts.length > 0) {
+        if (modelSupportsImages(imageProvider as never, imageModel)) {
+          promptImages = extractedImages.parts;
+        } else {
+          imageNotes.push(
+            imageDegradationNote(
+              extractedImages.parts,
+              `model ${imageProvider}/${imageModel} does not support image input`,
+            ),
+          );
+        }
+      }
+      if (!promptText.trim()) {
+        promptText = promptImages.length > 0 ? 'Describe the attached image(s).' : imageNotes.join('\n');
+      } else if (imageNotes.length > 0) {
+        promptText = `${promptText}\n${imageNotes.join('\n')}`;
+      }
+    }
+
     if (promptText.trim() === '/compact') {
       try {
         this.handleCompact(session);
@@ -864,7 +1010,11 @@ export class AcpServer {
     const store = session.store;
     const sessionId = session.sessionId;
     try {
-      store.appendRecord(sessionId, 'message', { role: 'user', content: promptText });
+      store.appendRecord(sessionId, 'message', {
+        role: 'user',
+        content: promptText,
+        ...(promptImages.length ? { images: promptImages } : {}),
+      });
     } catch {
       /* best effort */
     }
@@ -957,6 +1107,7 @@ export class AcpServer {
           }
         },
         resumeFrom,
+        promptImages.length ? promptImages : undefined,
       );
       if (tokenBuffer) flushLine(tokenBuffer, false);
       try {

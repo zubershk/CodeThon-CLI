@@ -11,6 +11,8 @@ export interface ModelInfo {
   pricing?: { input: number; output: number };
   supportsTools: boolean;
   supportsStructuredOutputs?: boolean;
+  /** Native image input support (#168). Undefined = not flagged vision-capable (degrades to an explicit note). */
+  supportsImages?: boolean;
   recommended?: boolean;
   /** Declared reasoning-effort variants selectable via `model#variant` (#165). */
   variants?: string[];
@@ -287,6 +289,27 @@ export const MODEL_REGISTRY: ModelInfo[] = [
   },
 ];
 
+/**
+ * Known vision-capable families (#168), flagged conservatively: only
+ * models whose first-party APIs accept image parts today. Everything
+ * else resolves to false (explicit degradation note) unless the user
+ * overrides with CODETHON_MODEL_SUPPORTS_IMAGES=1.
+ */
+const VISION_MODEL_KEYS = new Set([
+  'openai:gpt-4o',
+  'openai:gpt-4o-mini',
+  'openai:gpt-4.1',
+  'openai:o3',
+  'openai:o4-mini',
+  'anthropic:claude-sonnet-4-20250514',
+  'anthropic:claude-3-5-sonnet-20241022',
+  'anthropic:claude-3-5-haiku-20241022',
+  'anthropic:claude-3-opus-20240229',
+]);
+for (const m of MODEL_REGISTRY) {
+  if (VISION_MODEL_KEYS.has(`${m.provider}:${m.modelId}`)) m.supportsImages = true;
+}
+
 export function getModelInfo(provider: ProviderType, modelId: string): ModelInfo | undefined {
   return MODEL_REGISTRY.find((m) => m.provider === provider && m.modelId === modelId);
 }
@@ -442,4 +465,21 @@ export function resolveModelInfo(
     supportsTools: toolsEnv === '1' ? true : toolsEnv === '0' ? false : HOSTED_PROVIDERS.has(provider),
     supportsStructuredOutputs: false,
   };
+}
+
+/**
+ * Image-input capability (#168): CODETHON_MODEL_SUPPORTS_IMAGES=1|0
+ * wins outright; otherwise the registry flag for known models, false
+ * for everything else (custom/unknown models degrade to an explicit
+ * omission note rather than guessing vision support).
+ */
+export function modelSupportsImages(
+  provider: ProviderType,
+  modelId: string,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const override = env.CODETHON_MODEL_SUPPORTS_IMAGES;
+  if (override === '1') return true;
+  if (override === '0') return false;
+  return getModelInfo(provider, splitModelVariant(modelId).modelId)?.supportsImages ?? false;
 }

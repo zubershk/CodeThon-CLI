@@ -1,5 +1,5 @@
 import { createProvider, LLMRouter, CostTracker } from '../llm/index';
-import type { LLMProvider, LLMMessage, LLMUsage } from '../llm/index';
+import type { LLMProvider, LLMMessage, LLMUsage, MessageImagePart } from '../llm/index';
 import { getLLMConfig, validateProviderConfig } from '../utils/config';
 import { getDefaultModelId, getModelInfo, resolveModelInfo, splitModelVariant } from '../llm/model-registry';
 import { estimateTokens } from '../llm/token-counter';
@@ -324,6 +324,12 @@ export function buildStructuredCompactionSummary(input: {
   }
 
   for (const msg of input.oldMessages) {
+    if (msg.images?.length) {
+      // Images do not survive compaction (#168): the summary must say
+      // so explicitly instead of silently dropping them.
+      const kinds = msg.images.map((i) => i.mediaType || 'image').join(', ');
+      proseNotes.push(`[image omitted in compaction summary: ${msg.images.length} image(s) (${kinds})]`);
+    }
     if (msg.role === 'assistant') {
       for (const tc of msg.toolCalls ?? []) {
         const p = pathArgOf(tc.input);
@@ -1226,9 +1232,10 @@ export class JobLoop {
     onStatus?: (status: JobStatus) => void,
     onToken?: (token: string) => void,
     resumeFrom?: ResumeFromCheckpoint,
+    promptImages?: MessageImagePart[],
   ): Promise<JobResult> {
     try {
-      return await this.executeInternal(goal, onStatus, onToken, resumeFrom);
+      return await this.executeInternal(goal, onStatus, onToken, resumeFrom, promptImages);
     } finally {
       await this.mcpManager?.dispose();
     }
@@ -1239,6 +1246,7 @@ export class JobLoop {
     onStatus?: (status: JobStatus) => void,
     onToken?: (token: string) => void,
     resumeFrom?: ResumeFromCheckpoint,
+    promptImages?: MessageImagePart[],
   ): Promise<JobResult> {
     const errors: string[] = [];
     this.startTime = Date.now();
@@ -1291,6 +1299,7 @@ export class JobLoop {
         role: 'user',
         content:
           '<USER_GOAL>\nResuming after restart. Continue where you left off. If goal is met, output DONE:.\n</USER_GOAL>',
+        ...(promptImages?.length ? { images: promptImages } : {}),
       });
       this.startTime = Date.now();
       await this.takeSnapshot(resumeFrom.iteration, true);
@@ -1304,6 +1313,7 @@ export class JobLoop {
         {
           role: 'user',
           content: `<PROJECT_CONTEXT>\n${this.projectContext}\n</PROJECT_CONTEXT>\n\n<USER_GOAL>\nGoal: ${goal}\n\nExamine what exists, then build and verify.\n</USER_GOAL>`,
+          ...(promptImages?.length ? { images: promptImages } : {}),
         },
       ];
       await this.takeSnapshot(0, true);
