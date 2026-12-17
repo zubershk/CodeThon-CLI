@@ -16,6 +16,7 @@ import {
   toolOutputMaxChars,
   type LayeredConfig,
 } from '../utils/layered-config';
+import { GitShadowSnapshots, resolveSnapshotConfig, type SnapshotAttribution } from '../sessions/git-shadow-snapshots';
 import type { ToolCall, ToolResult } from './tools';
 import { searchWeb, crawlUrl } from '../utils/web-search';
 import { ProjectAnalyzer } from '../agents/project-analyzer';
@@ -95,6 +96,8 @@ export interface CheckpointState {
   startTime: number;
   timestamp: number;
   snapshot: ExecutionSnapshot;
+  /** Git-shadow attribution for this iteration (#162, ADR 0002). */
+  shadow?: SnapshotAttribution;
 }
 
 /** A checkpoint loaded back from the session store for resuming. */
@@ -132,6 +135,18 @@ export interface JobLoopOptions {
   subagentDepth?: number;
   /** Internal/test: disable the `task` tool runner entirely. */
   disableSubagents?: boolean;
+  /**
+   * Opt-in for git-shadow snapshots (#162): only loops that explicitly
+   * enable this (the execute/ACP paths and subagent children) pay the
+   * per-iteration git cost; direct JobLoop embeddings and unit tests
+   * stay snapshot-free unless they ask. Layered `snapshots.enabled:
+   * false` always wins over this opt-in.
+   */
+  snapshots?: boolean;
+  /** Internal/test: disable git-shadow snapshots (#162) for this loop. */
+  disableSnapshots?: boolean;
+  /** Internal/test: shadow-snapshot home override (default CODETHON_HOME). */
+  snapshotHomeDir?: string;
   /** Injectable markdown agent presets (#150); absent = discover from disk per run. */
   agentPresets?: Map<string, AgentPreset>;
   /** Per-run provider/model override (#128 ACP session model selection). */
@@ -441,6 +456,8 @@ export class JobLoop {
   private readonly layeredConfig: LayeredConfig;
   private currentIteration = 0;
   private steeringQueue: string[] = [];
+  private readonly shadowSnapshots?: GitShadowSnapshots;
+  private lastShadowSnapshot?: SnapshotAttribution;
   private tokensUsed = 0;
   private promptTokensUsed = 0;
   private completionTokensUsed = 0;
@@ -488,6 +505,21 @@ export class JobLoop {
     // Layered config (#152): loaded once per loop (compaction buffer +
     // tool-output caps); malformed layers warn-and-skip inside the loader.
     this.layeredConfig = loadLayeredConfig({ cwd: projectRoot }).config;
+    // Git-shadow snapshots (#162, ADR 0002): opt-in via
+    // options.snapshots (execute/ACP paths), only when attribution has
+    // somewhere to persist (onCheckpoint wired) and not layered-out.
+    // Construction is lazy (no git calls until the first snapshot).
+    if (options.snapshots === true && !options.disableSnapshots && !dryRun && options.onCheckpoint) {
+      const snapshotConfig = resolveSnapshotConfig(this.layeredConfig);
+      if (snapshotConfig.enabled) {
+        this.shadowSnapshots = new GitShadowSnapshots({
+          projectRoot,
+          homeDir: options.snapshotHomeDir,
+          maxFileBytes: snapshotConfig.maxFileBytes,
+          retentionDays: snapshotConfig.retentionDays,
+        });
+      }
+    }
     // MCP (#122): manager starts connecting immediately; execute()
     // awaits readiness and always disposes (no orphan servers).
     if (options.mcpServers && options.mcpServers.length > 0) {
@@ -644,6 +676,7 @@ export class JobLoop {
         subagentDepth: this.subagentDepth + 1,
         subagentSessionStore: store,
         onSubagentEvent: this.onSubagentEvent,
+        snapshots: true,
         modelOverride: preset?.model ? (parseModelRef(preset.model) ?? this.modelOverride) : this.modelOverride,
         onCheckpoint:
           store && childSessionId
@@ -994,6 +1027,35 @@ export class JobLoop {
     }
   }
 
+  /**
+   * Per-iteration git-shadow snapshot (#162): warn-and-continue on any
+   * failure — snapshots never block the run. The attribution is
+   * stamped with the adopting iteration and attached by the next
+   * saveCheckpoint call.
+   */
+  private async takeSnapshot(iteration: number, baseline = false): Promise<void> {
+    if (!this.shadowSnapshots) return;
+    try {
+      const result = await this.shadowSnapshots.snapshot();
+      if (!result) return;
+      // Baseline snapshots (run start/resume) only advance the shadow
+      // tree; their diff is pre-existing user state, never attributed.
+      if (baseline) return;
+      this.lastShadowSnapshot = {
+        iteration,
+        tree: result.tree,
+        commit: result.commit,
+        previousTree: result.previousTree,
+        changedPaths: result.changedPaths,
+        ...(result.skippedOversize?.length ? { skippedOversize: result.skippedOversize } : {}),
+      };
+    } catch (err) {
+      console.error(
+        `[codethon] warning: snapshot failed at iteration ${iteration} (continuing): ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
   private saveCheckpoint(iteration: number): void {
     if (!this.onCheckpoint) return;
     try {
@@ -1007,6 +1069,7 @@ export class JobLoop {
         startTime: this.startTime,
         timestamp: Date.now(),
         snapshot: this.executionLedger().snapshot(),
+        ...(this.lastShadowSnapshot ? { shadow: this.lastShadowSnapshot } : {}),
       });
     } catch (err) {
       console.error(
@@ -1230,6 +1293,7 @@ export class JobLoop {
           '<USER_GOAL>\nResuming after restart. Continue where you left off. If goal is met, output DONE:.\n</USER_GOAL>',
       });
       this.startTime = Date.now();
+      await this.takeSnapshot(resumeFrom.iteration, true);
       this.saveCheckpoint(resumeFrom.iteration);
     } else {
       this.conversation = [
@@ -1242,6 +1306,7 @@ export class JobLoop {
           content: `<PROJECT_CONTEXT>\n${this.projectContext}\n</PROJECT_CONTEXT>\n\n<USER_GOAL>\nGoal: ${goal}\n\nExamine what exists, then build and verify.\n</USER_GOAL>`,
         },
       ];
+      await this.takeSnapshot(0, true);
       this.saveCheckpoint(0);
     }
 
@@ -1621,9 +1686,17 @@ export class JobLoop {
           }
         }
 
+        // Snapshot after tool execution (#162), before completion
+        // evaluation, so the final iteration is attributed even when
+        // this iteration completes the run. Read-only iterations skip
+        // the git scan entirely (no file-touching tools ran).
+        const touchedFiles = toolCalls.some((t) => ['write_file', 'edit_file', 'run_command', 'task'].includes(t.tool));
+        if (touchedFiles) await this.takeSnapshot(iteration + 1);
+
         const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
         const receipt = this.executionLedger().evaluateCompletion(elapsed);
         if (receipt) {
+          this.saveCheckpoint(iteration + 1);
           onStatus?.({
             iteration,
             phase: 'done',

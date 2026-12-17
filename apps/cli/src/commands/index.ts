@@ -31,6 +31,7 @@ export { gitCommand, gitCommandWithFlags } from './git';
 export { testGenCommand, testGenCommandWithFlags } from './test-gen';
 export { profileCommand } from './profile';
 export { checkpointCommand, checkpointCommandWithFlags } from './checkpoint';
+export { undoCommand, redoCommand, undoCommandWithFlags, redoCommandWithFlags } from './snapshots';
 export { inspectCommand, replayCommand } from './journal';
 export { sessionsCommand, sessionsCliCommand, sessionsExportCommand } from './sessions';
 export { approvalsCommand } from './approvals';
