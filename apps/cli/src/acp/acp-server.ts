@@ -14,6 +14,7 @@ import {
   validateModelVariant,
 } from '../llm/model-registry';
 import { loadMcpServers, type McpServerConfig } from '../mcp/mcp-config';
+import { performRedo, performUndo } from '../sessions/git-shadow-snapshots';
 import { ApprovalRuleStore, PolicyApprovalPort } from '../utils/approval-rules';
 import type { ApprovalPort, ApprovalPortRequest } from '../utils/approval-port';
 import { truncateText } from '../ui/terminal-text';
@@ -370,7 +371,13 @@ export class AcpServer {
       : [];
     this.sessionUpdate(sessionId, {
       sessionUpdate: 'available_commands_update',
-      availableCommands: [{ name: 'compact', description: 'Compact the session' }, ...userCommands, ...skills],
+      availableCommands: [
+        { name: 'compact', description: 'Compact the session' },
+        { name: 'undo', description: 'Undo the last snapshot-attributed agent iteration' },
+        { name: 'redo', description: 'Redo the last undone iteration' },
+        ...userCommands,
+        ...skills,
+      ],
     });
   }
 
@@ -757,6 +764,25 @@ export class AcpServer {
       return;
     }
 
+    // Built-in /undo + /redo (#162): staged snapshot rollback/replay
+    // executed directly (client-initiated = user intent), like /compact.
+    if (promptText.trim() === '/undo' || promptText.trim() === '/redo') {
+      try {
+        const outcome =
+          promptText.trim() === '/undo'
+            ? await performUndo(session.store, session.cwd)
+            : await performRedo(session.store, session.cwd);
+        this.sessionUpdate(session.sessionId, {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: outcome.message },
+        });
+        this.respond(id, { stopReason: 'end_turn' });
+      } catch (err) {
+        this.respondError(id, -32603, err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+
     // Markdown user commands (#149): `/name args` expands before the
     // built-in /compact check (built-ins win name collisions).
     let promptModelOverride = session.modelOverride;
@@ -874,6 +900,7 @@ export class AcpServer {
         mcpServers: session.mcpServers.length ? session.mcpServers : undefined,
         subagentSessionStore: store,
         onSubagentEvent: (event) => this.forwardSubagent(session, event),
+        snapshots: true,
         modelOverride: promptModelOverride,
         onCheckpoint: (state) => store.appendRecord(sessionId, 'checkpoint', { source: 'jobloop', ...state }),
         onUsageRecord: (usage, iteration) => store.appendRecord(sessionId, 'usage', { ...usage, iteration }),
