@@ -35,6 +35,8 @@ import {
   gitCommandWithFlags,
   testGenCommandWithFlags,
   checkpointCommandWithFlags,
+  undoCommandWithFlags,
+  redoCommandWithFlags,
   profileCommand,
   sessionsCliCommand,
   approvalsCommand,
@@ -540,6 +542,28 @@ program
       const askMode = program.getOptionValue('ask') as boolean;
       const dryRun = program.getOptionValue('dryRun') as boolean;
       return checkpointCommandWithFlags([subcommand || '', ...(extras || [])], { askMode, dryRun });
+    }),
+  );
+
+program
+  .command('undo')
+  .description('Undo the last snapshot-attributed agent iteration (ADR 0002)')
+  .action(() =>
+    runHandler(() => {
+      const askMode = program.getOptionValue('ask') as boolean;
+      const dryRun = program.getOptionValue('dryRun') as boolean;
+      return undoCommandWithFlags([], { askMode, dryRun });
+    }),
+  );
+
+program
+  .command('redo')
+  .description('Redo the last undone agent iteration (cancels the undo staging)')
+  .action(() =>
+    runHandler(() => {
+      const askMode = program.getOptionValue('ask') as boolean;
+      const dryRun = program.getOptionValue('dryRun') as boolean;
+      return redoCommandWithFlags([], { askMode, dryRun });
     }),
   );
 

@@ -209,6 +209,9 @@ async function executeLineMode(
       // lifecycle emits first-class journal events.
       subagentSessionStore: resume?.store ?? runtime.sessionStore,
       onSubagentEvent: (event) => runtime.emitSubagentEvent(event),
+      // Git-shadow snapshots (#162): execute runs opt in (layered
+      // snapshots.enabled=false still disables).
+      snapshots: true,
       modelOverride,
       onSteeringEvent: (kind, text) => {
         if (kind === 'queued') runtime.emitSteeringQueued(text);

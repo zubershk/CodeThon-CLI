@@ -197,7 +197,22 @@ npm pack --dry-run
 
 ### Layered config file (`codethon.jsonc`)
 
-Optional JSONC config layers merge far-to-near: `~/.codethon/codethon.jsonc` (global), then `.codethon/codethon.jsonc` from the filesystem root down to your current directory (nearest wins; objects deep-merge, arrays concatenate). Comments and trailing commas are allowed; string values support `{env:NAME}` and `{file:path}` substitution. Current keys: `compaction.bufferPercent` (5–50: reserve that percent of the model context window instead of the fixed 4000-token reserve), `toolOutput.maxChars` (200–200000: cap on tool results fed back to the model, including MCP tool output), and `theme` (`oled-dark` default, `contrast`, or `mono`; aliases `oled`/`dark`/`high-contrast` also resolve — unknown names warn and fall back to `oled-dark`). The persisted LLM/formatter config above stays authoritative for its own keys.
+Optional JSONC config layers merge far-to-near: `~/.codethon/codethon.jsonc` (global), then `.codethon/codethon.jsonc` from the filesystem root down to your current directory (nearest wins; objects deep-merge, arrays concatenate). Comments and trailing commas are allowed; string values support `{env:NAME}` and `{file:path}` substitution. Current keys: `compaction.bufferPercent` (5–50: reserve that percent of the model context window instead of the fixed 4000-token reserve), `toolOutput.maxChars` (200–200000: cap on tool results fed back to the model, including MCP tool output), `snapshots` (`enabled`, `maxFileBytes`, `retentionDays` — see Git-shadow snapshots below), and `theme` (`oled-dark` default, `contrast`, or `mono`; aliases `oled`/`dark`/`high-contrast` also resolve — unknown names warn and fall back to `oled-dark`). The persisted LLM/formatter config above stays authoritative for its own keys.
+
+### Git-shadow snapshots, `/undo` and `/redo`
+
+During execute runs (ADR 0002), CodeThon snapshots the working tree at each
+agent iteration boundary into a shadow git repo under `~/.codethon/snapshots`
+(never your project's own `.git`), recording which paths that iteration
+changed on its checkpoint. `/undo` (also `ct undo`) stages a rollback of the
+latest attributed iteration — restoring deletions, removing creations, and
+reverting edits for *those paths only* — and rewinds the resume checkpoint;
+`/redo` cancels the staging and re-applies the iteration. Snapshots respect
+your `.gitignore`, skip unchanged iterations, exclude files over
+`snapshots.maxFileBytes` (default 2 MiB), prune refs older than
+`snapshots.retentionDays` (default 7), and warn-and-continue on any failure.
+Disable entirely with `{ "snapshots": { "enabled": false } }`. Plain REPL
+questions and one-shot commands outside execute runs do not snapshot.
 
 ## Display, Output Modes, And Environment
 
