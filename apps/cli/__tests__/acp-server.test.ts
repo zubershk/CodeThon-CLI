@@ -14,6 +14,7 @@ type Turn = {
 const mockState = vi.hoisted(() => ({
   turns: [] as Turn[],
   captured: [] as string[][],
+  capturedImages: [] as Array<Array<{ data?: string; url?: string; mediaType?: string } | null>>,
   modelIds: [] as string[],
 }));
 
@@ -41,6 +42,9 @@ vi.mock('../src/llm/index', () => ({
       getCost: () => 0,
       streamEvents: async function* (req: { messages: Array<{ content: string }> }) {
         mockState.captured.push(req.messages.map((m) => m.content));
+        mockState.capturedImages.push(
+          req.messages.map((m) => ((m as { images?: unknown }).images as any)?.[0] ?? null),
+        );
         const turn = mockState.turns.shift() ?? { content: 'DONE: fallback' };
         if (turn.toolCall) {
           yield {
@@ -64,6 +68,7 @@ import { AcpServer } from '../src/acp/acp-server';
 import { SessionStore } from '../src/sessions/session-store';
 import { canonicalProjectKey } from '../src/utils/config';
 import { ApprovalRuleStore } from '../src/utils/approval-rules';
+import { catalogCachePath, resetCatalogStateForTest, writeCatalogCache } from '../src/llm/model-catalog';
 
 const U: Usage = { promptTokens: 3, completionTokens: 2, totalTokens: 5 };
 const GOAL_TEXT = 'build the thing and create out.txt';
@@ -74,6 +79,7 @@ let cwd = '';
 beforeEach(() => {
   mockState.turns = [];
   mockState.captured = [];
+  mockState.capturedImages = [];
   mockState.modelIds = [];
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'codethon-acp-'));
   tempDirs.push(cwd);
@@ -383,6 +389,50 @@ describe('ACP session lifecycle (#128)', () => {
     }
   }, 60_000);
 
+  it('session/new lists synced catalog models in config options (#166)', async () => {
+    const homeDir = process.env.CODETHON_HOME as string;
+    const cacheFile = catalogCachePath(homeDir);
+    const prior = fs.existsSync(cacheFile) ? fs.readFileSync(cacheFile, 'utf-8') : undefined;
+    const client = new TestClient();
+    try {
+      writeCatalogCache(
+        {
+          version: 1,
+          fetchedAt: new Date().toISOString(),
+          sourceUrl: 'fixture',
+          models: [
+            { provider: 'openai', modelId: 'gpt-catalog-only', displayName: 'GPT Catalog Only' },
+            { provider: 'openai', modelId: 'gpt-4o', displayName: 'GPT-4o (catalog name should lose)' },
+          ],
+        },
+        homeDir,
+      );
+      resetCatalogStateForTest();
+      await client.request(1, 'initialize', { protocolVersion: 1 });
+      const res = await client.request(42, 'session/new', { cwd });
+      expect(res.error).toBeUndefined();
+      const options = res.result.configOptions[0].options as Array<{ value: string; name: string }>;
+      const catalogOnly = options.find((o) => o.value === 'openai/gpt-catalog-only');
+      expect(catalogOnly?.name).toBe('GPT Catalog Only (catalog)');
+      // Curated registry wins the gpt-4o conflict (single entry, registry name).
+      const gpt4o = options.filter((o) => o.value === 'openai/gpt-4o');
+      expect(gpt4o).toHaveLength(1);
+      expect(gpt4o[0].name).toBe('GPT-4o');
+    } finally {
+      await client.close();
+      if (prior === undefined) {
+        try {
+          fs.rmSync(cacheFile, { force: true });
+        } catch {
+          /* ignore */
+        }
+      } else {
+        fs.writeFileSync(cacheFile, prior, 'utf-8');
+      }
+      resetCatalogStateForTest();
+    }
+  }, 60_000);
+
   it('/compact appends a compaction record and a truncated checkpoint', async () => {
     const client = new TestClient();
     try {
@@ -438,4 +488,159 @@ describe('ACP session lifecycle (#128)', () => {
       await client.close();
     }
   }, 60_000);
+});
+
+describe('ACP image input (#168)', () => {
+  const IMG = { type: 'image', mimeType: 'image/png', data: 'aGVsbG8=' };
+
+  function writeVerifyTurns(): void {
+    mockState.turns = [
+      { toolCall: { id: '1', tool: 'write_file', args: { path: 'out.txt', content: 'hi' } }, usage: U },
+      { toolCall: { id: '2', tool: 'run_command', args: { command: 'node --version' } }, usage: U },
+    ];
+  }
+
+  function capturedText(): string {
+    return mockState.captured.map((c) => c.join('\n')).join('\n---\n');
+  }
+
+  function capturedImagesFlat(): Array<{ data?: string; url?: string; mediaType?: string } | null> {
+    return mockState.capturedImages.flat();
+  }
+
+  it('initialize advertises image capability for the configured vision model', async () => {
+    const client = new TestClient();
+    try {
+      const init = await client.request(1, 'initialize', { protocolVersion: 1 });
+      expect(init.result.agentCapabilities.promptCapabilities.image).toBe(true);
+    } finally {
+      await client.close();
+    }
+  }, 30_000);
+
+  it('image prompt round-trips into generations, store record, and resumed checkpoint', async () => {
+    writeVerifyTurns();
+    const client = new TestClient();
+    try {
+      await client.request(1, 'initialize', { protocolVersion: 1 });
+      const sessionId = await newSession(client);
+      const res = await client.request(10, 'session/prompt', {
+        sessionId,
+        prompt: [{ type: 'text', text: GOAL_TEXT }, IMG],
+      });
+      expect(res.error).toBeUndefined();
+      expect(res.result.stopReason).toBe('end_turn');
+      expect(capturedImagesFlat().some((i) => i?.data === 'aGVsbG8=')).toBe(true);
+
+      const store = new SessionStore(canonicalProjectKey(cwd));
+      const loaded = store.loadSession(sessionId)!;
+      const userRecord = loaded.records.find(
+        (r) => r.type === 'message' && r.data.role === 'user' && Array.isArray(r.data.images),
+      );
+      expect((userRecord?.data.images as Array<{ data?: string }> | undefined)?.[0]?.data).toBe('aGVsbG8=');
+
+      // Second prompt resumes from the checkpoint: the image part from
+      // the first prompt must still be in the resumed conversation.
+      const genCount = mockState.capturedImages.length;
+      writeVerifyTurns();
+      const res2 = await client.request(11, 'session/prompt', {
+        sessionId,
+        prompt: [{ type: 'text', text: GOAL_TEXT }],
+      });
+      expect(res2.error).toBeUndefined();
+      expect(
+        mockState.capturedImages
+          .slice(genCount)
+          .flat()
+          .some((i) => i?.data === 'aGVsbG8='),
+      ).toBe(true);
+    } finally {
+      await client.close();
+    }
+  }, 60_000);
+
+  it('unsupported model degrades images to an explicit note and completes', async () => {
+    writeVerifyTurns();
+    const client = new TestClient();
+    try {
+      await client.request(1, 'initialize', { protocolVersion: 1 });
+      const sessionId = await newSession(client);
+      const sw = await client.request(21, 'session/set_config_option', {
+        sessionId,
+        configId: 'model',
+        value: 'groq/llama-3.3-70b-versatile',
+      });
+      expect(sw.error).toBeUndefined();
+      const res = await client.request(22, 'session/prompt', {
+        sessionId,
+        prompt: [{ type: 'text', text: GOAL_TEXT }, IMG],
+      });
+      expect(res.error).toBeUndefined();
+      expect(res.result.stopReason).toBe('end_turn');
+      expect(capturedText()).toContain('[image content omitted');
+      expect(capturedText()).toContain('does not support image input');
+      expect(capturedImagesFlat().every((i) => i === null)).toBe(true);
+    } finally {
+      await client.close();
+    }
+  }, 60_000);
+
+  it('oversized image is rejected with a clear error before any generation', async () => {
+    const client = new TestClient();
+    try {
+      await client.request(1, 'initialize', { protocolVersion: 1 });
+      const sessionId = await newSession(client);
+      const before = mockState.captured.length;
+      const res = await client.request(10, 'session/prompt', {
+        sessionId,
+        prompt: [
+          { type: 'text', text: GOAL_TEXT },
+          { type: 'image', mimeType: 'image/png', data: 'A'.repeat(7_000_000) },
+        ],
+      });
+      expect(res.error.code).toBe(-32602);
+      expect(res.error.message).toContain('per-image limit');
+      expect(mockState.captured.length).toBe(before);
+    } finally {
+      await client.close();
+    }
+  }, 30_000);
+
+  it('malformed image block degrades to a note and the prompt completes', async () => {
+    writeVerifyTurns();
+    const client = new TestClient();
+    try {
+      await client.request(1, 'initialize', { protocolVersion: 1 });
+      const sessionId = await newSession(client);
+      const res = await client.request(10, 'session/prompt', {
+        sessionId,
+        prompt: [{ type: 'text', text: GOAL_TEXT }, { type: 'image' }],
+      });
+      expect(res.error).toBeUndefined();
+      expect(res.result.stopReason).toBe('end_turn');
+      expect(capturedText()).toContain('malformed image block');
+      expect(capturedImagesFlat().every((i) => i === null)).toBe(true);
+    } finally {
+      await client.close();
+    }
+  }, 60_000);
+
+  it('more than the per-turn image cap is rejected', async () => {
+    const client = new TestClient();
+    try {
+      await client.request(1, 'initialize', { protocolVersion: 1 });
+      const sessionId = await newSession(client);
+      const res = await client.request(10, 'session/prompt', {
+        sessionId,
+        prompt: [
+          { type: 'text', text: GOAL_TEXT },
+          ...Array.from({ length: 5 }, () => ({ type: 'image', mimeType: 'image/png', data: 'aGVsbG8=' })),
+        ],
+      });
+      expect(res.error.code).toBe(-32602);
+      expect(res.error.message).toContain('too many images');
+    } finally {
+      await client.close();
+    }
+  }, 30_000);
 });
