@@ -79,6 +79,17 @@ Supported providers:
 | Ollama | none | Local runtime at `localhost:11434` |
 | LM Studio / local server | none | OpenAI-compatible local server |
 
+**External model catalog:** `ct model sync` fetches a models.dev-style catalog
+(default `https://models.dev/api.json`, override with
+`CODETHON_MODEL_CATALOG_URL`) into a versioned cache under `~/.codethon/catalog` with a
+24h TTL and ETag revalidation (`--force` bypasses the TTL). The synced catalog merges
+*under* the curated registry above — curated capabilities/pricing always win conflicts —
+and catalog-only models from supported providers appear in the `ct model` picker, ACP
+config options, and capability resolution (annotated `catalog` in listings and `ct doctor`).
+Sync is fully optional and offline-tolerant: missing, stale, or corrupt cache changes
+nothing about existing configs, and listing/resolution never touch the network. Models
+for unsupported providers are skipped during sync.
+
 ## Interactive Mode
 
 Running `ct` with no command opens the interactive REPL:
@@ -347,6 +358,7 @@ command because the palette is config, not a mode.
 | `CODETHON_BASE_URL` / `<PROVIDER>_BASE_URL` (e.g. `OPENAI_BASE_URL`) | Custom provider endpoint; wins over the persisted `baseURL` user config |
 | `CODETHON_CONTEXT_WINDOW` | Context-window override for models not in the registry |
 | `CODETHON_MODEL_SUPPORTS_TOOLS=0\|1` | Force tool-calling capability for custom models |
+| `CODETHON_MODEL_CATALOG_URL` | External catalog URL for `ct model sync` (default `https://models.dev/api.json`) |
 | `--tui` / `--no-tui` | Accepted for script compatibility; both are no-ops (output is always scrollback) |
 
 Legacy variables `CODETHON_FULLSCREEN`, `CODETHON_TUI`, and

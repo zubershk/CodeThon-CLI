@@ -333,7 +333,10 @@ export class AcpServer {
       ? `${session.modelOverride.provider}/${session.modelOverride.modelId}`
       : `${config.provider}/${config.model || ''}${config.variant ? `#${config.variant}` : ''}`;
     const options = listModels().flatMap((m) => [
-      { value: `${m.provider}/${m.modelId}`, name: m.displayName },
+      {
+        value: `${m.provider}/${m.modelId}`,
+        name: m.source === 'catalog' ? `${m.displayName} (catalog)` : m.displayName,
+      },
       ...(m.variants ?? []).map((v) => ({
         value: `${m.provider}/${m.modelId}#${v}`,
         name: `${m.displayName} (${v})`,
