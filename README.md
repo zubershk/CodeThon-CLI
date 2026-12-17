@@ -238,7 +238,7 @@ Use:
 
 ### Layered config file (`codethon.jsonc`)
 
-Optional JSONC config layers merge far-to-near: `~/.codethon/codethon.jsonc` (global), then `.codethon/codethon.jsonc` from the filesystem root down to your current directory (nearest wins; objects deep-merge, arrays concatenate). Comments and trailing commas are allowed; string values support `{env:NAME}` and `{file:path}` substitution. Current keys: `compaction.bufferPercent` (5–50: reserve that percent of the model context window instead of the fixed 4000-token reserve) and `toolOutput.maxChars` (200–200000: cap on tool results fed back to the model, including MCP tool output). The persisted LLM/formatter config above stays authoritative for its own keys.
+Optional JSONC config layers merge far-to-near: `~/.codethon/codethon.jsonc` (global), then `.codethon/codethon.jsonc` from the filesystem root down to your current directory (nearest wins; objects deep-merge, arrays concatenate). Comments and trailing commas are allowed; string values support `{env:NAME}` and `{file:path}` substitution. Current keys: `compaction.bufferPercent` (5–50: reserve that percent of the model context window instead of the fixed 4000-token reserve), `toolOutput.maxChars` (200–200000: cap on tool results fed back to the model, including MCP tool output), and `theme` (`oled-dark` default, `contrast`, or `mono`; aliases `oled`/`dark`/`high-contrast` also resolve — unknown names warn and fall back to `oled-dark`). The persisted LLM/formatter config above stays authoritative for its own keys.
 
 ## Display, Output Modes, And Environment
 
@@ -246,7 +246,11 @@ Output is scrollback-only (there is no fullscreen mode). Degradation is
 resolved once per surface, in this precedence: screen-reader mode and
 `TERM=dumb` disable color and motion outright; `FORCE_COLOR` (not `0`/`false`)
 re-enables color over `NO_COLOR` and non-TTY; otherwise color requires a TTY
-with no `NO_COLOR` present.
+with no `NO_COLOR` present. The palette (`theme` in `codethon.jsonc`, or
+`CODETHON_THEME`, which wins) only changes hue assignments when color is
+enabled — it never overrides this degradation contract. Every named theme
+(`oled-dark`, `contrast`, `mono`) renders for real; there is no theme toggle
+command because the palette is config, not a mode.
 
 | Flag / variable | Effect |
 |---|---|
@@ -260,14 +264,16 @@ with no `NO_COLOR` present.
 | `CODETHON_SCREEN_READER=1` | Plain type-named event lines, no box drawing, milestone-only updates, no bell/spinner |
 | `CODETHON_NOTIFY=0` | Disables the completion bell |
 | `CODETHON_PROMPT_CACHE=0` | Disables Anthropic prompt-cache breakpoints |
+| `CODETHON_THEME=<name>` | Palette override (`oled-dark`/`contrast`/`mono`); wins over `theme` in `codethon.jsonc`; unknown values warn once and fall back to `oled-dark`; still no color under `NO_COLOR`/`TERM=dumb`/screen-reader |
 | `CODETHON_BASE_URL` / `<PROVIDER>_BASE_URL` (e.g. `OPENAI_BASE_URL`) | Custom provider endpoint; wins over the persisted `baseURL` user config |
 | `CODETHON_CONTEXT_WINDOW` | Context-window override for models not in the registry |
 | `CODETHON_MODEL_SUPPORTS_TOOLS=0\|1` | Force tool-calling capability for custom models |
 | `--tui` / `--no-tui` | Accepted for script compatibility; both are no-ops (output is always scrollback) |
 
-Legacy variables `CODETHON_FULLSCREEN`, `CODETHON_TUI`, `CODETHON_THEME`, and
+Legacy variables `CODETHON_FULLSCREEN`, `CODETHON_TUI`, and
 `CODETHON_COMMAND_WORKSPACE` have no effect (the fullscreen/workspace surfaces
 they gated were removed); setting them is harmless but ignored.
+(`CODETHON_THEME` is no longer legacy — see the table above.)
 
 ## Extensibility
 
