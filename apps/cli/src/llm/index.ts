@@ -4,9 +4,17 @@ export type {
   LLMRequest,
   LLMResponse,
   LLMMessage,
+  MessageImagePart,
   ProviderConfig,
   ProviderType,
   ToolDefinition,
+} from './providers/index';
+export {
+  MAX_IMAGE_BYTES,
+  MAX_TOTAL_IMAGE_BYTES,
+  MAX_IMAGES_PER_TURN,
+  base64DecodedBytes,
+  imageDegradationNote,
 } from './providers/index';
 export { AiSdkProvider } from './providers/ai-sdk';
 export { ProviderError, isAbortError } from './providers/errors';

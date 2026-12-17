@@ -1,4 +1,5 @@
 import type { ProviderType } from './providers/index';
+import { findCatalogModel, loadCatalogModels, type CatalogModel } from './model-catalog';
 
 export interface ModelInfo {
   provider: ProviderType;
@@ -10,9 +11,13 @@ export interface ModelInfo {
   pricing?: { input: number; output: number };
   supportsTools: boolean;
   supportsStructuredOutputs?: boolean;
+  /** Native image input support (#168). Undefined = not flagged vision-capable (degrades to an explicit note). */
+  supportsImages?: boolean;
   recommended?: boolean;
   /** Declared reasoning-effort variants selectable via `model#variant` (#165). */
   variants?: string[];
+  /** Provenance in merged listings (#166): curated registry entries win over catalog ones. */
+  source?: 'registry' | 'catalog';
 }
 
 export const PROVIDER_ENV_KEYS: Partial<Record<ProviderType, string>> = {
@@ -284,21 +289,65 @@ export const MODEL_REGISTRY: ModelInfo[] = [
   },
 ];
 
+/**
+ * Known vision-capable families (#168), flagged conservatively: only
+ * models whose first-party APIs accept image parts today. Everything
+ * else resolves to false (explicit degradation note) unless the user
+ * overrides with CODETHON_MODEL_SUPPORTS_IMAGES=1.
+ */
+const VISION_MODEL_KEYS = new Set([
+  'openai:gpt-4o',
+  'openai:gpt-4o-mini',
+  'openai:gpt-4.1',
+  'openai:o3',
+  'openai:o4-mini',
+  'anthropic:claude-sonnet-4-20250514',
+  'anthropic:claude-3-5-sonnet-20241022',
+  'anthropic:claude-3-5-haiku-20241022',
+  'anthropic:claude-3-opus-20240229',
+]);
+for (const m of MODEL_REGISTRY) {
+  if (VISION_MODEL_KEYS.has(`${m.provider}:${m.modelId}`)) m.supportsImages = true;
+}
+
 export function getModelInfo(provider: ProviderType, modelId: string): ModelInfo | undefined {
   return MODEL_REGISTRY.find((m) => m.provider === provider && m.modelId === modelId);
 }
 
-export function listModels(provider?: ProviderType): ModelInfo[] {
-  const models = provider ? MODEL_REGISTRY.filter((m) => m.provider === provider) : [...MODEL_REGISTRY];
+function sortModels(models: ModelInfo[]): ModelInfo[] {
   return models.sort(
     (a, b) =>
       Number(b.recommended ?? false) - Number(a.recommended ?? false) || a.displayName.localeCompare(b.displayName),
   );
 }
 
-/** Recommended model for a provider, else its first registry entry ('' for unknown providers). */
+/**
+ * Models for listing/pickers (#166): curated registry entries first
+ * (annotated source:'registry' copies), then catalog-only models
+ * from the synced external catalog (source:'catalog') that the
+ * registry does not cover. With `includeCatalog: false` this is the
+ * historical registry-only list (shared references, same order).
+ */
+export function listModels(provider?: ProviderType, opts: { includeCatalog?: boolean } = {}): ModelInfo[] {
+  if (opts.includeCatalog === false) {
+    const models = provider ? MODEL_REGISTRY.filter((m) => m.provider === provider) : [...MODEL_REGISTRY];
+    return sortModels(models);
+  }
+  const registry = (provider ? MODEL_REGISTRY.filter((m) => m.provider === provider) : MODEL_REGISTRY).map((m) => ({
+    ...m,
+    source: 'registry' as const,
+  }));
+  const covered = new Set(MODEL_REGISTRY.map((m) => `${m.provider}:${m.modelId}`));
+  const catalog = loadCatalogModels()
+    .filter((c) => !provider || c.provider === provider)
+    .filter((c) => !covered.has(`${c.provider}:${c.modelId}`))
+    .map((c) => catalogToModelInfo(c, process.env));
+  return sortModels([...registry, ...catalog]);
+}
+
+/** Recommended model for a provider, else its first registry entry ('' for unknown providers). Registry-only by design (#166): catalog sync never silently changes defaults. */
 export function getDefaultModelId(provider: ProviderType): string {
-  const models = listModels(provider);
+  const models = listModels(provider, { includeCatalog: false });
   return models[0]?.modelId ?? '';
 }
 
@@ -355,6 +404,41 @@ const HOSTED_PROVIDERS = new Set<ProviderType>(['openai', 'anthropic', 'groq', '
  * support. Note `getModelInfo` stays exact-match — ContextManager
  * relies on the miss to warn and apply its own window fallback.
  */
+/**
+ * Catalog-only model → ModelInfo (#166), applying the #121 fallback
+ * rules for fields the catalog lacks. Precedence: env overrides
+ * (CODETHON_CONTEXT_WINDOW / CODETHON_MODEL_SUPPORTS_TOOLS) >
+ * catalog fields > provider fallbacks. Structured outputs are never
+ * claimed for catalog-only models.
+ */
+export function catalogToModelInfo(
+  catalog: CatalogModel,
+  env: Record<string, string | undefined> = process.env,
+): ModelInfo {
+  const envWindow = Number.parseInt(env.CODETHON_CONTEXT_WINDOW ?? '', 10);
+  const isLocal = catalog.provider === 'ollama' || catalog.provider === 'local-server';
+  const toolsEnv = env.CODETHON_MODEL_SUPPORTS_TOOLS;
+  const contextWindow =
+    Number.isFinite(envWindow) && envWindow > 0 ? envWindow : (catalog.contextWindow ?? (isLocal ? 8192 : 128000));
+  const rawMax = catalog.maxOutputTokens ?? 8192;
+  return {
+    provider: catalog.provider,
+    modelId: catalog.modelId,
+    displayName: catalog.displayName,
+    contextWindow,
+    maxOutputTokens: Math.min(rawMax, contextWindow),
+    pricing: catalog.pricing ?? FALLBACK_PRICING[catalog.provider],
+    supportsTools:
+      toolsEnv === '1'
+        ? true
+        : toolsEnv === '0'
+          ? false
+          : (catalog.supportsTools ?? HOSTED_PROVIDERS.has(catalog.provider)),
+    supportsStructuredOutputs: false,
+    source: 'catalog',
+  };
+}
+
 export function resolveModelInfo(
   provider: ProviderType,
   modelId: string,
@@ -362,6 +446,11 @@ export function resolveModelInfo(
 ): ModelInfo {
   const exact = getModelInfo(provider, modelId);
   if (exact) return exact;
+
+  // External catalog (#166): curated registry already missed, so a
+  // cache hit fills capabilities/pricing before generic fallbacks.
+  const catalog = findCatalogModel(provider, splitModelVariant(modelId).modelId);
+  if (catalog) return catalogToModelInfo(catalog, env);
 
   const envWindow = Number.parseInt(env.CODETHON_CONTEXT_WINDOW ?? '', 10);
   const isLocal = provider === 'ollama' || provider === 'local-server';
@@ -376,4 +465,21 @@ export function resolveModelInfo(
     supportsTools: toolsEnv === '1' ? true : toolsEnv === '0' ? false : HOSTED_PROVIDERS.has(provider),
     supportsStructuredOutputs: false,
   };
+}
+
+/**
+ * Image-input capability (#168): CODETHON_MODEL_SUPPORTS_IMAGES=1|0
+ * wins outright; otherwise the registry flag for known models, false
+ * for everything else (custom/unknown models degrade to an explicit
+ * omission note rather than guessing vision support).
+ */
+export function modelSupportsImages(
+  provider: ProviderType,
+  modelId: string,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const override = env.CODETHON_MODEL_SUPPORTS_IMAGES;
+  if (override === '1') return true;
+  if (override === '0') return false;
+  return getModelInfo(provider, splitModelVariant(modelId).modelId)?.supportsImages ?? false;
 }
