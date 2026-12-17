@@ -23,7 +23,7 @@
   },
   "scripts": {
     "build": "tsup",
-    "dev": "node dev.cjs",
+    "dev": "node src/dev.cjs",
     "dev:build": "tsup --watch",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
