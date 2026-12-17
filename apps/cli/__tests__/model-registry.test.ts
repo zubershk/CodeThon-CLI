@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { MODEL_REGISTRY, getDefaultModelId, getModelInfo, supportsNativeTools } from '../src/llm/model-registry';
+import {
+  MODEL_REGISTRY,
+  getDefaultModelId,
+  getModelInfo,
+  modelSupportsImages,
+  supportsNativeTools,
+} from '../src/llm/model-registry';
 import { createProvider } from '../src/llm/providers/index';
 import { rankModelsByUseCase, type DetectedModel } from '../src/llm/auto-detect';
 import { AVAILABLE_MODELS } from '../src/vendor/shared-types/index';
@@ -46,6 +52,23 @@ describe('MODEL_REGISTRY', () => {
     const gpt4o = AVAILABLE_MODELS.find((m) => m.id === 'gpt-4o');
     expect(gpt4o?.pricing).toBe('$2.5/$10');
     expect(AVAILABLE_MODELS.find((m) => m.id === 'deepseek-ai/deepseek-v4-flash')?.pricing).toBe('Free');
+  });
+});
+
+describe('image capability resolution (#168)', () => {
+  it('flags known vision families, everything else false', () => {
+    expect(modelSupportsImages('openai', 'gpt-4o-mini')).toBe(true);
+    expect(modelSupportsImages('openai', 'gpt-4o#high')).toBe(true);
+    expect(modelSupportsImages('anthropic', 'claude-3-5-sonnet-20241022')).toBe(true);
+    expect(modelSupportsImages('groq', 'llama-3.3-70b-versatile')).toBe(false);
+    expect(modelSupportsImages('groq', 'gemma2-9b-it')).toBe(false);
+    expect(modelSupportsImages('openai', 'some-custom-model')).toBe(false);
+    expect(getModelInfo('openai', 'gpt-4o')?.supportsImages).toBe(true);
+  });
+
+  it('env override wins both ways', () => {
+    expect(modelSupportsImages('groq', 'llama-3.3-70b-versatile', { CODETHON_MODEL_SUPPORTS_IMAGES: '1' })).toBe(true);
+    expect(modelSupportsImages('openai', 'gpt-4o', { CODETHON_MODEL_SUPPORTS_IMAGES: '0' })).toBe(false);
   });
 });
 

@@ -6,9 +6,47 @@ export interface ToolCallInfo {
   input: unknown;
 }
 
+/**
+ * An image attached to a user turn (#168). Exactly one of `data`
+ * (raw base64, no data-URL prefix) or `url` (http(s) or data URI the
+ * provider fetches/accepts) is set. Kept separate from `content` so
+ * text stays the default representation everywhere (checkpoints,
+ * compaction, transcripts) and images degrade explicitly — never
+ * silently — when a model/path cannot carry them.
+ */
+export interface MessageImagePart {
+  mediaType?: string;
+  data?: string;
+  url?: string;
+}
+
+/** Per-image decoded-size cap enforced at ingestion (#168). */
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/** Total decoded image bytes allowed per turn (#168). */
+export const MAX_TOTAL_IMAGE_BYTES = 10 * 1024 * 1024;
+/** Max image parts per turn (#168). */
+export const MAX_IMAGES_PER_TURN = 4;
+
+/** Approximate decoded byte length of a base64 string (padding-aware). */
+export function base64DecodedBytes(data: string): number {
+  const clean = data.replace(/\s/g, '');
+  const padding = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
+  return Math.max(0, Math.floor((clean.length * 3) / 4) - padding);
+}
+
+/** Explicit text substituted for images a model/path cannot carry (#168) — never silent. */
+export function imageDegradationNote(images: MessageImagePart[], reason: string): string {
+  const kinds = images
+    .map((i) => (i.data ? `embedded ${i.mediaType || 'image'}` : i.url ? 'remote image' : 'malformed image'))
+    .join(', ');
+  return `[image content omitted: ${images.length} image(s) (${kinds}) — ${reason}]`;
+}
+
 export interface LLMMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  /** Image parts attached to this turn (#168); user turns only in practice. */
+  images?: MessageImagePart[];
   /** Assistant tool calls that produced this message (canonical form). */
   toolCalls?: ToolCallInfo[];
   /** For role:'tool' — the call this result answers. */
@@ -68,6 +106,8 @@ export interface LLMProvider {
   name: string;
   supportsTools?: boolean;
   supportsStructuredOutputs?: boolean;
+  /** Whether this provider/model accepts image parts natively (#168). */
+  supportsImages?: boolean;
   generate(request: LLMRequest): Promise<LLMResponse>;
   stream?(request: LLMRequest): AsyncIterable<string>;
   streamEvents?(request: LLMRequest): AsyncIterable<LLMStreamEvent>;
