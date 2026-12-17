@@ -7,7 +7,8 @@ import { PROVIDER_SETUP } from '../utils/api-error';
 import { printActionHints, printHero } from '../utils/experience';
 import { formatContextWindow, getProviderDisplayName, hasProviderCredential } from '../utils/provider-catalog';
 import { promptConfirm, promptSelect } from '../utils/prompt';
-import { getModelInfo } from '../llm/model-registry';
+import { getModelInfo, resolveModelInfo } from '../llm/model-registry';
+import { loadCatalogModels, syncModelCatalog } from '../llm/model-catalog';
 
 const PROVIDER_LABELS: Record<string, string> = {
   openai: 'OpenAI',
@@ -20,7 +21,39 @@ const PROVIDER_LABELS: Record<string, string> = {
   'local-server': 'LM Studio (Local)',
 };
 
-function formatModelEntry(m: ModelInfo): string {
+type PickerModel = ModelInfo & { source: 'registry' | 'catalog' };
+
+/**
+ * Picker listing (#166): curated AVAILABLE_MODELS first, then
+ * catalog-only models from the synced external cache (annotated
+ * source:'catalog'). Curated entries win provider+id conflicts.
+ */
+export function listPickerModels(): PickerModel[] {
+  const registry: PickerModel[] = AVAILABLE_MODELS.map((m) => ({ ...m, source: 'registry' as const }));
+  const covered = new Set(AVAILABLE_MODELS.map((m) => `${m.provider}:${m.id}`));
+  const catalog: PickerModel[] = [];
+  for (const c of loadCatalogModels()) {
+    if (covered.has(`${c.provider}:${c.modelId}`)) continue;
+    const info = resolveModelInfo(c.provider, c.modelId);
+    catalog.push({
+      id: c.modelId,
+      name: c.displayName,
+      provider: c.provider,
+      contextWindow: info.contextWindow,
+      maxOutput: info.maxOutputTokens,
+      pricing: !info.pricing
+        ? 'Check pricing'
+        : info.pricing.input === 0 && info.pricing.output === 0
+          ? 'Free'
+          : `$${info.pricing.input}/$${info.pricing.output}`,
+      recommended: false,
+      source: 'catalog',
+    });
+  }
+  return [...registry, ...catalog];
+}
+
+function formatModelEntry(m: PickerModel): string {
   const ctxLabel =
     m.contextWindow >= 1000000
       ? `${(m.contextWindow / 1000000).toFixed(1)}M`
@@ -29,10 +62,52 @@ function formatModelEntry(m: ModelInfo): string {
         : `${m.contextWindow}`;
   const badge = m.recommended ? chalk.bgHex('#82f7a6').hex('#00110b')(' BEST ') : '';
   const price = m.pricing === 'Free' ? chalk.hex('#82f7a6')('Free') : chalk.hex('#899691')(m.pricing);
-  return `${chalk.hex('#f7fff9').bold(m.name)}  ${chalk.hex('#899691')(`${ctxLabel} ctx`)}  ${price} ${badge}`;
+  const catalogBadge = m.source === 'catalog' ? chalk.hex('#899691')(' catalog') : '';
+  return `${chalk.hex('#f7fff9').bold(m.name)}  ${chalk.hex('#899691')(`${ctxLabel} ctx`)}  ${price}${catalogBadge} ${badge}`;
 }
 
-export async function modelCommand(): Promise<CommandResult> {
+/** `ct model sync` (#166): refresh the external catalog cache. */
+export async function modelSyncCommand(force = false): Promise<CommandResult> {
+  const result = await syncModelCatalog({ force });
+  if (!result.ok) {
+    logger.error(`Catalog sync failed: ${result.error}`);
+    logger.info('Existing cache (if any) and the curated registry remain in use; nothing was changed.');
+    return {
+      success: false,
+      message: `Catalog sync failed: ${result.error}`,
+      data: { ok: false, sourceUrl: result.sourceUrl, models: result.models, error: result.error ?? 'unknown error' },
+    };
+  }
+  if (result.skippedFresh) {
+    logger.info('Catalog cache is fresh — skipped fetch (use --force to refresh).');
+  } else if (result.notModified) {
+    logger.info('Catalog unchanged (server 304).');
+  } else {
+    logger.info(`Synced ${result.models} models from ${result.sourceUrl}.`);
+  }
+  logger.labelValue('Models', String(result.models));
+  if (result.skippedProviders > 0) logger.labelValue('Skipped providers', String(result.skippedProviders));
+  if (result.skippedModels > 0) logger.labelValue('Skipped models', String(result.skippedModels));
+  logger.labelValue('Fetched', result.fetchedAt);
+  return {
+    success: true,
+    message: result.skippedFresh
+      ? 'Model catalog cache is fresh'
+      : result.notModified
+        ? 'Model catalog unchanged'
+        : `Model catalog synced (${result.models} models)`,
+    data: {
+      ok: true,
+      updated: result.updated,
+      sourceUrl: result.sourceUrl,
+      models: result.models,
+      fetchedAt: result.fetchedAt,
+    },
+  };
+}
+
+export async function modelCommand(opts: { sync?: boolean; force?: boolean } = {}): Promise<CommandResult> {
+  if (opts.sync) return modelSyncCommand(opts.force ?? false);
   printHero(
     'Choose a Model',
     'Switch the default model used by CodeThon agents. This changes both the provider and the model when needed.',
@@ -40,8 +115,9 @@ export async function modelCommand(): Promise<CommandResult> {
     'Model selection',
   );
 
-  // Group models by provider
-  const providers = [...new Set(AVAILABLE_MODELS.map((m) => m.provider))];
+  // Group models by provider (curated registry + synced catalog, #166)
+  const pickerModels = listPickerModels();
+  const providers = [...new Set(pickerModels.map((m) => m.provider))];
   const modelChoices: any[] = [];
 
   for (const p of providers) {
@@ -49,18 +125,23 @@ export async function modelCommand(): Promise<CommandResult> {
     const hasKey = hasProviderCredential(p);
     const keyIcon = hasKey ? chalk.hex('#82f7a6')('\u2713') : chalk.hex('#899691')('\u25CB');
     modelChoices.push({ separator: chalk.hex('#d7a3ff')(`${keyIcon} ${label}`) });
-    const models = AVAILABLE_MODELS.filter((m) => m.provider === p);
+    const models = pickerModels.filter((m) => m.provider === p);
     for (const m of models) {
-      modelChoices.push({ name: `  ${formatModelEntry(m)}`, value: m.id });
+      modelChoices.push({ name: `  ${formatModelEntry(m)}`, value: `${m.provider}:${m.id}` });
     }
   }
 
-  const selectedModel = await promptSelect<string>({
+  const selectedValue = await promptSelect<string>({
     message: 'Select a model:',
     choices: modelChoices,
   });
 
-  const modelInfo = AVAILABLE_MODELS.find((m) => m.id === selectedModel);
+  const sep = selectedValue.indexOf(':');
+  const modelInfo =
+    sep > 0
+      ? pickerModels.find((m) => m.provider === selectedValue.slice(0, sep) && m.id === selectedValue.slice(sep + 1))
+      : undefined;
+  const selectedModel = modelInfo?.id ?? '';
   if (!modelInfo) {
     logger.error('Invalid model selection.');
     return { success: false, message: 'Invalid model selection' };

@@ -1,5 +1,5 @@
 import { createProvider, LLMRouter, CostTracker } from '../llm/index';
-import type { LLMProvider, LLMMessage, LLMUsage } from '../llm/index';
+import type { LLMProvider, LLMMessage, LLMUsage, MessageImagePart } from '../llm/index';
 import { getLLMConfig, validateProviderConfig } from '../utils/config';
 import { getDefaultModelId, getModelInfo, resolveModelInfo, splitModelVariant } from '../llm/model-registry';
 import { estimateTokens } from '../llm/token-counter';
@@ -340,6 +340,12 @@ export function buildStructuredCompactionSummary(input: {
   }
 
   for (const msg of input.oldMessages) {
+    if (msg.images?.length) {
+      // Images do not survive compaction (#168): the summary must say
+      // so explicitly instead of silently dropping them.
+      const kinds = msg.images.map((i) => i.mediaType || 'image').join(', ');
+      proseNotes.push(`[image omitted in compaction summary: ${msg.images.length} image(s) (${kinds})]`);
+    }
     if (msg.role === 'assistant') {
       for (const tc of msg.toolCalls ?? []) {
         const p = pathArgOf(tc.input);
@@ -477,6 +483,8 @@ export class JobLoop {
   private loopFinished = false;
   private readonly shadowSnapshots?: GitShadowSnapshots;
   private lastShadowSnapshot?: SnapshotAttribution;
+  /** Whether this loop opted into git-shadow snapshots (#162). */
+  private readonly snapshotsOptIn: boolean;
   private tokensUsed = 0;
   private promptTokensUsed = 0;
   private completionTokensUsed = 0;
@@ -528,7 +536,8 @@ export class JobLoop {
     // options.snapshots (execute/ACP paths), only when attribution has
     // somewhere to persist (onCheckpoint wired) and not layered-out.
     // Construction is lazy (no git calls until the first snapshot).
-    if (options.snapshots === true && !options.disableSnapshots && !dryRun && options.onCheckpoint) {
+    this.snapshotsOptIn = options.snapshots === true;
+    if (this.snapshotsOptIn && !options.disableSnapshots && !dryRun && options.onCheckpoint) {
       const snapshotConfig = resolveSnapshotConfig(this.layeredConfig);
       if (snapshotConfig.enabled) {
         this.shadowSnapshots = new GitShadowSnapshots({
@@ -568,6 +577,7 @@ export class JobLoop {
       options.approvalPort,
       this.mcpManager,
       taskRunner,
+      undefined,
       undefined,
       taskStatusRunner,
     );
@@ -717,7 +727,10 @@ export class JobLoop {
         subagentDepth: this.subagentDepth + 1,
         subagentSessionStore: store,
         onSubagentEvent: this.onSubagentEvent,
-        snapshots: true,
+        // Children snapshot only when their parent run opted in
+        // (#162): execute/ACP parents pass snapshots: true; bare
+        // embeddings and unit tests stay snapshot-free.
+        snapshots: this.snapshotsOptIn,
         modelOverride: preset?.model ? (parseModelRef(preset.model) ?? this.modelOverride) : this.modelOverride,
         onCheckpoint:
           store && childSessionId
@@ -1396,9 +1409,10 @@ export class JobLoop {
     onStatus?: (status: JobStatus) => void,
     onToken?: (token: string) => void,
     resumeFrom?: ResumeFromCheckpoint,
+    promptImages?: MessageImagePart[],
   ): Promise<JobResult> {
     try {
-      return await this.executeInternal(goal, onStatus, onToken, resumeFrom);
+      return await this.executeInternal(goal, onStatus, onToken, resumeFrom, promptImages);
     } finally {
       // Background children are not awaited here (#167): completions
       // arriving after this point are recorded in the registry but no
@@ -1413,6 +1427,7 @@ export class JobLoop {
     onStatus?: (status: JobStatus) => void,
     onToken?: (token: string) => void,
     resumeFrom?: ResumeFromCheckpoint,
+    promptImages?: MessageImagePart[],
   ): Promise<JobResult> {
     const errors: string[] = [];
     this.startTime = Date.now();
@@ -1466,6 +1481,7 @@ export class JobLoop {
         role: 'user',
         content:
           '<USER_GOAL>\nResuming after restart. Continue where you left off. If goal is met, output DONE:.\n</USER_GOAL>',
+        ...(promptImages?.length ? { images: promptImages } : {}),
       });
       this.startTime = Date.now();
       await this.takeSnapshot(resumeFrom.iteration, true);
@@ -1479,6 +1495,7 @@ export class JobLoop {
         {
           role: 'user',
           content: `<PROJECT_CONTEXT>\n${this.projectContext}\n</PROJECT_CONTEXT>\n\n<USER_GOAL>\nGoal: ${goal}\n\nExamine what exists, then build and verify.\n</USER_GOAL>`,
+          ...(promptImages?.length ? { images: promptImages } : {}),
         },
       ];
       await this.takeSnapshot(0, true);

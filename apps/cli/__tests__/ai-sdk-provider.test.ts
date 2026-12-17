@@ -108,6 +108,89 @@ describe('AiSdkProvider generate/stream', () => {
   });
 });
 
+describe('image parts mapping (#168)', () => {
+  const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 };
+  const img = { mediaType: 'image/png', data: 'aGVsbG8=' };
+
+  it('vision model: images become native image parts alongside text', async () => {
+    mocks.generateText.mockResolvedValue({ text: 'seen', usage });
+    const p = createProvider({ provider: 'openai', modelId: 'gpt-4o-mini', apiKey: 'test-key' }) as any;
+    expect(p.supportsImages).toBe(true);
+    await p.generate({ messages: [{ role: 'user', content: 'look', images: [img] }] });
+    expect(mocks.generateText.mock.calls[0][0].messages).toEqual([
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'look' },
+          { type: 'image', image: 'aGVsbG8=', mediaType: 'image/png' },
+        ],
+      },
+    ]);
+  });
+
+  it('non-vision model: images degrade to an explicit note part, never silent', async () => {
+    mocks.generateText.mockResolvedValue({ text: 'noted', usage });
+    const p = createProvider({ provider: 'groq', modelId: 'llama-3.3-70b-versatile', apiKey: 'test-key' }) as any;
+    expect(p.supportsImages).toBe(false);
+    await p.generate({ messages: [{ role: 'user', content: 'look', images: [img] }] });
+    const messages = mocks.generateText.mock.calls[0][0].messages;
+    expect(messages).toHaveLength(1);
+    expect(messages[0].content).toHaveLength(2);
+    expect(messages[0].content[1].type).toBe('text');
+    expect(messages[0].content[1].text).toContain('[image content omitted');
+    expect(messages[0].content[1].text).toContain('does not support image input');
+    expect(JSON.stringify(messages)).not.toContain('aGVsbG8=');
+  });
+
+  it('anthropic: remote URL images degrade (base64 only), data images pass through', async () => {
+    mocks.generateText.mockResolvedValue({ text: 'ok', usage });
+    const p = createProvider({
+      provider: 'anthropic',
+      modelId: 'claude-3-5-sonnet-20241022',
+      apiKey: 'test-key',
+    }) as any;
+    expect(p.supportsImages).toBe(true);
+    await p.generate({
+      messages: [{ role: 'user', content: 'see', images: [{ url: 'https://example.test/x.png' }, img] }],
+    });
+    const content = mocks.generateText.mock.calls[0][0].messages[0].content;
+    const texts = content
+      .filter((c: any) => c.type === 'text')
+      .map((c: any) => c.text)
+      .join('\n');
+    expect(texts).toContain('not sent to Anthropic');
+    expect(content.some((c: any) => c.type === 'image' && c.image === 'aGVsbG8=')).toBe(true);
+  });
+
+  it('oversized embedded image degrades at the mapping boundary', async () => {
+    mocks.generateText.mockResolvedValue({ text: 'ok', usage });
+    const p = createProvider({ provider: 'openai', modelId: 'gpt-4o-mini', apiKey: 'test-key' });
+    await p.generate({
+      messages: [{ role: 'user', content: 'big', images: [{ mediaType: 'image/png', data: 'A'.repeat(7_000_000) }] }],
+    });
+    const messages = mocks.generateText.mock.calls[0][0].messages;
+    expect(JSON.stringify(messages)).not.toContain('AAAA');
+    expect(messages[0].content[1].text).toContain('byte cap');
+  });
+
+  it('CODETHON_MODEL_SUPPORTS_IMAGES overrides capability both ways', () => {
+    const saved = process.env.CODETHON_MODEL_SUPPORTS_IMAGES;
+    try {
+      process.env.CODETHON_MODEL_SUPPORTS_IMAGES = '1';
+      expect(
+        (createProvider({ provider: 'groq', modelId: 'llama-3.3-70b-versatile', apiKey: 'k' }) as any).supportsImages,
+      ).toBe(true);
+      process.env.CODETHON_MODEL_SUPPORTS_IMAGES = '0';
+      expect((createProvider({ provider: 'openai', modelId: 'gpt-4o-mini', apiKey: 'k' }) as any).supportsImages).toBe(
+        false,
+      );
+    } finally {
+      if (saved === undefined) delete process.env.CODETHON_MODEL_SUPPORTS_IMAGES;
+      else process.env.CODETHON_MODEL_SUPPORTS_IMAGES = saved;
+    }
+  });
+});
+
 describe('cost and token counting', () => {
   it('keeps per-provider cost tables', () => {
     const openai = createProvider({ provider: 'openai', modelId: 'gpt-4o-mini', apiKey: 'k' });

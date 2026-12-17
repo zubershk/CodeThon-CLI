@@ -56,9 +56,16 @@ export function resolveModelWindow(provider: ProviderType, modelId: string, fall
   };
 }
 
-/** Estimated tokens for a message list (shared chars estimator + framing). */
-export function estimateMessagesTokens(messages: readonly { content: string }[]): number {
-  return messages.reduce((sum, m) => sum + estimateTokens(m.content) + MESSAGE_FRAMING_TOKENS, 0);
+/** Flat per-image allowance in estimates (#168): provider billing varies, this only guards context budgets. */
+export const IMAGE_TOKEN_ESTIMATE = 1000;
+
+/** Estimated tokens for a message list (shared chars estimator + framing + per-image allowance). */
+export function estimateMessagesTokens(messages: readonly { content: string; images?: readonly unknown[] }[]): number {
+  return messages.reduce(
+    (sum, m) =>
+      sum + estimateTokens(m.content) + MESSAGE_FRAMING_TOKENS + (m.images?.length ?? 0) * IMAGE_TOKEN_ESTIMATE,
+    0,
+  );
 }
 
 export interface ContextManagerOptions {

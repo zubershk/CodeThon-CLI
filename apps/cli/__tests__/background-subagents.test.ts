@@ -284,6 +284,7 @@ describe('ToolExecutor task/task_status gating (#167)', () => {
         return { background: true, sessionId: 'bg-1', status: 'running' };
       },
       undefined,
+      undefined,
       async (req) => {
         seen.push({ status: req });
         return { sessionId: req.sessionId ?? 'all', status: 'running', cancelRequested: req.cancel === true };

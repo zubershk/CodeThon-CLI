@@ -721,13 +721,27 @@ async function readHiddenLine(question: string): Promise<string> {
     };
 
     const onData = (chunk: Buffer | string) => {
-      const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+      let text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+
+      // Strip ANSI escape sequences and bracketed paste markers so
+      // pasted keys (especially from Windows terminals) don't corrupt
+      // the input with escape codes.
+      text = text.replace(/\x1b\[[0-9;]*[A-Za-z@]/g, '');
+      text = text.replace(/\x1b\[200~/g, '');
+      text = text.replace(/\x1b\[201~/g, '');
+
       for (const char of text) {
         if (char === '\u0003') {
           fail(new PromptCancelledError());
           return;
         }
-        if (char === '\r' || char === '\n') {
+        if (char === '\r') {
+          // Skip carriage returns; only \n finishes input. This prevents
+          // pasted text (which often ends with \r\n) from triggering
+          // finish() before the full key has been received.
+          continue;
+        }
+        if (char === '\n') {
           finish();
           return;
         }
@@ -745,9 +759,17 @@ async function readHiddenLine(question: string): Promise<string> {
       }
     };
 
+    // Try raw mode for password masking. On Windows PowerShell this often
+    // fails silently, in which case we fall back to line-based input
+    // (readLine) so pasted keys still work.
     try {
       stdin.setRawMode(true);
-    } catch {}
+    } catch {
+      cleanup();
+      readLine(question).then(resolve, reject);
+      return;
+    }
+
     stdin.resume();
     stdout.write(question);
     stdin.on('data', onData);

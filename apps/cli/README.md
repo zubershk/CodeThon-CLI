@@ -182,6 +182,17 @@ still collide it loses just that chord (warned). `Ctrl+C` (cancel) and
 | Ollama | none |
 | LM Studio / local server | none |
 
+**External model catalog:** `ct model sync` fetches a models.dev-style catalog
+(default `https://models.dev/api.json`, override with
+`CODETHON_MODEL_CATALOG_URL`) into a versioned cache under `~/.codethon/catalog` with a
+24h TTL and ETag revalidation (`--force` bypasses the TTL). The synced catalog merges
+*under* the curated registry above — curated capabilities/pricing always win conflicts —
+and catalog-only models from supported providers appear in the `ct model` picker, ACP
+config options, and capability resolution (annotated `catalog` in listings and `ct doctor`).
+Sync is fully optional and offline-tolerant: missing, stale, or corrupt cache changes
+nothing about existing configs, and listing/resolution never touch the network. Models
+for unsupported providers are skipped during sync.
+
 ## Safety
 
 - `--ask` gates writes and command execution.
@@ -230,7 +241,7 @@ npm pack --dry-run
 
 ### Layered config file (`codethon.jsonc`)
 
-Optional JSONC config layers merge far-to-near: `~/.codethon/codethon.jsonc` (global), then `.codethon/codethon.jsonc` from the filesystem root down to your current directory (nearest wins; objects deep-merge, arrays concatenate). Comments and trailing commas are allowed; string values support `{env:NAME}` and `{file:path}` substitution. Current keys: `compaction.bufferPercent` (5–50: reserve that percent of the model context window instead of the fixed 4000-token reserve), `toolOutput.maxChars` (200–200000: cap on tool results fed back to the model, including MCP tool output), `snapshots` (`enabled`, `maxFileBytes`, `retentionDays` — see Git-shadow snapshots below), `keybinds` (action→chord map for the REPL editor; see Configurable REPL keybinds above), and `theme` (`oled-dark` default, `contrast`, or `mono`; aliases `oled`/`dark`/`high-contrast` also resolve — unknown names warn and fall back to `oled-dark`). The persisted LLM/formatter config above stays authoritative for its own keys.
+Optional JSONC config layers merge far-to-near: `~/.codethon/codethon.jsonc` (global), then `.codethon/codethon.jsonc` from the filesystem root down to your current directory (nearest wins; objects deep-merge, arrays concatenate). Comments and trailing commas are allowed; string values support `{env:NAME}` and `{file:path}` substitution. Current keys: `compaction.bufferPercent` (5–50: reserve that percent of the model context window instead of the fixed 4000-token reserve), `toolOutput.maxChars` (200–200000: cap on tool results fed back to the model, including MCP tool output), `snapshots` (`enabled`, `maxFileBytes`, `retentionDays` — see Git-shadow snapshots below), `keybinds` (action→chord map for the REPL editor; see Configurable REPL keybinds above), `diagnostics` (checker definitions for the `diagnostics` tool; see below), and `theme` (`oled-dark` default, `contrast`, or `mono`; aliases `oled`/`dark`/`high-contrast` also resolve — unknown names warn and fall back to `oled-dark`). The persisted LLM/formatter config above stays authoritative for its own keys.
 
 ### Git-shadow snapshots, `/undo` and `/redo`
 
@@ -246,6 +257,37 @@ your `.gitignore`, skip unchanged iterations, exclude files over
 `snapshots.retentionDays` (default 7), and warn-and-continue on any failure.
 Disable entirely with `{ "snapshots": { "enabled": false } }`. Plain REPL
 questions and one-shot commands outside execute runs do not snapshot.
+
+### Diagnostics tool
+
+The model can call the `diagnostics` tool to run config-defined checker
+commands and get structured issues (`{file, line, column, severity, message,
+source}`) as JSON. Checkers are structured argv (never shell strings) with
+`$FILE` substitution, run through the same policy gates as formatters
+(binary allowlist + blocked patterns, sanitized environment, timeout,
+abort). This is deliberately not an LSP client.
+
+```jsonc
+{
+  "diagnostics": {
+    "auto": false,
+    "maxIssues": 100,
+    "checks": [
+      { "name": "tsc", "command": ["tsc", "--noEmit"], "extensions": [".ts", ".tsx"], "parser": "tsc" }
+    ]
+  }
+}
+```
+
+- With no `diagnostics.checks`, a project with a `tsconfig.json` and a local
+  TypeScript install (or a `tsc` on PATH) gets a built-in whole-project
+  `tsc --noEmit` check; output is mapped and capped (`maxIssues`, default 100).
+- Shipped parsers: `tsc` and `lines` (`path:line:col: severity: message`).
+  Unrecognized output degrades to a raw-tail note — never fabricated issues.
+- `auto: true` (default off) appends a one-line diagnostics summary to
+  write/edit results; checker failures are notes and never fail the write.
+- When nothing is configured, the tool returns `configured: false` with
+  guidance in `notes` — not an error.
 
 ## Display, Output Modes, And Environment
 
@@ -275,6 +317,8 @@ command because the palette is config, not a mode.
 | `CODETHON_BASE_URL` / `<PROVIDER>_BASE_URL` (e.g. `OPENAI_BASE_URL`) | Custom provider endpoint; wins over the persisted `baseURL` user config |
 | `CODETHON_CONTEXT_WINDOW` | Context-window override for models not in the registry |
 | `CODETHON_MODEL_SUPPORTS_TOOLS=0\|1` | Force tool-calling capability for custom models |
+| `CODETHON_MODEL_CATALOG_URL` | External catalog URL for `ct model sync` (default `https://models.dev/api.json`) |
+| `CODETHON_MODEL_SUPPORTS_IMAGES=0\|1` | Force image-input capability for custom models (wins over the registry flag; unset = registry) |
 | `--tui` / `--no-tui` | Accepted for script compatibility; both are no-ops (output is always scrollback) |
 
 Legacy variables `CODETHON_FULLSCREEN`, `CODETHON_TUI`, and
@@ -303,7 +347,7 @@ Configure user-level stdio MCP servers in `~/.codethon/mcp.json`:
 
 ### Editor protocol (`ct acp`)
 
-`ct acp` runs CodeThon as an Agent Client Protocol (ACP) agent over stdio for editor clients (e.g. Zed): sessions (new/load/resume/fork/list/close/delete), prompts with streamed tool-call updates, and permission requests (allow once / always allow / reject) answered by the editor. Stdout carries protocol messages only; sessions persist in the same session store as the terminal CLI. Image prompt blocks are acknowledged but not passed to the model, and there is no `--login` terminal-auth flow yet — configure credentials with `ct auth add` first.
+`ct acp` runs CodeThon as an Agent Client Protocol (ACP) agent over stdio for editor clients (e.g. Zed): sessions (new/load/resume/fork/list/close/delete), prompts with streamed tool-call updates, and permission requests (allow once / always allow / reject) answered by the editor. Stdout carries protocol messages only; sessions persist in the same session store as the terminal CLI. Image prompt blocks (base64 `data` or http(s)/data `uri`) become real image parts when the active model is vision-capable (advertised via `promptCapabilities.image`; caps: 4 images per turn, 5 MiB decoded per image, 10 MiB total — oversize is a clear prompt error). Unsupported models, remote URLs to Anthropic, and malformed blocks degrade to an explicit omission note in the prompt text — never silent. Images round-trip through checkpoints/session records but do not survive compaction (the summary notes their omission), and there is no `--login` terminal-auth flow yet — configure credentials with `ct auth add` first.
 
 ### Subagents (`task` tool)
 
