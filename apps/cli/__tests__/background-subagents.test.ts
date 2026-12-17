@@ -173,12 +173,13 @@ describe('background subagents (#167)', () => {
   it('task_status cancel stops only the child; parent finishes promptly', async () => {
     const store = new SessionStore('proj-bg-cancel');
     const events: SubagentEvent[] = [];
+    // A real long-running command (script file): `node -e "...;..."` would
+    // be rejected by BLOCKED_PATTERNS instantly, so the child would never
+    // actually block and would race the parent for shared-FIFO turns.
+    fs.writeFileSync(path.join(testDir, 'sleep.mjs'), 'setTimeout(() => {}, 30000);\n');
     mockState.turns = [
       { toolCall: { id: '1', tool: 'task', args: { prompt: 'sleep a long time', background: true } }, usage: U },
-      {
-        toolCall: { id: 'c1', tool: 'run_command', args: { command: 'node -e "setTimeout(() => {}, 30000)"' } },
-        usage: U,
-      },
+      { toolCall: { id: 'c1', tool: 'run_command', args: { command: 'node sleep.mjs' } }, usage: U },
       pollTurn('2', 50, { cancel: true }),
       writeTurn('3'),
       verifyTurn('4'),
@@ -212,12 +213,12 @@ describe('background subagents (#167)', () => {
   it('parent cancel aborts background children', async () => {
     const store = new SessionStore('proj-bg-parent-cancel');
     const events: SubagentEvent[] = [];
+    // Real long-running child command (see the cancel test above for why
+    // the `node -e "...;..."` form would be blocked instantly).
+    fs.writeFileSync(path.join(testDir, 'sleep.mjs'), 'setTimeout(() => {}, 30000);\n');
     mockState.turns = [
       { toolCall: { id: '1', tool: 'task', args: { prompt: 'sleep a long time', background: true } }, usage: U },
-      {
-        toolCall: { id: 'c1', tool: 'run_command', args: { command: 'node -e "setTimeout(() => {}, 30000)"' } },
-        usage: U,
-      },
+      { toolCall: { id: 'c1', tool: 'run_command', args: { command: 'node sleep.mjs' } }, usage: U },
       { content: 'still working', usage: U, delayMs: 5000 },
     ];
     const loop = new JobLoop(
