@@ -12,7 +12,7 @@ import { getCodeThonHome } from './home';
  * substitution (file paths resolve relative to the defining file).
  *
  * This layer owns NEW keys (`compaction`, `toolOutput`, `snapshots`,
- * `theme`); the existing Conf-backed llm/formatter config stays
+ * `keybinds`, `theme`); the existing Conf-backed llm/formatter config stays
  * authoritative for its keys.
  */
 
@@ -21,6 +21,8 @@ export interface LayeredConfig {
   toolOutput?: { maxChars?: number };
   /** Git-shadow snapshots (#162): raw section, validated by sessions/git-shadow-snapshots. */
   snapshots?: Record<string, unknown>;
+  /** REPL keybind chords (#164): raw action→chord(s) map, validated by commands/repl-keybinds. */
+  keybinds?: Record<string, unknown>;
   /** Theme palette name (#163): resolved/validated by ui/theme, not here. */
   theme?: string;
   [key: string]: unknown;
