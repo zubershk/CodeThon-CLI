@@ -5,7 +5,7 @@ import { StateManager } from '../cil/state-manager';
 import { getLLMConfig } from '../utils/config';
 import { logger } from '../utils';
 import { naturalLanguageCommand } from './nl';
-import { theme } from '../ui/theme';
+import { rgbToHex, theme, themedStyle, themeDisplayName } from '../ui/theme';
 import { buildPromptLayout, padByDisplayWidth, stripAnsi, truncateText } from '../ui/terminal-text';
 import { buildSuggestedActions } from '../utils/experience';
 import { maybeGenerateSessionTitle } from '../sessions/auto-title';
@@ -475,21 +475,47 @@ async function runReplNlTurn(text: string) {
 
 let lastSuggestionInput = '';
 
-const promptStr = `${chalk.hex('#dfff72').bold('CodeThon')} ${chalk.hex('#899691')('>')} `;
+const promptStr = `${themedStyle('accent').bold('CodeThon')} ${themedStyle('textDim')('>')} `;
 const promptWidth = stripAnsi(promptStr).length;
+// Palette-derived hexes (#163): getters resolve the active Theme
+// palette per access, so chalk.hex(OLED.x) sites follow theme swaps.
 const OLED = {
-  bg: '#000000',
-  panel: '#050807',
-  border: '#26332f',
-  borderHot: '#74d7ff',
-  accent: '#dfff72',
-  cyan: '#74d7ff',
-  green: '#82f7a6',
-  yellow: '#ffcf5c',
-  red: '#ff5c7a',
-  dim: '#899691',
-  text: '#e0e6e1',
-  white: '#ffffff',
+  get bg() {
+    return rgbToHex(theme.colors.background);
+  },
+  get panel() {
+    return rgbToHex(theme.colors.background);
+  },
+  get border() {
+    return rgbToHex(theme.colors.border);
+  },
+  get borderHot() {
+    return rgbToHex(theme.colors.primary);
+  },
+  get accent() {
+    return rgbToHex(theme.colors.accent);
+  },
+  get cyan() {
+    return rgbToHex(theme.colors.primary);
+  },
+  get green() {
+    return rgbToHex(theme.colors.success);
+  },
+  get yellow() {
+    return rgbToHex(theme.colors.warning);
+  },
+  get red() {
+    return rgbToHex(theme.colors.error);
+  },
+  get dim() {
+    return rgbToHex(theme.colors.textDim);
+  },
+  get text() {
+    return rgbToHex(theme.colors.text);
+  },
+  get white() {
+    return rgbToHex(theme.colors.textBright);
+  },
 };
 
 function fuzzyScore(input: string, target: string): number {
@@ -640,7 +666,7 @@ function contextBanner(): void {
 
   console.log('');
   console.log(`  ${chalk.hex(OLED.borderHot)(`╭${'─'.repeat(width - 2)}╮`)}`);
-  const title = `${chalk.hex(OLED.accent).bold('CODETHON CLI')} ${chalk.hex(OLED.dim)('·')} ${chalk.hex(OLED.white).bold('OLED Workspace')} ${providerReady ? statusPill('AI READY', 'ready') : statusPill('SETUP NEEDED', 'warn')}`;
+  const title = `${chalk.hex(OLED.accent).bold('CODETHON CLI')} ${chalk.hex(OLED.dim)('·')} ${chalk.hex(OLED.white).bold(theme.name === 'oled-dark' ? 'OLED Workspace' : `${themeDisplayName(theme.name)} Workspace`)} ${providerReady ? statusPill('AI READY', 'ready') : statusPill('SETUP NEEDED', 'warn')}`;
   console.log(`  ${chalk.hex(OLED.borderHot)('│')} ${padStyled(title, inner)} ${chalk.hex(OLED.borderHot)('│')}`);
   console.log(
     `  ${chalk.hex(OLED.borderHot)('├')}${chalk.hex(OLED.border)('─'.repeat(width - 2))}${chalk.hex(OLED.borderHot)('┤')}`,
