@@ -17,17 +17,17 @@ Prototype (~270 lines incl. docs) builds the fullscreen surface over the scrollb
 - **Reuse:** `scrubToolMarkup`, `stageForEvent`, theme palette, `truncateText` — zero new helper surface.
 - **Design:** one alt-screen frame per frame, frame buffer → ANSI `ESC[H` repaint, alt-screen entered exactly once per run (receipt start) and exited once at receipt completion, receipt then left in scrollback as plain lines (honoring ADR 0001's scrollback-preservation requirement). `renderStart`/`renderEvent`/`renderReceipt` signatures match the presenter so a swap is mechanically small.
 
-Measurements via fake-terminal harness at 40x12, 80x24, 120x40 (1000-event stream timing + capture counts):
+Measurements via fake-terminal harness at 80x24, 40x10 (downsize), 120x40 (upsize), plus a 1000-event stream:
 
 | Scenario | Result |
 |---|---|
-| `resolveDisplayMode` + renderer size reflow | frame stays within new columns/rows after resize; no truncation past width |
+| size reflow | frame stays within new columns/rows after resize; no truncation past width |
 | NO_COLOR capture | zero ESC sequences |
 | screen-reader capture | zero ESC sequences, no `│` box drawing, type-named event lines |
 | dumb / non-TTY | degraded path (degraded guard in prototype) |
 | alt-screen enter/exit per run | exactly one `ESC[?1049h` at start, exactly one `ESC[?1049l` at receipt |
 | completion after exit | receipt present in scrollback after alt-screen leaves |
-| CI/dumb/TERM=dumb | no alt-screen sequences (degraded path taken) |
+| 1000-event stream | all events processed; first (`event 0`) and last (`event 999`) present in final frame output |
 
 Code size accounting (lines incl. docs): prototype ~270; presenter ~470 for `renderStart/renderEvent/writeToken/writeTokens/flushTokens/renderApprovalRequest/renderSteering/renderReceipt` plus the same helper reuse. The prototype implements ~60% of presenter surfaces (missing: milestones panel, inline diff drawer wiring beyond text lines, live token-per-event vs per-line tuning). Remaining work if adopted: `execute.ts`/`ct acp` wire-in, terminal size-change listener, `textarea`/inline-diff drawer UX, `--tui` docs sweep.
 

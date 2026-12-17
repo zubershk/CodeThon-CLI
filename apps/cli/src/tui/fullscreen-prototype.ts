@@ -122,7 +122,7 @@ export class FullscreenPrototypePresenter {
   }
 
   private renderFrame(): void {
-    if (this.degraded) return; // plain paths write directly below
+    if (this.disposed || this.degraded) return; // plain paths write directly below; disposed after receipt
     const lines = renderFullscreenLines(this.state, { columns: this.ctx.columns, rows: this.ctx.rows }, this.mode);
     if (!this.mode.color) {
       this.write(lines.map((l) => stripAnsi(l)).join('\r\n') + '\r\n');
@@ -175,31 +175,34 @@ export class FullscreenPrototypePresenter {
   writeToken(text: string): void {
     this.tokenBuffer += text;
     if (this.mode.surface === 'screen-reader') return;
+    const lines: string[] = [];
     let idx = this.tokenBuffer.indexOf('\n');
     while (idx >= 0) {
       const line = this.tokenBuffer.slice(0, idx);
       this.tokenBuffer = this.tokenBuffer.slice(idx + 1);
       const clean = scrubToolMarkup(line);
-      if (clean) {
-        if (this.degraded) this.writePlainLine(clean);
-        else {
-          this.state.log.push(clean);
-          this.renderFrame();
-        }
-      }
+      if (clean) lines.push(clean);
       idx = this.tokenBuffer.indexOf('\n');
     }
+    if (lines.length === 0) return;
+    if (this.degraded) {
+      for (const line of lines) this.writePlainLine(line);
+      return;
+    }
+    this.state.log.push(...lines);
+    this.renderFrame();
   }
 
   flushTokens(): void {
     const clean = scrubToolMarkup(this.tokenBuffer);
     this.tokenBuffer = '';
     if (!clean) return;
-    if (this.degraded) this.writePlainLine(clean);
-    else {
-      this.state.log.push(clean);
-      this.renderFrame();
+    if (this.degraded) {
+      this.writePlainLine(clean);
+      return;
     }
+    this.state.log.push(clean);
+    this.renderFrame();
   }
 
   renderApprovalRequest(req: ApprovalPortRequest): void {

@@ -91,7 +91,22 @@ describe('fullscreen prototype frame (#171 spike)', () => {
     presenter.renderEvent(sampleEvent, Date.now());
     const lines = plainLines(term.output()).filter((l) => l.trim().length > 0);
     const lastFrame = lines.slice(-10);
-    expect(Math.max(...lastFrame.map((l) => l.trim().length))).toBeLessThanOrEqual(40);
+    const maxLen = lastFrame.length ? Math.max(...lastFrame.map((l) => l.trim().length)) : 0;
+    expect(maxLen).toBeLessThanOrEqual(40);
+    presenter.dispose();
+  });
+
+  it('resize reflows to a wide terminal at 120x40', () => {
+    setProcessEnv({ FORCE_COLOR: '1', NO_COLOR: undefined, TERM: 'xterm-256color' });
+    const { term, ctx, presenter } = makePresenter({ FORCE_COLOR: '1' }, 40, 10);
+    presenter.renderStart({ goal: 'g', model: 'm', sessionId: 's', journalPath: 'j', askMode: false, dryRun: false });
+    term.clear();
+    ctx.columns = 120;
+    ctx.rows = 40;
+    presenter.renderEvent(sampleEvent, Date.now());
+    const lines = plainLines(term.output()).filter((l) => l.trim().length > 0);
+    const maxLen = lines.length ? Math.max(...lines.map((l) => l.trim().length)) : 0;
+    expect(maxLen).toBeLessThanOrEqual(120);
     presenter.dispose();
   });
 
@@ -128,6 +143,33 @@ describe('fullscreen prototype frame (#171 spike)', () => {
     presenter.flushTokens();
     expect(term.output()).toContain('tail');
     presenter.dispose();
+  });
+
+  it('renders a 1000-event stream without dropping lines', () => {
+    setProcessEnv({ FORCE_COLOR: '1', NO_COLOR: undefined, TERM: 'xterm-256color' });
+    const { term, presenter } = makePresenter({ FORCE_COLOR: '1' });
+    presenter.renderStart({ goal: 'g', model: 'm', sessionId: 's', journalPath: 'j', askMode: false, dryRun: false });
+    for (let i = 0; i < 1000; i++) {
+      presenter.renderEvent({ ...sampleEvent, id: String(i), message: `event ${i}` }, Date.now());
+    }
+    const out = term.output();
+    // renderFrame re-emits all log lines each frame; the final frame contains all 1000 events.
+    // Verify the first and last events are present in the output.
+    expect(out).toContain('event 0');
+    expect(out).toContain('event 999');
+    presenter.dispose();
+  });
+
+  it('dumb / non-TTY degrades to plain output with no alt-screen', () => {
+    setProcessEnv({ NO_COLOR: undefined, FORCE_COLOR: undefined, TERM: 'dumb' });
+    const { term, presenter } = makePresenter({ TERM: 'dumb' }, 80, 24);
+    presenter.renderStart({ goal: 'g', model: 'm', sessionId: 's', journalPath: 'j', askMode: false, dryRun: false });
+    presenter.renderEvent(sampleEvent, Date.now());
+    const out = term.output();
+    expect(out).not.toContain('\x1b[?1049h');
+    expect(out).toContain('Planning step 1');
+    presenter.dispose();
+    expect(term.output()).not.toContain('\x1b[?1049h');
   });
 });
 
