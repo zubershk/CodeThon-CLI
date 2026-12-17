@@ -9,6 +9,8 @@ import { PROVIDER_SETUP } from '../utils/api-error';
 import { printActionHints, printHero } from '../utils/experience';
 import { sanitizeEnv } from '../utils/env';
 import { SessionStore, summarizeStoreHealth, type StoreHealth } from '../sessions/session-store';
+import { getModelInfo, resolveModelInfo, splitModelVariant } from '../llm/model-registry';
+import type { ProviderType } from '../llm/providers/index';
 
 interface DoctorCheck {
   name: string;
@@ -99,12 +101,21 @@ function checkGit(): DoctorCheck {
   }
 }
 
-function checkConfig(): DoctorCheck {
+export function checkConfig(): DoctorCheck {
   try {
     const config = getLLMConfig();
     if (config.provider && config.model) {
       const base = config.baseURL ? ` @ ${config.baseURL}` : '';
-      return { name: 'Config valid', status: 'pass', message: `${config.provider}/${config.model}${base}` };
+      const bare = splitModelVariant(config.model).modelId;
+      const fromCatalog =
+        !getModelInfo(config.provider as ProviderType, bare) &&
+        resolveModelInfo(config.provider as ProviderType, bare).source === 'catalog';
+      const sourceNote = fromCatalog ? ' (catalog)' : '';
+      return {
+        name: 'Config valid',
+        status: 'pass',
+        message: `${config.provider}/${config.model}${base}${sourceNote}`,
+      };
     }
     return { name: 'Config valid', status: 'warn', message: 'Incomplete', fix: 'Run ct auth add' };
   } catch (e: any) {

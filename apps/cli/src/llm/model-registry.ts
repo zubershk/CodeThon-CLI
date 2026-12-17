@@ -1,4 +1,5 @@
 import type { ProviderType } from './providers/index';
+import { findCatalogModel, loadCatalogModels, type CatalogModel } from './model-catalog';
 
 export interface ModelInfo {
   provider: ProviderType;
@@ -15,6 +16,8 @@ export interface ModelInfo {
   recommended?: boolean;
   /** Declared reasoning-effort variants selectable via `model#variant` (#165). */
   variants?: string[];
+  /** Provenance in merged listings (#166): curated registry entries win over catalog ones. */
+  source?: 'registry' | 'catalog';
 }
 
 export const PROVIDER_ENV_KEYS: Partial<Record<ProviderType, string>> = {
@@ -311,17 +314,40 @@ export function getModelInfo(provider: ProviderType, modelId: string): ModelInfo
   return MODEL_REGISTRY.find((m) => m.provider === provider && m.modelId === modelId);
 }
 
-export function listModels(provider?: ProviderType): ModelInfo[] {
-  const models = provider ? MODEL_REGISTRY.filter((m) => m.provider === provider) : [...MODEL_REGISTRY];
+function sortModels(models: ModelInfo[]): ModelInfo[] {
   return models.sort(
     (a, b) =>
       Number(b.recommended ?? false) - Number(a.recommended ?? false) || a.displayName.localeCompare(b.displayName),
   );
 }
 
-/** Recommended model for a provider, else its first registry entry ('' for unknown providers). */
+/**
+ * Models for listing/pickers (#166): curated registry entries first
+ * (annotated source:'registry' copies), then catalog-only models
+ * from the synced external catalog (source:'catalog') that the
+ * registry does not cover. With `includeCatalog: false` this is the
+ * historical registry-only list (shared references, same order).
+ */
+export function listModels(provider?: ProviderType, opts: { includeCatalog?: boolean } = {}): ModelInfo[] {
+  if (opts.includeCatalog === false) {
+    const models = provider ? MODEL_REGISTRY.filter((m) => m.provider === provider) : [...MODEL_REGISTRY];
+    return sortModels(models);
+  }
+  const registry = (provider ? MODEL_REGISTRY.filter((m) => m.provider === provider) : MODEL_REGISTRY).map((m) => ({
+    ...m,
+    source: 'registry' as const,
+  }));
+  const covered = new Set(MODEL_REGISTRY.map((m) => `${m.provider}:${m.modelId}`));
+  const catalog = loadCatalogModels()
+    .filter((c) => !provider || c.provider === provider)
+    .filter((c) => !covered.has(`${c.provider}:${c.modelId}`))
+    .map((c) => catalogToModelInfo(c, process.env));
+  return sortModels([...registry, ...catalog]);
+}
+
+/** Recommended model for a provider, else its first registry entry ('' for unknown providers). Registry-only by design (#166): catalog sync never silently changes defaults. */
 export function getDefaultModelId(provider: ProviderType): string {
-  const models = listModels(provider);
+  const models = listModels(provider, { includeCatalog: false });
   return models[0]?.modelId ?? '';
 }
 
@@ -378,6 +404,41 @@ const HOSTED_PROVIDERS = new Set<ProviderType>(['openai', 'anthropic', 'groq', '
  * support. Note `getModelInfo` stays exact-match — ContextManager
  * relies on the miss to warn and apply its own window fallback.
  */
+/**
+ * Catalog-only model → ModelInfo (#166), applying the #121 fallback
+ * rules for fields the catalog lacks. Precedence: env overrides
+ * (CODETHON_CONTEXT_WINDOW / CODETHON_MODEL_SUPPORTS_TOOLS) >
+ * catalog fields > provider fallbacks. Structured outputs are never
+ * claimed for catalog-only models.
+ */
+export function catalogToModelInfo(
+  catalog: CatalogModel,
+  env: Record<string, string | undefined> = process.env,
+): ModelInfo {
+  const envWindow = Number.parseInt(env.CODETHON_CONTEXT_WINDOW ?? '', 10);
+  const isLocal = catalog.provider === 'ollama' || catalog.provider === 'local-server';
+  const toolsEnv = env.CODETHON_MODEL_SUPPORTS_TOOLS;
+  const contextWindow =
+    Number.isFinite(envWindow) && envWindow > 0 ? envWindow : (catalog.contextWindow ?? (isLocal ? 8192 : 128000));
+  const rawMax = catalog.maxOutputTokens ?? 8192;
+  return {
+    provider: catalog.provider,
+    modelId: catalog.modelId,
+    displayName: catalog.displayName,
+    contextWindow,
+    maxOutputTokens: Math.min(rawMax, contextWindow),
+    pricing: catalog.pricing ?? FALLBACK_PRICING[catalog.provider],
+    supportsTools:
+      toolsEnv === '1'
+        ? true
+        : toolsEnv === '0'
+          ? false
+          : (catalog.supportsTools ?? HOSTED_PROVIDERS.has(catalog.provider)),
+    supportsStructuredOutputs: false,
+    source: 'catalog',
+  };
+}
+
 export function resolveModelInfo(
   provider: ProviderType,
   modelId: string,
@@ -385,6 +446,11 @@ export function resolveModelInfo(
 ): ModelInfo {
   const exact = getModelInfo(provider, modelId);
   if (exact) return exact;
+
+  // External catalog (#166): curated registry already missed, so a
+  // cache hit fills capabilities/pricing before generic fallbacks.
+  const catalog = findCatalogModel(provider, splitModelVariant(modelId).modelId);
+  if (catalog) return catalogToModelInfo(catalog, env);
 
   const envWindow = Number.parseInt(env.CODETHON_CONTEXT_WINDOW ?? '', 10);
   const isLocal = provider === 'ollama' || provider === 'local-server';

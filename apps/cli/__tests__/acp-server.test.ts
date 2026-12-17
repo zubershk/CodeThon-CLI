@@ -68,6 +68,7 @@ import { AcpServer } from '../src/acp/acp-server';
 import { SessionStore } from '../src/sessions/session-store';
 import { canonicalProjectKey } from '../src/utils/config';
 import { ApprovalRuleStore } from '../src/utils/approval-rules';
+import { catalogCachePath, resetCatalogStateForTest, writeCatalogCache } from '../src/llm/model-catalog';
 
 const U: Usage = { promptTokens: 3, completionTokens: 2, totalTokens: 5 };
 const GOAL_TEXT = 'build the thing and create out.txt';
@@ -385,6 +386,50 @@ describe('ACP session lifecycle (#128)', () => {
       expect(mockState.modelIds).toContain('llama3.2');
     } finally {
       await client.close();
+    }
+  }, 60_000);
+
+  it('session/new lists synced catalog models in config options (#166)', async () => {
+    const homeDir = process.env.CODETHON_HOME as string;
+    const cacheFile = catalogCachePath(homeDir);
+    const prior = fs.existsSync(cacheFile) ? fs.readFileSync(cacheFile, 'utf-8') : undefined;
+    const client = new TestClient();
+    try {
+      writeCatalogCache(
+        {
+          version: 1,
+          fetchedAt: new Date().toISOString(),
+          sourceUrl: 'fixture',
+          models: [
+            { provider: 'openai', modelId: 'gpt-catalog-only', displayName: 'GPT Catalog Only' },
+            { provider: 'openai', modelId: 'gpt-4o', displayName: 'GPT-4o (catalog name should lose)' },
+          ],
+        },
+        homeDir,
+      );
+      resetCatalogStateForTest();
+      await client.request(1, 'initialize', { protocolVersion: 1 });
+      const res = await client.request(42, 'session/new', { cwd });
+      expect(res.error).toBeUndefined();
+      const options = res.result.configOptions[0].options as Array<{ value: string; name: string }>;
+      const catalogOnly = options.find((o) => o.value === 'openai/gpt-catalog-only');
+      expect(catalogOnly?.name).toBe('GPT Catalog Only (catalog)');
+      // Curated registry wins the gpt-4o conflict (single entry, registry name).
+      const gpt4o = options.filter((o) => o.value === 'openai/gpt-4o');
+      expect(gpt4o).toHaveLength(1);
+      expect(gpt4o[0].name).toBe('GPT-4o');
+    } finally {
+      await client.close();
+      if (prior === undefined) {
+        try {
+          fs.rmSync(cacheFile, { force: true });
+        } catch {
+          /* ignore */
+        }
+      } else {
+        fs.writeFileSync(cacheFile, prior, 'utf-8');
+      }
+      resetCatalogStateForTest();
     }
   }, 60_000);
 
