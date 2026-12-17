@@ -365,6 +365,20 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
         category: 'Operate',
       },
       {
+        name: 'undo',
+        usage: 'undo',
+        slash: '/undo',
+        description: 'Undo the last snapshot-attributed agent iteration.',
+        category: 'Operate',
+      },
+      {
+        name: 'redo',
+        usage: 'redo',
+        slash: '/redo',
+        description: 'Redo the last undone iteration (cancels the staging).',
+        category: 'Operate',
+      },
+      {
         name: 'recover',
         usage: 'recover',
         slash: '/recover',
