@@ -13,6 +13,15 @@ import { resolveUserCommandInvocation } from './markdown-commands';
 import { discoverSkills, resolveSkillInvocation } from '../skills/skills';
 import { discoverAgentPresets, parseAgentMention, parseModelRef } from '../agents/agent-presets';
 import { loadLayeredConfig, outputReserveForConfig } from '../utils/layered-config';
+import {
+  actionForKeypress,
+  formatChordDisplay,
+  loadConfiguredKeybinds,
+  parseChord,
+  primaryChord,
+  type KeybindAction,
+  type ResolvedKeybinds,
+} from './repl-keybinds';
 import { resolveModelInfo } from '../llm/model-registry';
 import { getProviderDisplayName } from '../utils/provider-catalog';
 import {
@@ -55,6 +64,8 @@ import {
   testGenCommand,
   profileCommand,
   checkpointCommand,
+  undoCommand,
+  redoCommand,
   inspectCommand,
   replayCommand,
   graphCommand,
@@ -134,6 +145,8 @@ const CMD_HANDLERS: Record<string, (...a: any[]) => any> = {
   '/test': testGenCommand,
   '/profile': profileCommand,
   '/checkpoint': checkpointCommand,
+  '/undo': undoCommand,
+  '/redo': redoCommand,
   '/sessions': sessionsCommand,
   '/approvals': approvalsCommand,
   '/inspect': inspectCommand,
@@ -173,6 +186,8 @@ const CT_HANDLERS: Record<string, { fn: (...a: any[]) => any; needsArg: boolean 
   test: { fn: testGenCommand, needsArg: false },
   profile: { fn: profileCommand, needsArg: false },
   checkpoint: { fn: checkpointCommand, needsArg: false },
+  undo: { fn: undoCommand, needsArg: false },
+  redo: { fn: redoCommand, needsArg: false },
   sessions: { fn: sessionsCommand, needsArg: false },
   approvals: { fn: approvalsCommand, needsArg: false },
   inspect: { fn: inspectCommand, needsArg: false },
@@ -209,6 +224,8 @@ const PALETTE_DESCRIPTIONS: Record<string, string> = {
   execute: 'Autonomous execution agent',
   explain: 'Explain a file',
   checkpoint: 'Recovery points (save, list, restore)',
+  undo: 'Undo last agent iteration',
+  redo: 'Redo last undone iteration',
   inspect: 'Inspect execution journal',
   sessions: 'Session dashboard',
   replay: 'Replay event timeline',
@@ -288,6 +305,25 @@ let suppressNextEmptySubmit = false;
 let suppressNextContextLine = false;
 let resizeHandlerBound = false;
 let keypressEventsBound = false;
+/** Active REPL keybinds (#164), resolved from layered config at replCommand start. */
+let activeKeybinds: ResolvedKeybinds | undefined;
+
+/** Load + install keybinds from layered config for `cwd` (startup hook). */
+export function configureReplKeybinds(cwd: string = process.cwd()): ResolvedKeybinds {
+  activeKeybinds = loadConfiguredKeybinds(cwd);
+  return activeKeybinds;
+}
+
+/** Test seam (mirrors scheduleResizeRender): install pre-resolved keybinds. */
+export function setReplKeybinds(resolved: ResolvedKeybinds | undefined): void {
+  activeKeybinds = resolved;
+}
+
+/** Display label for an action's primary chord, honoring remaps; defaults when unconfigured/unbound. */
+function bindLabel(action: KeybindAction, fallbackDescriptor: string): string {
+  const chord = (activeKeybinds ? primaryChord(activeKeybinds, action) : undefined) ?? parseChord(fallbackDescriptor);
+  return chord ? formatChordDisplay(chord) : fallbackDescriptor;
+}
 let replTrace: Array<{ at: string; kind: ReplTraceKind; message: string }> = [];
 let lastDispatchSuccess: boolean | null = null;
 
@@ -652,7 +688,10 @@ function contextBanner(): void {
           {
             at: new Date().toLocaleTimeString([], { hour12: false }),
             kind: 'system' as ReplTraceKind,
-            message: 'Workspace ready. Type / for commands, Ctrl+K for palette, or ask in plain English.',
+            message:
+              'Workspace ready. Type / for commands, ' +
+              bindLabel('palette', 'ctrl+k') +
+              ' for palette, or ask in plain English.',
           },
         ];
 
@@ -675,8 +714,8 @@ function contextBanner(): void {
     `${chalk.hex(OLED.dim)('Provider')} ${chalk.hex(OLED.white).bold(getProviderDisplayName(llm.provider))}`,
     `${chalk.hex(OLED.dim)('Model')}    ${chalk.hex(OLED.text)(truncateText(llm.model || 'No model selected', rightW - 10))}`,
     `${chalk.hex(OLED.dim)('Input')}    ${chalk.hex(OLED.cyan).bold('/ command')} ${chalk.hex(OLED.dim)('or plain English')}`,
-    `${chalk.hex(OLED.dim)('Palette')}  ${chalk.hex(OLED.cyan).bold('Ctrl+K')}`,
-    `${chalk.hex(OLED.dim)('Exit')}     ${chalk.hex(OLED.cyan).bold('/exit')} ${chalk.hex(OLED.dim)('or Ctrl+D')}`,
+    `${chalk.hex(OLED.dim)('Palette')}  ${chalk.hex(OLED.cyan).bold(bindLabel('palette', 'ctrl+k'))}`,
+    `${chalk.hex(OLED.dim)('Exit')}     ${chalk.hex(OLED.cyan).bold('/exit')} ${chalk.hex(OLED.dim)('or ' + bindLabel('exit', 'ctrl+d'))}`,
   ];
   for (let i = 0; i < Math.max(leftRows.length, rightRows.length); i++) {
     const left = padStyled(leftRows[i] || '', leftW);
@@ -848,7 +887,7 @@ function renderInput(): void {
   const hint =
     suggestions.length > 0
       ? `↑↓ navigate  Tab complete  Enter run  Esc close`
-      : `Type / for commands · Ctrl+K palette · Shift+Enter newline`;
+      : `Type / for commands · ${bindLabel('palette', 'ctrl+k')} palette · ${bindLabel('newline', 'shift+enter')} newline`;
   const bottomLabel = ` ${hint} `;
   const bottomFill = Math.max(0, inputBoxWidth - 2 - stripAnsi(bottomLabel).length);
   process.stdout.write(
@@ -1317,7 +1356,7 @@ async function submit(): Promise<void> {
   renderInput();
 }
 
-function handleKeypress(str: string, key: any): void {
+export function handleKeypress(str: string, key: any): void {
   if (!key) key = {};
 
   // Bracketed paste (#99): pasted text inserts without submitting, even
@@ -1329,6 +1368,14 @@ function handleKeypress(str: string, key: any): void {
       return;
     }
   }
+
+  // Configurable chords (#164): resolved once per keypress from the
+  // single parseChord/normalizeKeypress source. Ctrl+C (cancel) and
+  // Ctrl+L (clear) stay fixed and are not bindable actions. When no
+  // keybinds were configured (tests, embedded use), kbAction is
+  // undefined and every block below must keep its historical default
+  // condition as fallback — replCommand always configures them.
+  const kbAction = activeKeybinds ? actionForKeypress(str, key, activeKeybinds) : undefined;
 
   if (key.ctrl && key.name === 'c') {
     clearRenderArea();
@@ -1342,7 +1389,7 @@ function handleKeypress(str: string, key: any): void {
     return;
   }
 
-  if (key.ctrl && key.name === 'k') {
+  if (kbAction === 'palette' || (!activeKeybinds && key.ctrl && key.name === 'k')) {
     replaceEditorText(editor, '/');
     suggestions = [];
     selectedSuggestion = -1;
@@ -1352,13 +1399,22 @@ function handleKeypress(str: string, key: any): void {
     return;
   }
 
-  if (key.ctrl && key.name === 'd') {
+  if (kbAction === 'exit' || (!activeKeybinds && key.ctrl && key.name === 'd')) {
     if (editor.text.length === 0) {
       console.log('');
       logger.info('Goodbye.');
       markReplSessionCompleted();
       process.exit(0);
     }
+    return;
+  }
+
+  // Newline action (#164) sits before submit so remaps like ctrl+enter
+  // insert instead of submitting; the default shift+enter never matched
+  // the submit condition below, so default behavior is unchanged.
+  if (kbAction === 'newline' || (!activeKeybinds && key.name === 'return' && key.shift)) {
+    insertText(editor, '\n');
+    renderInput();
     return;
   }
 
@@ -1379,45 +1435,42 @@ function handleKeypress(str: string, key: any): void {
     return;
   }
 
-  if (key.name === 'return' && key.shift) {
-    insertText(editor, '\n');
-    renderInput();
-    return;
-  }
-
   // Word editing (#99) — must precede plain backspace (Alt+Backspace
   // arrives with name 'backspace' + meta).
-  if ((key.ctrl && key.name === 'w') || (key.meta && key.name === 'backspace')) {
+  if (
+    kbAction === 'deleteWordBack' ||
+    (!activeKeybinds && ((key.ctrl && key.name === 'w') || (key.meta && key.name === 'backspace')))
+  ) {
     suppressNextEmptySubmit = false;
     if (deleteWordBack(editor)) renderInput();
     return;
   }
-  if (key.meta && key.name === 'b') {
+  if (kbAction === 'wordLeft' || (!activeKeybinds && key.meta && key.name === 'b')) {
     wordLeft(editor);
     renderInput();
     return;
   }
-  if (key.meta && key.name === 'f') {
+  if (kbAction === 'wordRight' || (!activeKeybinds && key.meta && key.name === 'f')) {
     wordRight(editor);
     renderInput();
     return;
   }
-  if (key.meta && key.name === 'd') {
+  if (kbAction === 'deleteWordForward' || (!activeKeybinds && key.meta && key.name === 'd')) {
     suppressNextEmptySubmit = false;
     if (deleteWordForward(editor)) renderInput();
     return;
   }
-  if (key.ctrl && key.name === 'u') {
+  if (kbAction === 'killToStart' || (!activeKeybinds && key.ctrl && key.name === 'u')) {
     suppressNextEmptySubmit = false;
     if (killToStart(editor)) renderInput();
     return;
   }
-  if (key.ctrl && key.name === 'a') {
+  if (kbAction === 'home' || (!activeKeybinds && key.ctrl && key.name === 'a')) {
     home(editor);
     renderInput();
     return;
   }
-  if (key.ctrl && key.name === 'e') {
+  if (kbAction === 'end' || (!activeKeybinds && key.ctrl && key.name === 'e')) {
     end(editor);
     renderInput();
     return;
@@ -1568,6 +1621,7 @@ function handleKeypress(str: string, key: any): void {
 export async function replCommand(ask = false, dryRun = false, sessionOptions: ReplSessionOptions = {}): Promise<void> {
   askMode = ask;
   dryRunMode = dryRun;
+  configureReplKeybinds(process.cwd());
   try {
     replSessionState = openReplSession(sessionOptions);
     if (replSessionState.sessionId) {
@@ -1586,7 +1640,10 @@ export async function replCommand(ask = false, dryRun = false, sessionOptions: R
   historyIdx = 0;
   if (replTrace.length === 0) {
     pushTrace('system', 'REPL ready. Type / for commands or ask in plain English.');
-    pushTrace('system', 'Use Ctrl+K for palette, Tab to complete, ↑↓ for history and suggestions.');
+    pushTrace(
+      'system',
+      'Use ' + bindLabel('palette', 'ctrl+k') + ' for palette, Tab to complete, ↑↓ for history and suggestions.',
+    );
   }
 
   if (shouldUseSimpleRepl()) {
