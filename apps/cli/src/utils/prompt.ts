@@ -759,9 +759,17 @@ async function readHiddenLine(question: string): Promise<string> {
       }
     };
 
+    // Try raw mode for password masking. On Windows PowerShell this often
+    // fails silently, in which case we fall back to line-based input
+    // (readLine) so pasted keys still work.
     try {
       stdin.setRawMode(true);
-    } catch {}
+    } catch {
+      cleanup();
+      readLine(question).then(resolve, reject);
+      return;
+    }
+
     stdin.resume();
     stdout.write(question);
     stdin.on('data', onData);
