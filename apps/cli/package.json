@@ -23,7 +23,8 @@
   },
   "scripts": {
     "build": "tsup",
-    "dev": "tsup --watch",
+    "dev": "node dev.cjs",
+    "dev:build": "tsup --watch",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "lint": "oxlint --deny-warnings src __tests__",
