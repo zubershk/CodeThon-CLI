@@ -248,8 +248,12 @@ program
 
 program
   .command('model')
-  .description('Switch the AI model powering CodeThon agents')
-  .action(() => runHandler(() => modelCommand()));
+  .description('Switch the AI model powering CodeThon agents (ct model sync refreshes the external catalog)')
+  .argument('[action]', 'action: sync to refresh the external model catalog cache')
+  .option('--force', 'with sync: fetch even when the catalog cache is fresh')
+  .action((action?: string, opts?: { force?: boolean }) =>
+    runHandler(() => modelCommand(action === 'sync' ? { sync: true, force: opts?.force ?? false } : {})),
+  );
 
 program
   .command('roadmap')
