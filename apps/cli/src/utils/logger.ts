@@ -1,34 +1,52 @@
 import chalk from 'chalk';
 import { renderAgentOutput, resultSummary as renderSummary } from './render';
 import { stripAnsi, truncateText } from '../ui/terminal-text';
+import { theme, themeDisplayName, themedStyle } from '../ui/theme';
 
 export type LogLevel = 'debug' | 'info' | 'success' | 'warn' | 'error' | 'highlight' | 'muted';
 
+// Palette-aware styles (#163): resolved per call through the Theme
+// singleton, so the configured palette (or CODETHON_THEME) re-colors
+// the logger without re-imports. Keys map onto ThemeColors roles.
 const oled = {
-  cyan: chalk.hex('#74d7ff'),
-  lime: chalk.hex('#dfff72'),
-  green: chalk.hex('#82f7a6'),
-  amber: chalk.hex('#ffcf5c'),
-  red: chalk.hex('#ff5c7a'),
-  text: chalk.hex('#e0e6e1'),
-  bright: chalk.hex('#f7fff9'),
-  border: chalk.hex('#31413b'),
-  dim: chalk.hex('#899691'),
+  cyan: themedStyle('primary'),
+  lime: themedStyle('accent'),
+  green: themedStyle('success'),
+  amber: themedStyle('warning'),
+  red: themedStyle('error'),
+  text: themedStyle('text'),
+  bright: themedStyle('textBright'),
+  border: themedStyle('border'),
+  dim: themedStyle('textDim'),
 };
 
 const PREFIXES: Record<LogLevel, string> = {
-  debug: oled.dim('\u2502'),
-  info: oled.cyan('▶'),
-  success: oled.green('◆'),
-  warn: oled.amber('▲'),
-  error: oled.red('■'),
-  highlight: oled.lime('●'),
-  muted: oled.dim('\u2502'),
+  get debug() {
+    return oled.dim('│');
+  },
+  get info() {
+    return oled.cyan('▶');
+  },
+  get success() {
+    return oled.green('◆');
+  },
+  get warn() {
+    return oled.amber('▲');
+  },
+  get error() {
+    return oled.red('■');
+  },
+  get highlight() {
+    return oled.lime('●');
+  },
+  get muted() {
+    return oled.dim('│');
+  },
 };
 
 const COLORS: Record<LogLevel, (s: string) => string> = {
   debug: oled.dim,
-  info: chalk.hex('#f7fff9'),
+  info: oled.bright,
   success: oled.green,
   warn: oled.amber,
   error: oled.red,
@@ -58,7 +76,7 @@ export function log(level: LogLevel, message: string): void {
 export function section(title: string): void {
   const width = terminalRuleWidth(112);
   const inner = width - 4;
-  const titleLine = `${oled.lime('\u25C6')}  ${oled.bright.bold(truncateText(title, inner - 16))} ${oled.dim('OLED DARK')}`;
+  const titleLine = `${oled.lime('\u25C6')}  ${oled.bright.bold(truncateText(title, inner - 16))} ${oled.dim(themeDisplayName(theme.name))}`;
   console.log('');
   console.log(`  ${oled.cyan(`╭${'─'.repeat(width - 2)}╮`)}`);
   console.log(`  ${oled.cyan('│')} ${padAnsi(titleLine, inner)} ${oled.cyan('│')}`);
@@ -77,7 +95,7 @@ export function divider(): void {
 }
 
 export function commandBlock(command: string, description?: string): void {
-  console.log(`  ${oled.lime('$')} ${chalk.hex('#f7fff9').bold(command)}`);
+  console.log(`  ${oled.lime('$')} ${oled.bright.bold(command)}`);
   if (description) {
     console.log(`  ${oled.dim('\u2502')}  ${oled.dim(description)}`);
   }
@@ -87,11 +105,11 @@ export function outputBlock(text: string): void {
   renderAgentOutput(text);
 }
 
-export function labelValue(label: string, value: string, labelColor = oled.cyan): void {
+export function labelValue(label: string, value: string, labelColor: (text: string) => string = oled.cyan): void {
   console.log(`  ${chalk.bold(labelColor(label.padEnd(14)))} ${oled.bright(value)}`);
 }
 
-export function bullet(text: string, color = chalk.hex('#f7fff9')): void {
+export function bullet(text: string, color: (text: string) => string = oled.bright): void {
   console.log(`  ${oled.cyan('\u2022')} ${color(text)}`);
 }
 
@@ -100,7 +118,7 @@ export function tip(text: string): void {
 }
 
 export function streamOutput(text: string): void {
-  process.stdout.write(chalk.hex('#f7fff9')(text));
+  process.stdout.write(oled.bright(text));
 }
 
 export function streamHeading(heading: string): void {
@@ -114,65 +132,65 @@ export function showStartupTips(): void {
   console.log(`${center(oled.dim('AI-native execution orchestration for hackathons'))}`);
   console.log(`  ${line}`);
   console.log('');
-  console.log(`  ${chalk.hex('#f7fff9').bold('\u25C6')}  ${oled.green('WORKFLOW')}`);
+  console.log(`  ${oled.bright.bold('\u25C6')}  ${oled.green('WORKFLOW')}`);
   console.log(`  ${oled.dim('\u2502')}`);
   console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/init')}      ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Define your project')}`,
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/init')}      ${oled.dim('\u2014')}  ${oled.bright('Define your project')}`,
   );
   console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/roadmap')}   ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Generate milestones')}`,
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/roadmap')}   ${oled.dim('\u2014')}  ${oled.bright('Generate milestones')}`,
   );
   console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/architect')} ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Design architecture')}`,
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/architect')} ${oled.dim('\u2014')}  ${oled.bright('Design architecture')}`,
   );
   console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/scaffold')}  ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Generate starter code')}`,
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/scaffold')}  ${oled.dim('\u2014')}  ${oled.bright('Generate starter code')}`,
   );
   console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/debug')}     ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Fix errors fast')}`,
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/debug')}     ${oled.dim('\u2014')}  ${oled.bright('Fix errors fast')}`,
   );
   console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/deploy')}    ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Ship to production')}`,
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/deploy')}    ${oled.dim('\u2014')}  ${oled.bright('Ship to production')}`,
   );
   console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/launch')}    ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Generate submission assets')}`,
-  );
-  console.log(`  ${oled.dim('\u2502')}`);
-  console.log(`  ${chalk.hex('#f7fff9').bold('\u25C6')}  ${oled.lime('TOOLS')}`);
-  console.log(`  ${oled.dim('\u2502')}`);
-  console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/model')}     ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Switch AI model')}`,
-  );
-  console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/status')}    ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Show project status')}`,
-  );
-  console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/review')}    ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Review changes')}`,
-  );
-  console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/clear')}     ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Clear terminal')}`,
-  );
-  console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/startup')}   ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Startup analysis')}`,
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/launch')}    ${oled.dim('\u2014')}  ${oled.bright('Generate submission assets')}`,
   );
   console.log(`  ${oled.dim('\u2502')}`);
-  console.log(`  ${chalk.hex('#f7fff9').bold('\u25C6')}  ${oled.green('AUTONOMOUS')}`);
+  console.log(`  ${oled.bright.bold('\u25C6')}  ${oled.lime('TOOLS')}`);
   console.log(`  ${oled.dim('\u2502')}`);
   console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/analyze')}   ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Scan repo, find issues')}`,
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/model')}     ${oled.dim('\u2014')}  ${oled.bright('Switch AI model')}`,
   );
   console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/build')}     ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Auto-generate code and fix')}`,
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/status')}    ${oled.dim('\u2014')}  ${oled.bright('Show project status')}`,
   );
   console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/autofix')}   ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Auto-fix build errors')}`,
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/review')}    ${oled.dim('\u2014')}  ${oled.bright('Review changes')}`,
   );
   console.log(
-    `  ${oled.dim('\u2502')}  ${oled.cyan('/execute')}   ${oled.dim('\u2014')}  ${chalk.hex('#f7fff9')('Autonomous agent loops until done')}`,
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/clear')}     ${oled.dim('\u2014')}  ${oled.bright('Clear terminal')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/startup')}   ${oled.dim('\u2014')}  ${oled.bright('Startup analysis')}`,
+  );
+  console.log(`  ${oled.dim('\u2502')}`);
+  console.log(`  ${oled.bright.bold('\u25C6')}  ${oled.green('AUTONOMOUS')}`);
+  console.log(`  ${oled.dim('\u2502')}`);
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/analyze')}   ${oled.dim('\u2014')}  ${oled.bright('Scan repo, find issues')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/build')}     ${oled.dim('\u2014')}  ${oled.bright('Auto-generate code and fix')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/autofix')}   ${oled.dim('\u2014')}  ${oled.bright('Auto-fix build errors')}`,
+  );
+  console.log(
+    `  ${oled.dim('\u2502')}  ${oled.cyan('/execute')}   ${oled.dim('\u2014')}  ${oled.bright('Autonomous agent loops until done')}`,
   );
   console.log(`  ${oled.dim('\u2502')}`);
   console.log(
-    `  ${chalk.hex('#f7fff9').bold('\u2726')}  ${oled.amber('Start with')} ${oled.cyan('/init')} ${oled.amber('inside the REPL')}`,
+    `  ${oled.bright.bold('\u2726')}  ${oled.amber('Start with')} ${oled.cyan('/init')} ${oled.amber('inside the REPL')}`,
   );
   console.log(`  ${line}`);
   console.log('');
