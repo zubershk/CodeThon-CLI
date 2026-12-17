@@ -11,13 +11,15 @@ import { getCodeThonHome } from './home';
  * String values support `{env:NAME}` and `{file:relative-or-absolute}`
  * substitution (file paths resolve relative to the defining file).
  *
- * This layer owns NEW keys (`compaction`, `toolOutput`); the existing
- * Conf-backed llm/formatter config stays authoritative for its keys.
+ * This layer owns NEW keys (`compaction`, `toolOutput`, `theme`); the
+ * existing Conf-backed llm/formatter config stays authoritative for its keys.
  */
 
 export interface LayeredConfig {
   compaction?: { bufferPercent?: number };
   toolOutput?: { maxChars?: number };
+  /** Theme palette name (#163): resolved/validated by ui/theme, not here. */
+  theme?: string;
   [key: string]: unknown;
 }
 
@@ -191,6 +193,16 @@ export function outputReserveForConfig(config: LayeredConfig, contextWindow: num
   const pct = compactionBufferPercent(config);
   if (pct === undefined || !Number.isFinite(contextWindow) || contextWindow <= 0) return fallback;
   return Math.min(Math.max(Math.round((contextWindow * pct) / 100), 500), 20_000);
+}
+
+/**
+ * theme → raw configured string (trimmed), else undefined. Name
+ * validation (known palette / aliases / warn-and-fallback) lives in
+ * ui/theme.resolveThemeName so this layer stays palette-agnostic.
+ */
+export function configuredThemeName(config: LayeredConfig): string | undefined {
+  const v = config.theme;
+  return typeof v === 'string' && v.trim() ? v.trim() : undefined;
 }
 
 /** toolOutput.maxChars → validated 200..200000, else undefined. */

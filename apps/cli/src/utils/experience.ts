@@ -3,22 +3,26 @@ import type { ProjectState } from '@codethon/shared-types';
 import { stripAnsi, truncateText } from '../ui/terminal-text';
 import type { LLMConfig } from './config';
 import { getProviderDisplayName } from './provider-catalog';
+import { theme, themeDisplayName, themedStyle } from '../ui/theme';
 
 export interface ActionHint {
   command: string;
   description: string;
 }
 
+// Palette-aware styles (#163) resolved per call via the Theme
+// singleton; `violet` has no ThemeColors role and stays a literal
+// (documented remaining scope in the #163 slice).
 const oled = {
-  cyan: chalk.hex('#74d7ff'),
-  lime: chalk.hex('#dfff72'),
-  green: chalk.hex('#82f7a6'),
-  amber: chalk.hex('#ffcf5c'),
+  cyan: themedStyle('primary'),
+  lime: themedStyle('accent'),
+  green: themedStyle('success'),
+  amber: themedStyle('warning'),
   violet: chalk.hex('#d7a3ff'),
-  dim: chalk.hex('#899691'),
-  text: chalk.hex('#e0e6e1'),
-  bright: chalk.hex('#f7fff9'),
-  border: chalk.hex('#31413b'),
+  dim: themedStyle('textDim'),
+  text: themedStyle('text'),
+  bright: themedStyle('textBright'),
+  border: themedStyle('border'),
 };
 
 function terminalWidth(max = 110): number {
@@ -43,7 +47,7 @@ export function printHero(title: string, subtitle: string, status: 'ready' | 'se
   const width = terminalWidth(112);
   const inner = width - 4;
   const paint = statusColor(status);
-  const titleLine = `${paint('*')} ${oled.bright.bold(title)}  ${oled.dim('·')} ${paint(badge)}  ${oled.dim('OLED DARK')}`;
+  const titleLine = `${paint('*')} ${oled.bright.bold(title)}  ${oled.dim('·')} ${paint(badge)}  ${oled.dim(themeDisplayName(theme.name))}`;
   const subtitleLine = oled.text(truncateText(subtitle, inner));
   console.log('');
   console.log(`  ${oled.cyan(`╭${'─'.repeat(width - 2)}╮`)}`);
