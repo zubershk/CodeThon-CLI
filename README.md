@@ -141,6 +141,39 @@ In the REPL editor: `Ctrl+K` opens the command palette, `Ctrl+D` exits,
 `Shift+Enter` inserts a newline, `↑`/`↓` recall persistent command history,
 and `Ctrl+W`/`Alt+B`/`Alt+F`/`Alt+D`/`Ctrl+U` edit by word.
 
+#### Configurable REPL keybinds
+
+The chorded editor actions below are remappable via the layered-config
+`keybinds` map (see Configuration). Defaults shown are the historical chords;
+with no `keybinds` config the editor behaves exactly as before.
+
+| Action | Default chord(s) | Effect |
+|---|---|---|
+| `palette` | `ctrl+k` | Open the command palette |
+| `exit` | `ctrl+d` | Exit the REPL when the editor is empty |
+| `newline` | `shift+enter` | Insert a newline |
+| `deleteWordBack` | `ctrl+w`, `alt+backspace` | Delete the word before the cursor |
+| `wordLeft` | `alt+b` | Move one word left |
+| `wordRight` | `alt+f` | Move one word right |
+| `deleteWordForward` | `alt+d` | Delete the word after the cursor |
+| `killToStart` | `ctrl+u` | Delete everything before the cursor |
+| `home` | `ctrl+a` | Move to the start (the `Home` key always works too) |
+| `end` | `ctrl+e` | Move to the end (the `End` key always works too) |
+
+```jsonc
+// codethon.jsonc — example: move the palette off ctrl+k
+{ "keybinds": { "palette": "ctrl+g", "deleteWordBack": ["ctrl+w", "alt+backspace"] } }
+```
+
+Rules: every chord needs a modifier (`ctrl`/`alt`/`shift`; `control`/`meta`/
+`option` and `enter`/`return` spellings also parse); unmodified keys keep
+their always-on behavior and cannot be bound. Unknown actions, malformed
+chords, and empties warn and fall back to that action's defaults. On
+conflicts the actions above win in table order: an earlier action keeps the
+chord, a later user-bound action falls back to its defaults, and if those
+still collide it loses just that chord (warned). `Ctrl+C` (cancel) and
+`Ctrl+L` (clear) are fixed and not bindable.
+
 ## Core Commands
 
 ### Setup
@@ -238,7 +271,22 @@ Use:
 
 ### Layered config file (`codethon.jsonc`)
 
-Optional JSONC config layers merge far-to-near: `~/.codethon/codethon.jsonc` (global), then `.codethon/codethon.jsonc` from the filesystem root down to your current directory (nearest wins; objects deep-merge, arrays concatenate). Comments and trailing commas are allowed; string values support `{env:NAME}` and `{file:path}` substitution. Current keys: `compaction.bufferPercent` (5–50: reserve that percent of the model context window instead of the fixed 4000-token reserve), `toolOutput.maxChars` (200–200000: cap on tool results fed back to the model, including MCP tool output), and `theme` (`oled-dark` default, `contrast`, or `mono`; aliases `oled`/`dark`/`high-contrast` also resolve — unknown names warn and fall back to `oled-dark`). The persisted LLM/formatter config above stays authoritative for its own keys.
+Optional JSONC config layers merge far-to-near: `~/.codethon/codethon.jsonc` (global), then `.codethon/codethon.jsonc` from the filesystem root down to your current directory (nearest wins; objects deep-merge, arrays concatenate). Comments and trailing commas are allowed; string values support `{env:NAME}` and `{file:path}` substitution. Current keys: `compaction.bufferPercent` (5–50: reserve that percent of the model context window instead of the fixed 4000-token reserve), `toolOutput.maxChars` (200–200000: cap on tool results fed back to the model, including MCP tool output), `snapshots` (`enabled`, `maxFileBytes`, `retentionDays` — see Git-shadow snapshots below), `keybinds` (action→chord map for the REPL editor; see Configurable REPL keybinds above), and `theme` (`oled-dark` default, `contrast`, or `mono`; aliases `oled`/`dark`/`high-contrast` also resolve — unknown names warn and fall back to `oled-dark`). The persisted LLM/formatter config above stays authoritative for its own keys.
+
+### Git-shadow snapshots, `/undo` and `/redo`
+
+During execute runs (ADR 0002), CodeThon snapshots the working tree at each
+agent iteration boundary into a shadow git repo under `~/.codethon/snapshots`
+(never your project's own `.git`), recording which paths that iteration
+changed on its checkpoint. `/undo` (also `ct undo`) stages a rollback of the
+latest attributed iteration — restoring deletions, removing creations, and
+reverting edits for *those paths only* — and rewinds the resume checkpoint;
+`/redo` cancels the staging and re-applies the iteration. Snapshots respect
+your `.gitignore`, skip unchanged iterations, exclude files over
+`snapshots.maxFileBytes` (default 2 MiB), prune refs older than
+`snapshots.retentionDays` (default 7), and warn-and-continue on any failure.
+Disable entirely with `{ "snapshots": { "enabled": false } }`. Plain REPL
+questions and one-shot commands outside execute runs do not snapshot.
 
 ## Display, Output Modes, And Environment
 
