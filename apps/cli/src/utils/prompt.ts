@@ -735,13 +735,11 @@ async function readHiddenLine(question: string): Promise<string> {
           fail(new PromptCancelledError());
           return;
         }
-        if (char === '\r') {
-          // Skip carriage returns; only \n finishes input. This prevents
-          // pasted text (which often ends with \r\n) from triggering
-          // finish() before the full key has been received.
-          continue;
-        }
-        if (char === '\n') {
+        if (char === '\r' || char === '\n') {
+          // Enter arrives as \r in raw mode on every real terminal (ICRNL
+          // is off there); \n covers cooked-mode/piped input. A pasted key
+          // ending with \r\n finishes with the full key already
+          // accumulated, so finishing on the first terminator is safe.
           finish();
           return;
         }
