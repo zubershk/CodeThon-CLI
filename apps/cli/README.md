@@ -230,7 +230,7 @@ npm pack --dry-run
 
 ### Layered config file (`codethon.jsonc`)
 
-Optional JSONC config layers merge far-to-near: `~/.codethon/codethon.jsonc` (global), then `.codethon/codethon.jsonc` from the filesystem root down to your current directory (nearest wins; objects deep-merge, arrays concatenate). Comments and trailing commas are allowed; string values support `{env:NAME}` and `{file:path}` substitution. Current keys: `compaction.bufferPercent` (5–50: reserve that percent of the model context window instead of the fixed 4000-token reserve), `toolOutput.maxChars` (200–200000: cap on tool results fed back to the model, including MCP tool output), `snapshots` (`enabled`, `maxFileBytes`, `retentionDays` — see Git-shadow snapshots below), `keybinds` (action→chord map for the REPL editor; see Configurable REPL keybinds above), and `theme` (`oled-dark` default, `contrast`, or `mono`; aliases `oled`/`dark`/`high-contrast` also resolve — unknown names warn and fall back to `oled-dark`). The persisted LLM/formatter config above stays authoritative for its own keys.
+Optional JSONC config layers merge far-to-near: `~/.codethon/codethon.jsonc` (global), then `.codethon/codethon.jsonc` from the filesystem root down to your current directory (nearest wins; objects deep-merge, arrays concatenate). Comments and trailing commas are allowed; string values support `{env:NAME}` and `{file:path}` substitution. Current keys: `compaction.bufferPercent` (5–50: reserve that percent of the model context window instead of the fixed 4000-token reserve), `toolOutput.maxChars` (200–200000: cap on tool results fed back to the model, including MCP tool output), `snapshots` (`enabled`, `maxFileBytes`, `retentionDays` — see Git-shadow snapshots below), `keybinds` (action→chord map for the REPL editor; see Configurable REPL keybinds above), `diagnostics` (checker definitions for the `diagnostics` tool; see below), and `theme` (`oled-dark` default, `contrast`, or `mono`; aliases `oled`/`dark`/`high-contrast` also resolve — unknown names warn and fall back to `oled-dark`). The persisted LLM/formatter config above stays authoritative for its own keys.
 
 ### Git-shadow snapshots, `/undo` and `/redo`
 
@@ -246,6 +246,37 @@ your `.gitignore`, skip unchanged iterations, exclude files over
 `snapshots.retentionDays` (default 7), and warn-and-continue on any failure.
 Disable entirely with `{ "snapshots": { "enabled": false } }`. Plain REPL
 questions and one-shot commands outside execute runs do not snapshot.
+
+### Diagnostics tool
+
+The model can call the `diagnostics` tool to run config-defined checker
+commands and get structured issues (`{file, line, column, severity, message,
+source}`) as JSON. Checkers are structured argv (never shell strings) with
+`$FILE` substitution, run through the same policy gates as formatters
+(binary allowlist + blocked patterns, sanitized environment, timeout,
+abort). This is deliberately not an LSP client.
+
+```jsonc
+{
+  "diagnostics": {
+    "auto": false,
+    "maxIssues": 100,
+    "checks": [
+      { "name": "tsc", "command": ["tsc", "--noEmit"], "extensions": [".ts", ".tsx"], "parser": "tsc" }
+    ]
+  }
+}
+```
+
+- With no `diagnostics.checks`, a project with a `tsconfig.json` and a local
+  TypeScript install (or a `tsc` on PATH) gets a built-in whole-project
+  `tsc --noEmit` check; output is mapped and capped (`maxIssues`, default 100).
+- Shipped parsers: `tsc` and `lines` (`path:line:col: severity: message`).
+  Unrecognized output degrades to a raw-tail note — never fabricated issues.
+- `auto: true` (default off) appends a one-line diagnostics summary to
+  write/edit results; checker failures are notes and never fail the write.
+- When nothing is configured, the tool returns `configured: false` with
+  guidance in `notes` — not an error.
 
 ## Display, Output Modes, And Environment
 
