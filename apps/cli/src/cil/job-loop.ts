@@ -5,7 +5,7 @@ import { getDefaultModelId, getModelInfo, resolveModelInfo, splitModelVariant } 
 import { estimateTokens } from '../llm/token-counter';
 import { ContextManager, estimateMessagesTokens } from '../context/context-manager';
 import type { ProviderType } from '../llm/providers/index';
-import { ToolExecutor, type TaskRequest } from './tools';
+import { ToolExecutor, type TaskRequest, type TaskStatusRequest } from './tools';
 import { McpToolManager } from '../mcp/mcp-manager';
 import type { McpServerConfig } from '../mcp/mcp-config';
 import { discoverAgentPresets, parseModelRef, type AgentPreset } from '../agents/agent-presets';
@@ -26,6 +26,7 @@ import type { SessionStore } from '../sessions/session-store';
 import type { ApprovalPort } from '../utils/approval-port';
 import fs from 'fs';
 import path from 'path';
+import { randomUUID } from 'crypto';
 import { redactSecrets, redactValue } from '../security/redact';
 import { buildTextToolPromptSection, parseTextToolCalls } from './text-tool-protocol';
 import { ProviderError, isAbortError } from '../llm/providers/errors';
@@ -161,7 +162,8 @@ Available tools:
 - grep_search: Search file contents
 - web_search: Search the web for docs/examples
 - crawl_url: Fetch webpage content
-- task: Delegate a bounded sub-goal to an isolated subagent run (returns structured JSON evidence; nested task calls are refused)
+- task: Delegate a bounded sub-goal to an isolated subagent run (returns structured JSON evidence; nested task calls are refused). With background:true it returns immediately with {background:true, sessionId, status:"running"}; poll/cancel it with task_status
+- task_status: Report a background subagent by sessionId (running/completed/failed + evidence when done), list all with no sessionId, or cancel with {sessionId, cancel:true} (no sessionId + cancel cancels all running)
 
 GUIDELINES:
 - Understand the project first, then take action
@@ -182,6 +184,20 @@ export interface SubagentEvent {
   success?: boolean;
   summary?: string;
   iterations?: number;
+}
+
+/** In-process registry entry for a background subagent (#167). */
+interface BackgroundSubagentEntry {
+  handleId: string;
+  /** Store session id once known; initially the handle id (ephemeral runs keep it). */
+  sessionId: string;
+  title: string;
+  prompt: string;
+  status: 'running' | 'completed' | 'failed';
+  result?: Record<string, unknown>;
+  child?: JobLoop;
+  cancelRequested?: boolean;
+  completionQueued?: boolean;
 }
 
 export interface JobBudgets {
@@ -441,6 +457,9 @@ export class JobLoop {
   private readonly layeredConfig: LayeredConfig;
   private currentIteration = 0;
   private steeringQueue: string[] = [];
+  private backgroundSubagents = new Map<string, BackgroundSubagentEntry>();
+  private backgroundCompletionQueue: string[] = [];
+  private loopFinished = false;
   private tokensUsed = 0;
   private promptTokensUsed = 0;
   private completionTokensUsed = 0;
@@ -499,9 +518,27 @@ export class JobLoop {
     }
     // Subagents (#123): only top-level loops inject a runner; children
     // (depth ≥ 1) get a clear structured refusal from the executor.
+    // Background subagents (#167) route through the in-process
+    // registry; depth/budget/approval rules are unchanged.
     const taskRunner =
-      this.subagentDepth === 0 && !options.disableSubagents ? (req: TaskRequest) => this.runSubagent(req) : undefined;
-    this.executor = new ToolExecutor(projectRoot, askMode, dryRun, options.approvalPort, this.mcpManager, taskRunner);
+      this.subagentDepth === 0 && !options.disableSubagents
+        ? (req: TaskRequest) =>
+            req.background ? Promise.resolve(this.launchBackgroundSubagent(req)) : this.runSubagent(req)
+        : undefined;
+    const taskStatusRunner =
+      this.subagentDepth === 0 && !options.disableSubagents
+        ? (req: TaskStatusRequest) => this.taskStatus(req)
+        : undefined;
+    this.executor = new ToolExecutor(
+      projectRoot,
+      askMode,
+      dryRun,
+      options.approvalPort,
+      this.mcpManager,
+      taskRunner,
+      undefined,
+      taskStatusRunner,
+    );
     this.maxIterations = maxIterations;
 
     if (useFallback) {
@@ -559,7 +596,10 @@ export class JobLoop {
     return this.discoveredPresets;
   }
 
-  private async runSubagent(req: TaskRequest): Promise<Record<string, unknown>> {
+  private async runSubagent(
+    req: TaskRequest,
+    hooks?: { onSessionCreated?: (sessionId: string) => void; onChildCreated?: (child: JobLoop) => void },
+  ): Promise<Record<string, unknown>> {
     const prompt = req.prompt;
     const title = req.title?.trim() || prompt.slice(0, 60);
 
@@ -626,6 +666,7 @@ export class JobLoop {
     if (store) {
       try {
         childSessionId = store.createSession({ kind: 'subagent', title }).sessionId;
+        hooks?.onSessionCreated?.(childSessionId);
       } catch {
         /* ephemeral child still runs */
       }
@@ -661,6 +702,8 @@ export class JobLoop {
             : undefined,
       },
     );
+
+    hooks?.onChildCreated?.(child);
 
     if (preset?.systemPrompt) {
       child.setExecutionContext(preset.systemPrompt);
@@ -721,9 +764,136 @@ export class JobLoop {
     };
   }
 
+  /**
+   * Launch a background subagent (#167): registers the child in the
+   * in-process registry and returns a running handle immediately —
+   * the child promise is deliberately NOT awaited by the parent, and
+   * process exit does not wait for it (documented). Completion is
+   * injected once at the next iteration boundary (see drain below).
+   */
+  private launchBackgroundSubagent(req: TaskRequest): Record<string, unknown> {
+    const handleId = `bg-${randomUUID()}`;
+    const title = req.title?.trim() || req.prompt.slice(0, 60);
+    const entry: BackgroundSubagentEntry = {
+      handleId,
+      sessionId: handleId,
+      title,
+      prompt: req.prompt,
+      status: 'running',
+    };
+    this.backgroundSubagents.set(handleId, entry);
+    void this.runSubagent(req, {
+      onSessionCreated: (sessionId) => {
+        entry.sessionId = sessionId;
+        this.backgroundSubagents.set(sessionId, entry);
+      },
+      onChildCreated: (child) => {
+        entry.child = child;
+        if (entry.cancelRequested) child.cancel('Cancelled via task_status.');
+      },
+    })
+      .then((result) => {
+        entry.status = result.success ? 'completed' : 'failed';
+        entry.result = result;
+        this.queueBackgroundCompletion(entry);
+        return result;
+      })
+      .catch((err) => {
+        const message = err instanceof Error ? err.message : String(err);
+        entry.status = 'failed';
+        entry.result = {
+          success: false,
+          summary: message,
+          sessionId: entry.sessionId,
+          iterations: 0,
+          artifacts: [],
+          checks: [],
+          errors: [message],
+        };
+        this.queueBackgroundCompletion(entry);
+        return entry.result;
+      });
+    return { background: true, sessionId: entry.sessionId, status: 'running', title };
+  }
+
+  private backgroundEntries(): BackgroundSubagentEntry[] {
+    return [...new Set(this.backgroundSubagents.values())];
+  }
+
+  private serializeBackgroundEntry(entry: BackgroundSubagentEntry): Record<string, unknown> {
+    return {
+      sessionId: entry.sessionId,
+      title: entry.title,
+      status: entry.status,
+      background: true,
+      ...(entry.cancelRequested ? { cancelRequested: true } : {}),
+      ...entry.result,
+    };
+  }
+
+  private queueBackgroundCompletion(entry: BackgroundSubagentEntry): void {
+    if (entry.completionQueued) return;
+    entry.completionQueued = true;
+    if (this.loopFinished || this.cancelReason) return;
+    const result = entry.result ?? {};
+    const summary = typeof result.summary === 'string' && result.summary ? result.summary : '(no summary)';
+    const artifacts = Array.isArray(result.artifacts) ? result.artifacts : [];
+    const text = [
+      `<SUBAGENT_COMPLETED sessionId="${entry.sessionId}" status="${entry.status}" title="${entry.title.replace(/"/g, "'")}">`,
+      `Background subagent ${entry.status}: ${summary}`,
+      artifacts.length ? `Artifacts: ${artifacts.join(', ')}` : 'Artifacts: (none)',
+      `Poll task_status {sessionId: "${entry.sessionId}"} for full evidence.`,
+      '</SUBAGENT_COMPLETED>',
+    ].join('\n');
+    this.backgroundCompletionQueue.push(text);
+  }
+
+  /**
+   * task_status backend (#167): by sessionId → that entry; no
+   * sessionId → list all; cancel:true cancels the named child (or
+   * all running children when no sessionId is given). Unknown ids
+   * return structured status, never throw.
+   */
+  private async taskStatus(req: TaskStatusRequest): Promise<Record<string, unknown>> {
+    if (!req.sessionId) {
+      if (req.cancel) {
+        for (const entry of this.backgroundEntries()) {
+          if (entry.status === 'running') {
+            entry.cancelRequested = true;
+            entry.child?.cancel('Cancelled via task_status.');
+          }
+        }
+      }
+      return { subagents: this.backgroundEntries().map((e) => this.serializeBackgroundEntry(e)) };
+    }
+    const entry = this.backgroundSubagents.get(req.sessionId);
+    if (!entry) {
+      return {
+        success: false,
+        sessionId: req.sessionId,
+        status: 'unknown',
+        error: `Unknown background subagent "${req.sessionId}"`,
+      };
+    }
+    if (req.cancel && entry.status === 'running') {
+      entry.cancelRequested = true;
+      entry.child?.cancel('Cancelled via task_status.');
+    }
+    return this.serializeBackgroundEntry(entry);
+  }
+
   cancel(reason = 'Execution interrupted by user.'): void {
     this.cancelReason = reason;
     this.steeringQueue = [];
+    this.backgroundCompletionQueue = [];
+    // Parent cancel propagates to background children (#167), in
+    // addition to the per-child abortSignal link in runSubagent.
+    for (const entry of this.backgroundEntries()) {
+      if (entry.status === 'running') {
+        entry.cancelRequested = true;
+        entry.child?.cancel('Parent run cancelled.');
+      }
+    }
     this.abortController?.abort();
   }
 
@@ -1167,6 +1337,10 @@ export class JobLoop {
     try {
       return await this.executeInternal(goal, onStatus, onToken, resumeFrom);
     } finally {
+      // Background children are not awaited here (#167): completions
+      // arriving after this point are recorded in the registry but no
+      // longer injected (there is no next iteration boundary).
+      this.loopFinished = true;
       await this.mcpManager?.dispose();
     }
   }
@@ -1180,6 +1354,7 @@ export class JobLoop {
     const errors: string[] = [];
     this.startTime = Date.now();
     this.goal = goal;
+    this.loopFinished = false;
     this.cancelReason = null;
     this.abortController = new AbortController();
     this.executor.abortSignal = this.abortController.signal;
@@ -1301,6 +1476,15 @@ export class JobLoop {
       // iteration boundary, before preflight compaction/generation.
       while (this.steeringQueue.length > 0) {
         const text = this.steeringQueue.shift()!;
+        this.conversation.push({ role: 'user', content: `<STEERING>\n${text}\n</STEERING>` });
+        this.onSteeringEvent?.('injected', text);
+      }
+
+      // Background-subagent completions (#167): same boundary and
+      // steering visibility, clearly attributed; each entry queues
+      // exactly once (completionQueued guard + queue shift).
+      while (this.backgroundCompletionQueue.length > 0) {
+        const text = this.backgroundCompletionQueue.shift()!;
         this.conversation.push({ role: 'user', content: `<STEERING>\n${text}\n</STEERING>` });
         this.onSteeringEvent?.('injected', text);
       }

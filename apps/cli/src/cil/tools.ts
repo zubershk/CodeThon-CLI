@@ -204,6 +204,23 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
         description:
           'Optional markdown agent preset name (.codethon/agents/*.md) supplying system prompt, model, budget, and permission posture',
       },
+      background: {
+        type: 'boolean',
+        description:
+          'Run in the background: return immediately with {background:true, sessionId, status:"running"} instead of blocking; poll/cancel with task_status',
+      },
+    },
+  },
+  {
+    name: 'task_status',
+    description:
+      'Report a background subagent by sessionId: {sessionId, status: running|completed|failed, evidence when done}. Omit sessionId to list all background subagents. Pass cancel:true with a sessionId to abort that child (without a sessionId, cancels all running).',
+    parameters: {
+      sessionId: { type: 'string', description: 'Background subagent sessionId from a task {background:true} result' },
+      cancel: {
+        type: 'boolean',
+        description: 'Abort the named child (or all running children when sessionId is omitted)',
+      },
     },
   },
 ];
@@ -260,6 +277,7 @@ const TOOL_METADATA: Record<string, { label: string; permission: ToolPermission;
   todo_read: { label: 'todo list', permission: 'read', parallelSafe: true },
   ask_user: { label: 'ask user', permission: 'interaction', parallelSafe: false },
   task: { label: 'subagent', permission: 'interaction', parallelSafe: true },
+  task_status: { label: 'subagent status', permission: 'interaction', parallelSafe: true },
 };
 
 /** Subagent delegation request (#123), handled by the injected runner. */
@@ -269,7 +287,17 @@ export interface TaskRequest {
   maxIterations?: number;
   /** Markdown agent preset name (#150). */
   agent?: string;
+  /** Background launch (#167): runner returns a running handle immediately. */
+  background?: boolean;
 }
+
+/** Background-subagent status query (#167), handled by the injected status runner. */
+export interface TaskStatusRequest {
+  sessionId?: string;
+  cancel?: boolean;
+}
+
+export type TaskStatusRunner = (req: TaskStatusRequest) => Promise<Record<string, unknown>>;
 
 /** Runs a subagent and returns structured evidence (JSON-serializable). */
 export type TaskRunner = (req: TaskRequest) => Promise<Record<string, unknown>>;
@@ -311,6 +339,7 @@ export class ToolExecutor {
   private readonly mcpManager?: McpToolManager;
   private readonly taskRunner?: TaskRunner;
   private readonly formatterConfig?: FormatterConfig | (() => FormatterConfig);
+  private readonly taskStatusRunner?: TaskStatusRunner;
 
   constructor(
     projectRoot: string,
@@ -320,6 +349,7 @@ export class ToolExecutor {
     mcpManager?: McpToolManager,
     taskRunner?: TaskRunner,
     formatterConfig?: FormatterConfig | (() => FormatterConfig),
+    taskStatusRunner?: TaskStatusRunner,
   ) {
     this.projectRoot = path.resolve(projectRoot);
     this.askMode = askMode;
@@ -328,6 +358,7 @@ export class ToolExecutor {
     this.mcpManager = mcpManager;
     this.taskRunner = taskRunner;
     this.formatterConfig = formatterConfig;
+    this.taskStatusRunner = taskStatusRunner;
   }
 
   /**
@@ -355,7 +386,9 @@ export class ToolExecutor {
   /** Static tool definitions plus any live MCP tools (#122). The `task`
    * definition is only advertised when a subagent runner is injected (#123). */
   getProviderToolDefinitions(): ProviderToolDefinition[] {
-    const statics = toProviderToolDefinitions().filter((d) => d.name !== 'task' || !!this.taskRunner);
+    const statics = toProviderToolDefinitions().filter(
+      (d) => (d.name !== 'task' || !!this.taskRunner) && (d.name !== 'task_status' || !!this.taskStatusRunner),
+    );
     return [...statics, ...(this.mcpManager?.definitions() ?? [])];
   }
 
@@ -377,6 +410,7 @@ export class ToolExecutor {
       todo_read: (call) => this.readTodos(call),
       ask_user: (call) => this.askUser(call),
       task: (call) => this.taskTool(call),
+      task_status: (call) => this.taskStatusTool(call),
       web_search: async (call) => ({
         id: call.id,
         tool: call.tool,
@@ -796,8 +830,41 @@ export class ToolExecutor {
     const title = this.stringArg(call, ['title']) ?? undefined;
     const agent = this.stringArg(call, ['agent']) ?? undefined;
     const maxIterations = typeof call.args?.maxIterations === 'number' ? call.args.maxIterations : undefined;
+    const background = call.args?.background === true;
     try {
-      const result = await this.taskRunner({ prompt, title, maxIterations, agent });
+      const result = await this.taskRunner({ prompt, title, maxIterations, agent, background });
+      let output = JSON.stringify(result);
+      if (output.length > 20_000) output = `${output.slice(0, 20_000)}…[truncated]`;
+      return { id: call.id, tool: call.tool, output };
+    } catch (e: any) {
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: JSON.stringify({ success: false, error: e?.message || String(e) }),
+      };
+    }
+  }
+
+  /**
+   * Background-subagent status (#167): delegated to the loop's
+   * in-process registry. Without a status runner (nested child,
+   * non-loop callers) this is the same structured refusal as task.
+   */
+  private async taskStatusTool(call: ToolCall): Promise<ToolResult> {
+    if (!this.taskStatusRunner) {
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: JSON.stringify({
+          success: false,
+          error: 'Subagent unavailable: depth limit reached (nested task calls are not allowed)',
+        }),
+      };
+    }
+    const sessionId = this.stringArg(call, ['sessionId']) ?? undefined;
+    const cancel = call.args?.cancel === true;
+    try {
+      const result = await this.taskStatusRunner({ sessionId, cancel });
       let output = JSON.stringify(result);
       if (output.length > 20_000) output = `${output.slice(0, 20_000)}…[truncated]`;
       return { id: call.id, tool: call.tool, output };
