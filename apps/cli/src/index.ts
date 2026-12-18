@@ -35,6 +35,7 @@ const {
   statusCommand,
   reviewCommand,
   clearCommand,
+  completionCommand,
   diffCommand,
   analyticsCommand,
   analyzeCommand,
@@ -513,6 +514,21 @@ program
         process.once('SIGTERM', stop);
       });
       return { success: true, message: 'server stopped' };
+    }),
+  );
+
+program
+  .command('completion')
+  .description('Print shell completion scripts (bash, zsh, powershell)')
+  .argument('[shell]', 'bash | zsh | powershell')
+  .action((shell?: string) =>
+    runHandler(async () => {
+      // Lazy command proxies return promises: await before reading the result.
+      const result = await completionCommand(shell);
+      // The script IS the output: print it raw so it can be eval'd/piped.
+      if (result.success) process.stdout.write(`${result.message}\n`);
+      else process.stderr.write(`${result.message}\n`);
+      return result;
     }),
   );
 
