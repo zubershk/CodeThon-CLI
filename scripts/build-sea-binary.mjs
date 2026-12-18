@@ -141,7 +141,9 @@ async function main() {
     const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
     const postjectArgs = [
       '-y',
-      'postject@1.0.0-alpha.6',
+      // Latest postject: alpha.6 segfaults on macOS arm64 (Mach-O segment
+      // alignment); unpinned matches the spike and Node's SEA docs.
+      'postject',
       exe,
       'NODE_SEA_BLOB',
       blob,
@@ -160,6 +162,26 @@ async function main() {
       execFileSync('codesign', ['--force', '--sign', '-', exe], { stdio: 'inherit' });
       execFileSync('codesign', ['--verify', '--verbose=2', exe], { stdio: 'inherit' });
       console.log('ad-hoc codesigned (macOS)');
+      // Mach-O diagnostics (informational; smoke below is the gate).
+      for (const [bin, args] of [
+        ['file', [exe]],
+        ['codesign', ['-dvv', exe]],
+        ['otool', ['-l', exe]],
+      ]) {
+        const diag = spawnSync(bin, args, { encoding: 'utf-8' });
+        const text = `${diag.stdout ?? ''}${diag.stderr ?? ''}`;
+        const shown =
+          bin === 'otool'
+            ? text
+                .split('\n')
+                .filter((line, idx, arr) => {
+                  const near = arr.slice(Math.max(0, idx - 2), idx + 5).some((l) => l.includes('NODE_SEA'));
+                  return near;
+                })
+                .join('\n')
+            : text.trim();
+        console.log(`--- ${bin} ${args.join(' ')} ---\n${shown}`);
+      }
     }
 
     // Smoke the injected binary (bare home, like CI).
