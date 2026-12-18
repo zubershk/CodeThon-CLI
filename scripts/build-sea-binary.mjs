@@ -73,6 +73,35 @@ function sha256File(file) {
   return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
+/** Non-throwing probe run; logs one result line for stage isolation. */
+function probeRun(label, file, args) {
+  const r = spawnSync(file, args, { encoding: 'utf-8', timeout: 30_000 });
+  console.log(
+    `probe ${label}: status=${r.status} signal=${r.signal ?? '-'} out=${String(r.stdout ?? '').trim().slice(0, 80)} err=${String(r.stderr ?? '').trim().slice(0, 120)}`,
+  );
+  return r;
+}
+
+/** Dump the newest macOS crash report (.ips), if one exists. */
+function dumpCrashReport() {
+  try {
+    const dir = path.join(os.homedir(), 'Library', 'Logs', 'DiagnosticReports');
+    const reports = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.ips'))
+      .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
+      .sort((a, b) => b.t - a.t);
+    if (reports.length === 0) {
+      console.log('probe crash-report: none');
+      return;
+    }
+    const latest = reports[0].f;
+    console.log(`probe crash-report: ${latest}\n${fs.readFileSync(path.join(dir, latest), 'utf-8').slice(0, 6000)}`);
+  } catch (e) {
+    console.log(`probe crash-report: unavailable (${e instanceof Error ? e.message : String(e)})`);
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
@@ -137,12 +166,12 @@ async function main() {
     fs.mkdirSync(outDir, { recursive: true });
     const exe = path.join(outDir, name);
     fs.copyFileSync(process.execPath, exe);
+    if (process.platform === 'darwin') probeRun('plain-copy (uninjected)', exe, ['--version']);
 
     const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
     const postjectArgs = [
       '-y',
-      // Latest postject: alpha.6 segfaults on macOS arm64 (Mach-O segment
-      // alignment); unpinned matches the spike and Node's SEA docs.
+      // Latest postject, unpinned (matches the spike and Node's SEA docs).
       'postject',
       exe,
       'NODE_SEA_BLOB',
@@ -154,11 +183,10 @@ async function main() {
     execFileSync(npx, postjectArgs, { stdio: 'inherit', shell: process.platform === 'win32', cwd: cliRoot });
 
     if (process.platform === 'darwin') {
-      // postject invalidates the Mach-O signature; macOS SIGKILLs the
-      // binary on launch until it is (ad-hoc) re-signed. Plain ad-hoc
-      // signing works where --preserve-metadata (which keeps the old
-      // designated requirement) does not. Real Developer ID signing +
-      // notarization is #184.
+      probeRun('injected-unsigned', exe, ['--version']);
+      // postject invalidates the Mach-O signature, so the binary must be
+      // (ad-hoc) re-signed to launch under Gatekeeper. Real Developer ID
+      // signing + notarization is #184.
       execFileSync('codesign', ['--force', '--sign', '-', exe], { stdio: 'inherit' });
       execFileSync('codesign', ['--verify', '--verbose=2', exe], { stdio: 'inherit' });
       console.log('ad-hoc codesigned (macOS)');
@@ -195,6 +223,7 @@ async function main() {
       ]
         .filter(Boolean)
         .join(' ');
+      if (process.platform === 'darwin') dumpCrashReport();
       throw new Error(
         `SEA smoke failed (exit ${smoke.status})${detail ? ` (${detail})` : ''}: ${String(smoke.stdout).trim()} != ${version}`,
       );
