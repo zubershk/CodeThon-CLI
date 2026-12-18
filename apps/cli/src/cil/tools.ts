@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { spawn, spawnSync, type ChildProcess } from 'child_process';
+import { createContext, runInContext } from 'node:vm';
 import { randomUUID } from 'crypto';
 import { sanitizeEnv } from '../utils/env';
 import { buildFileDiffApproval } from '../utils/approval';
@@ -285,6 +286,14 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
     },
   },
   {
+    name: 'execute',
+    description:
+      'Evaluate JavaScript in a restricted sandbox: only `fetch` (HTTP) and `tools` (structured tool calls, e.g. diagnostics) are available. No filesystem, imports, or timers. Returns structured JSON.',
+    parameters: {
+      code: { type: 'string', description: 'JavaScript expression to evaluate' },
+    },
+  },
+  {
     name: 'patch',
     description:
       'Apply a multi-file patch atomically: *** Begin Patch with Add File (+lines), Update File (@@ hunks of context/-removed/+added lines; old text must match exactly once per hunk), and Delete File sections. Every file validates before any write — a bad hunk changes nothing.',
@@ -341,6 +350,7 @@ const REQUIRED_PARAMS: Record<string, string[]> = {
   task: ['prompt'],
   diagnostics: [],
   patch: ['patchText'],
+  execute: ['code'],
   worktree_create: ['name'],
   worktree_list: [],
   worktree_remove: [],
@@ -385,6 +395,7 @@ const TOOL_METADATA: Record<string, { label: string; permission: ToolPermission;
   task_status: { label: 'subagent status', permission: 'interaction', parallelSafe: true },
   diagnostics: { label: 'diagnostics', permission: 'execute', parallelSafe: false },
   patch: { label: 'patch files', permission: 'write', parallelSafe: false },
+  execute: { label: 'execute JS', permission: 'interaction', parallelSafe: false },
   worktree_create: { label: 'worktree create', permission: 'write', parallelSafe: false },
   worktree_list: { label: 'worktree list', permission: 'read', parallelSafe: true },
   worktree_remove: { label: 'worktree remove', permission: 'write', parallelSafe: false },
@@ -766,6 +777,7 @@ export class ToolExecutor {
       task_status: (call) => this.taskStatusTool(call),
       diagnostics: (call) => this.diagnosticsTool(call),
       patch: (call) => this.patchTool(call),
+      execute: (call) => this.executeTool(call),
       worktree_create: (call) => this.worktreeCreate(call),
       worktree_list: (call) => this.worktreeList(call),
       worktree_remove: (call) => this.worktreeRemove(call),
@@ -1423,6 +1435,42 @@ export class ToolExecutor {
       tool: call.tool,
       output: JSON.stringify({ success: true, removed: targetPath }),
     };
+  }
+
+  /**
+   * Code Mode execute (#202): runs JavaScript in a vm sandbox with only
+   * `fetch` and `tools` available — no filesystem, imports, or timers.
+   * Returns structured JSON; never mutates the conversation beyond its
+   * output. Nested `tools.execute` calls are allowed (each is a fresh
+   * sandbox; depth is the caller's responsibility).
+   */
+  private async executeTool(call: ToolCall): Promise<ToolResult> {
+    const code = typeof call.args?.code === 'string' ? call.args.code.trim() : null;
+    if (code === null || code === '') {
+      return this.missingArg(call, 'code string', '{"code": "2 + 2"}');
+    }
+    const sandbox: Record<string, unknown> = {
+      fetch: globalThis.fetch.bind(globalThis),
+      tools: {
+        execute: async (tc: any) => {
+          const result = await this.execute(tc);
+          return result.output ?? result.error ?? String(result);
+        },
+      },
+    };
+    createContext(sandbox);
+    try {
+      const fn = runInContext(`(async () => { 'use strict'; return await (${code}); })`, sandbox);
+      const result = await fn();
+      return { id: call.id, tool: call.tool, output: result === undefined ? 'undefined' : JSON.stringify(result) };
+    } catch (e: any) {
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: e?.message || String(e),
+        error: e?.message || String(e),
+      };
+    }
   }
 
   private formatTodos(): string {
