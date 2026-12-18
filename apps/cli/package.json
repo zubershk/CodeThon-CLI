@@ -55,6 +55,7 @@
     "@types/node": "^20.14.0",
     "@types/uuid": "^10.0.0",
     "@vitest/coverage-v8": "^1.6.1",
+    "node-pty": "^1.1.0",
     "oxlint": "^1.97.0",
     "prettier": "^3.10.2",
     "tsup": "^8.5.1",
