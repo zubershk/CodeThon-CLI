@@ -45,6 +45,53 @@ export function checksumLine(hashHex, fileName) {
   return `${hashHex}  ${fileName}\n`;
 }
 
+/** macOS signing identity: Developer ID from env, else ad-hoc (`-`). */
+export function resolveMacIdentity(env) {
+  const identity = (env.MACOS_SIGN_IDENTITY || '').trim();
+  return identity || '-';
+}
+
+/** codesign argv: hardened runtime + entitlements; timestamp only for real identities. */
+export function macCodesignArgs({ identity, entitlementsPath, exe }) {
+  const args = ['--force', '--options', 'runtime'];
+  if (identity !== '-') args.push('--timestamp');
+  args.push('--entitlements', entitlementsPath, '--sign', identity, exe);
+  return args;
+}
+
+/** Notarize only when the full App Store Connect API key set is present. */
+export function shouldNotarize(env) {
+  return Boolean(env.MACOS_ASC_KEY_ID && env.MACOS_ASC_ISSUER_ID && env.MACOS_ASC_KEY_PATH);
+}
+
+/** Windows Authenticode PFX path from env, or null when signing is disabled. */
+export function windowsPfxPath(env) {
+  return env.WINDOWS_PFX_PATH ? env.WINDOWS_PFX_PATH : null;
+}
+
+/** signtool argv: SHA256 + RFC 3161 timestamp; /p only when a password exists. */
+export function windowsSigntoolArgs({ pfxPath, password, exe }) {
+  const args = ['sign', '/fd', 'SHA256', '/tr', 'http://timestamp.digicert.com', '/td', 'SHA256', '/f', pfxPath];
+  if (password) args.push('/p', password);
+  args.push(exe);
+  return args;
+}
+
+/** Newest x64 signtool.exe under Windows Kits (either Program Files root). */
+function findSigntool() {
+  const roots = [];
+  if (process.env['ProgramFiles(x86)']) roots.push(path.join(process.env['ProgramFiles(x86)'], 'Windows Kits', '10', 'bin'));
+  if (process.env.ProgramFiles) roots.push(path.join(process.env.ProgramFiles, 'Windows Kits', '10', 'bin'));
+  for (const root of roots) {
+    if (!fs.existsSync(root)) continue;
+    for (const version of fs.readdirSync(root).sort().reverse()) {
+      const candidate = path.join(root, version, 'x64', 'signtool.exe');
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
 /** Parse CLI args. Returns exactly { outDir, help }; unknown flags throw. */
 export function parseArgs(argv) {
   let outDir = null;
@@ -157,20 +204,62 @@ async function main() {
     if (process.platform === 'darwin') postjectArgs.push('--macho-segment-name', 'NODE_SEA');
     execFileSync(npx, postjectArgs, { stdio: 'inherit', shell: process.platform === 'win32', cwd: cliRoot });
 
+    if (process.platform === 'win32') {
+      // Authenticode signing (ADR 0005) when a PFX is provided via env;
+      // the workflow decodes WINDOWS_PFX_BASE64 to a temp file. Runs
+      // before smoke + hashing so SHA256SUMS matches the shipped bytes.
+      const pfxPath = windowsPfxPath(process.env);
+      if (pfxPath) {
+        const signtool = findSigntool();
+        if (!signtool) throw new Error('WINDOWS_PFX_PATH set but signtool.exe not found under Windows Kits');
+        execFileSync(
+          signtool,
+          windowsSigntoolArgs({ pfxPath, password: process.env.WINDOWS_PFX_PASSWORD || '', exe }),
+          { stdio: 'inherit' },
+        );
+        execFileSync(signtool, ['verify', '/pa', '/v', exe], { stdio: 'inherit' });
+        console.log('authenticode signed (Windows)');
+      }
+    }
+
     if (process.platform === 'darwin') {
       // postject invalidates the Mach-O signature, so the binary must be
-      // re-signed to launch under Gatekeeper. Ad-hoc today; Developer ID +
-      // notarization is ADR 0005. The hardened-runtime entitlements
-      // (scripts/sea-entitlements.plist) are applied from day one so the
-      // set Node SEA needs is exercised in CI before certificates exist.
+      // re-signed to launch under Gatekeeper: ad-hoc by default, Developer
+      // ID when MACOS_SIGN_IDENTITY is set, plus notarization + stapling
+      // when the ASC API key env set is complete (ADR 0005, #192). The
+      // hardened-runtime entitlements (scripts/sea-entitlements.plist)
+      // are applied in every mode so the set Node SEA needs is exercised
+      // in CI before certificates exist.
       const entitlements = path.join(repoRoot, 'scripts', 'sea-entitlements.plist');
-      execFileSync(
-        'codesign',
-        ['--force', '--options', 'runtime', '--entitlements', entitlements, '--sign', '-', exe],
-        { stdio: 'inherit' },
-      );
+      const identity = resolveMacIdentity(process.env);
+      execFileSync('codesign', macCodesignArgs({ identity, entitlementsPath: entitlements, exe }), {
+        stdio: 'inherit',
+      });
       execFileSync('codesign', ['--verify', '--verbose=2', exe], { stdio: 'inherit' });
-      console.log('ad-hoc codesigned (macOS)');
+      console.log(identity === '-' ? 'ad-hoc codesigned (macOS)' : `Developer ID signed (macOS): ${identity}`);
+      if (shouldNotarize(process.env)) {
+        const zip = path.join(work, `${name}.zip`);
+        execFileSync('ditto', ['-c', '-k', '--keepParent', exe, zip], { stdio: 'inherit' });
+        execFileSync(
+          'xcrun',
+          [
+            'notarytool',
+            'submit',
+            zip,
+            '--api-key-id',
+            process.env.MACOS_ASC_KEY_ID,
+            '--api-issuer',
+            process.env.MACOS_ASC_ISSUER_ID,
+            '--api-key',
+            process.env.MACOS_ASC_KEY_PATH,
+            '--wait',
+          ],
+          { stdio: 'inherit' },
+        );
+        execFileSync('xcrun', ['stapler', 'staple', exe], { stdio: 'inherit' });
+        execFileSync('xcrun', ['stapler', 'validate', exe], { stdio: 'inherit' });
+        console.log('notarized + stapled (macOS)');
+      }
     }
 
     // Smoke the injected binary (bare home, like CI).
