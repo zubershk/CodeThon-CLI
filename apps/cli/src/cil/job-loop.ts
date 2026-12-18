@@ -150,6 +150,8 @@ export interface JobLoopOptions {
   snapshotHomeDir?: string;
   /** Injectable markdown agent presets (#150); absent = discover from disk per run. */
   agentPresets?: Map<string, AgentPreset>;
+  /** Active agent preset for this loop (#198): read-only presets constrain the executor; systemPrompt seeds execution context. */
+  agentPreset?: AgentPreset;
   /** Per-run provider/model override (#128 ACP session model selection). */
   modelOverride?: { provider: string; modelId: string };
   /** Totals carried over from a previous (persisted) segment of the same run; budgets and results accumulate on top. */
@@ -171,7 +173,11 @@ TOOL_CALL: {"id":"2","tool":"another_tool","args":{...}}
 Available tools:
 - read_file: Read file contents
 - write_file: Write/edit files
-- run_command: Execute shell commands
+- run_command: Execute shell commands (background:true returns a commandId immediately; poll/cancel with command_status)
+- patch: Apply a multi-file patch atomically (Add/Update/Delete File sections in one patchText)
+- question: Ask the user structured questions with labeled options; returns JSON answers
+- command_status: Report a background command by commandId (running/completed/failed + output tail), or cancel it
+- todo_write/todo_read: Track the session task list
 - list_directory: Browse project structure
 - search_files: Find files by pattern
 - grep_search: Search file contents
@@ -594,6 +600,11 @@ export class JobLoop {
         this.backgroundCompletionQueue.push(text);
       },
     );
+    // Plan mode (#198): a read-only preset constrains this loop's executor.
+    if (options.agentPreset?.readonly) this.executor.readOnly = true;
+    if (options.agentPreset?.systemPrompt && !this.injectedExecutionContext) {
+      this.injectedExecutionContext = options.agentPreset.systemPrompt;
+    }
     this.maxIterations = maxIterations;
 
     if (useFallback) {
@@ -740,6 +751,8 @@ export class JobLoop {
         subagentDepth: this.subagentDepth + 1,
         subagentSessionStore: store,
         onSubagentEvent: this.onSubagentEvent,
+        // Plan-mode propagation (#198): readonly presets constrain children too.
+        agentPreset: preset,
         // Children snapshot only when their parent run opted in
         // (#162): execute/ACP parents pass snapshots: true; bare
         // embeddings and unit tests stay snapshot-free.

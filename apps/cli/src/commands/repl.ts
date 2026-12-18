@@ -11,7 +11,13 @@ import { buildSuggestedActions } from '../utils/experience';
 import { maybeGenerateSessionTitle } from '../sessions/auto-title';
 import { resolveUserCommandInvocation } from './markdown-commands';
 import { discoverSkills, resolveSkillInvocation } from '../skills/skills';
-import { discoverAgentPresets, parseAgentMention, parseModelRef } from '../agents/agent-presets';
+import {
+  discoverAgentPresets,
+  nextAgentName,
+  parseAgentMention,
+  parseModelRef,
+  type AgentPreset,
+} from '../agents/agent-presets';
 import { loadLayeredConfig, outputReserveForConfig } from '../utils/layered-config';
 import {
   actionForKeypress,
@@ -354,6 +360,51 @@ export interface OpenReplSession {
 
 let replSessionState: OpenReplSession | null = null;
 
+/** Active REPL agent (#198): null = default build behavior; Tab on empty input cycles. */
+let activeAgentName: string | null = null;
+
+function agentCycleNames(): string[] {
+  const discovered = [...discoverAgentPresets({ cwd: process.cwd() }).keys()];
+  return ['build', 'plan', ...discovered.filter((n) => n !== 'build' && n !== 'plan').sort()];
+}
+
+function activeAgentPreset(): AgentPreset | undefined {
+  return activeAgentName ? discoverAgentPresets({ cwd: process.cwd() }).get(activeAgentName) : undefined;
+}
+
+function cycleActiveAgent(): void {
+  activeAgentName = nextAgentName(agentCycleNames(), activeAgentName);
+  renderInput();
+}
+
+function handleAgentCommand(args: string[]): void {
+  const presets = discoverAgentPresets({ cwd: process.cwd() });
+  const names = agentCycleNames();
+  const target = args[0]?.trim();
+  if (!target || target === 'list') {
+    for (const name of names) {
+      const preset = presets.get(name);
+      const marker = name === activeAgentName ? '*' : ' ';
+      const suffix = `${preset?.readonly ? ' (read-only)' : ''}${preset?.description ? ` — ${preset.description}` : ''}`;
+      logger.info(`${marker} ${name}${suffix}`);
+    }
+    if (!activeAgentName) logger.info('No active agent override (default: build). Set one with /agent <name>.');
+    return;
+  }
+  if (target === 'cycle') {
+    cycleActiveAgent();
+    return;
+  }
+  const preset = presets.get(target);
+  if (!preset) {
+    logger.warn(`Unknown agent "${target}". Available: ${names.join(', ')}`);
+    return;
+  }
+  activeAgentName = target;
+  logger.info(`Agent: ${target}${preset.readonly ? ' (read-only plan mode)' : ''}`);
+  renderInput();
+}
+
 /** Parse a fork spec: `<session-id>` or `<session-id>@<seq>` (fork-at-message). */
 export function parseForkSpec(spec: string): { sessionId: string; uptoSeq?: number } {
   const at = spec.lastIndexOf('@');
@@ -504,7 +555,6 @@ async function runReplNlTurn(text: string) {
 let lastSuggestionInput = '';
 
 const promptStr = `${themedStyle('accent').bold('CodeThon')} ${themedStyle('textDim')('>')} `;
-const promptWidth = stripAnsi(promptStr).length;
 // Palette-derived hexes (#163): getters resolve the active Theme
 // palette per access, so chalk.hex(OLED.x) sites follow theme swaps.
 const OLED = {
@@ -866,7 +916,10 @@ function renderInput(): void {
   computeSuggestions();
   const inputBoxWidth = boxWidth(122);
   const inputInnerWidth = inputBoxWidth - 4;
-  const layout = buildPromptLayout(editor.text, editor.cursor, inputInnerWidth, promptWidth);
+  // Active agent (#198) rides in the prompt prefix: "CodeThon [plan] >".
+  const activePromptStr = activeAgentName ? `${promptStr.replace(/ $/, '')} [${activeAgentName}] ` : promptStr;
+  const activePromptWidth = stripAnsi(activePromptStr).length;
+  const layout = buildPromptLayout(editor.text, editor.cursor, inputInnerWidth, activePromptWidth);
   const inputLines = layout.lines;
   const { boxWidth: sugBoxWidth, cmdWidth, descWidth } = getSuggestionMetrics();
   const visibleSugs = Math.min(suggestions.length, MAX_VISIBLE);
@@ -879,7 +932,7 @@ function renderInput(): void {
   const borderSoft = chalk.hex(OLED.border);
   process.stdout.write(`  ${border('╭')}${borderSoft('─'.repeat(inputBoxWidth - 2))}${border('╮')}\n`);
   for (let i = 0; i < inputLines.length; i++) {
-    const prefix = i === 0 ? promptStr : ' '.repeat(promptWidth);
+    const prefix = i === 0 ? activePromptStr : ' '.repeat(activePromptWidth);
     const raw = `${prefix}${inputLines[i] ?? ''}`;
     const padded = padStyled(raw, inputInnerWidth);
     process.stdout.write(`  ${border('│')} ${padded} ${border('│')}\n`);
@@ -887,7 +940,9 @@ function renderInput(): void {
   const hint =
     suggestions.length > 0
       ? `↑↓ navigate  Tab complete  Enter run  Esc close`
-      : `Type / for commands · ${bindLabel('palette', 'ctrl+k')} palette · ${bindLabel('newline', 'shift+enter')} newline`;
+      : activeAgentName
+        ? `Agent: ${activeAgentName} · Tab (empty input) cycles · Type / for commands`
+        : `Type / for commands · ${bindLabel('palette', 'ctrl+k')} palette · ${bindLabel('newline', 'shift+enter')} newline`;
   const bottomLabel = ` ${hint} `;
   const bottomFill = Math.max(0, inputBoxWidth - 2 - stripAnsi(bottomLabel).length);
   process.stdout.write(
@@ -1141,7 +1196,26 @@ async function handleInput(input: string): Promise<void> {
       } else if (entry.name === 'autofix') {
         await invokeHandler(autofixCommand, [askMode, dryRunMode]);
       } else if (entry.name === 'execute' || entry.name === 'auto') {
-        await invokeHandler(executeCommand, [args.join(' '), askMode, dryRunMode]);
+        const preset = activeAgentPreset();
+        if (preset) {
+          const presetModel = preset.model ? parseModelRef(preset.model) : null;
+          await invokeHandler(executeCommand, [
+            args.join(' '),
+            askMode,
+            dryRunMode,
+            true,
+            undefined,
+            {
+              agentPreset: preset,
+              executionContext: preset.systemPrompt || undefined,
+              modelOverride: presetModel ?? undefined,
+            },
+          ]);
+        } else {
+          await invokeHandler(executeCommand, [args.join(' '), askMode, dryRunMode]);
+        }
+      } else if (entry.name === 'agent') {
+        handleAgentCommand(args);
       } else if (entry.name === 'run') {
         if (!args.length) {
           logger.warn('Usage: run <command>');
@@ -1183,6 +1257,7 @@ async function handleInput(input: string): Promise<void> {
           true,
           undefined,
           {
+            agentPreset: mention.preset,
             executionContext: mention.preset.systemPrompt || undefined,
             modelOverride: presetModel ?? undefined,
           },
@@ -1511,6 +1586,11 @@ export function handleKeypress(str: string, key: any): void {
   }
 
   if (key.name === 'tab') {
+    // Empty input: cycle the active agent (#198) instead of completing.
+    if (editor.text.trim() === '') {
+      cycleActiveAgent();
+      return;
+    }
     const picked = pickSuggestion();
     if (picked) {
       const words = editor.text.split(/\s+/);

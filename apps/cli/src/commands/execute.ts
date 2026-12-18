@@ -18,6 +18,7 @@ import { stripAnsi, truncateText } from '../ui/terminal-text';
 import { currentDisplayMode } from '../ui/display-mode';
 import { PrintModeApprovalPort } from '../utils/approval-port';
 import { loadMcpServers } from '../mcp/mcp-config';
+import type { AgentPreset } from '../agents/agent-presets';
 import { ApprovalRuleStore, PolicyApprovalPort } from '../utils/approval-rules';
 
 /** Real-stdout writer captured at load, before --print/--output-json redirect wrappers patch process.stdout (#106). */
@@ -30,6 +31,8 @@ export interface ExecuteCommandOptions {
   modelOverride?: { provider: string; modelId: string };
   /** Extra execution context appended to the project-context prompt (#149 agent presets). */
   executionContext?: string;
+  /** Active agent preset (#198): read-only presets constrain the loop executor. */
+  agentPreset?: AgentPreset;
 }
 
 interface ExecuteResumeContext {
@@ -172,6 +175,7 @@ async function executeLineMode(
     REAL_STDOUT_WRITE(text);
   },
   modelOverride?: { provider: string; modelId: string },
+  agentPreset?: AgentPreset,
 ): Promise<CommandResult> {
   const maxIterations = 40;
   const runtime = new AgentRuntime({ cwd: process.cwd(), command: 'execute', goal });
@@ -213,6 +217,7 @@ async function executeLineMode(
       // snapshots.enabled=false still disables).
       snapshots: true,
       modelOverride,
+      agentPreset,
       onSteeringEvent: (kind, text) => {
         if (kind === 'queued') runtime.emitSteeringQueued(text);
         else runtime.emitSteeringInjected(text);
@@ -387,9 +392,10 @@ export async function executeCommand(
   const config = getLLMConfig();
   const modelLabel = config.model?.split('/').pop() || config.model || 'unknown';
   const contextSnapshot = await buildExecutionContextSnapshot(goal, process.cwd());
+  const effectiveExecutionContext = options?.executionContext ?? options?.agentPreset?.systemPrompt;
   const promptContext =
     formatExecutionContextForPrompt(contextSnapshot) +
-    (options?.executionContext ? `\n\n${options.executionContext}` : '');
+    (effectiveExecutionContext ? `\n\n${effectiveExecutionContext}` : '');
 
   // --print (#106): bind the presenter to stderr explicitly so progress
   // never touches the piped-stdout contract, even without the CLI-level
@@ -416,5 +422,6 @@ export async function executeCommand(
     printMode,
     options?.writeStdout,
     options?.modelOverride,
+    options?.agentPreset,
   );
 }
