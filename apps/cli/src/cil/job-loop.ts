@@ -5,7 +5,15 @@ import { getDefaultModelId, getModelInfo, resolveModelInfo, splitModelVariant } 
 import { estimateTokens } from '../llm/token-counter';
 import { ContextManager, estimateMessagesTokens } from '../context/context-manager';
 import type { ProviderType } from '../llm/providers/index';
-import { ToolExecutor, type TaskRequest, type TaskStatusRequest } from './tools';
+import { execFileSync } from 'node:child_process';
+import {
+  ToolExecutor,
+  canonicalPath,
+  parseWorktreeList,
+  samePath,
+  type TaskRequest,
+  type TaskStatusRequest,
+} from './tools';
 import { McpToolManager } from '../mcp/mcp-manager';
 import type { McpServerConfig } from '../mcp/mcp-config';
 import { discoverAgentPresets, parseModelRef, type AgentPreset } from '../agents/agent-presets';
@@ -177,6 +185,7 @@ Available tools:
 - patch: Apply a multi-file patch atomically (Add/Update/Delete File sections in one patchText)
 - question: Ask the user structured questions with labeled options; returns JSON answers
 - command_status: Report a background command by commandId (running/completed/failed + output tail), or cancel it
+- worktree_create/worktree_list/worktree_remove: Manage git worktrees (sibling paths, one branch each); task accepts workdir:<registered worktree path> to root a subagent there
 - todo_write/todo_read: Track the session task list
 - list_directory: Browse project structure
 - search_files: Find files by pattern
@@ -722,6 +731,35 @@ export class JobLoop {
       }
     }
 
+    // Worktree delegation (#199): root the child in a registered git
+    // worktree of this project, or refuse before spending iterations.
+    let childRoot = this.executor.getProjectRoot();
+    if (req.workdir) {
+      const resolvedWorkdir = canonicalPath(path.resolve(childRoot, req.workdir));
+      let registered: string[] = [];
+      try {
+        const out = execFileSync('git', ['worktree', 'list', '--porcelain'], {
+          cwd: childRoot,
+          encoding: 'utf-8',
+          timeout: 30_000,
+        });
+        registered = parseWorktreeList(out).map((w) => w.path);
+      } catch {
+        registered = [];
+      }
+      if (!registered.some((registeredPath) => samePath(registeredPath, resolvedWorkdir))) {
+        return {
+          success: false,
+          error: `workdir is not a registered worktree of this project: ${req.workdir}`,
+          iterations: 0,
+          artifacts: [],
+          checks: [],
+          errors: [`workdir not registered: ${req.workdir}`],
+        };
+      }
+      childRoot = resolvedWorkdir;
+    }
+
     const parentRemaining = Math.max(1, this.maxIterations - this.currentIteration);
     const requestedRaw = req.maxIterations ?? preset?.maxIterations ?? 12;
     const requested = Number.isFinite(requestedRaw) && requestedRaw > 0 ? Math.floor(requestedRaw) : 12;
@@ -740,7 +778,7 @@ export class JobLoop {
     this.onSubagentEvent?.({ kind: 'started', prompt, title, sessionId: childSessionId });
 
     const child = new JobLoop(
-      this.executor.getProjectRoot(),
+      childRoot,
       budget,
       this.askMode,
       this.dryRun,
