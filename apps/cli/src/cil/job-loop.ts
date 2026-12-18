@@ -17,6 +17,7 @@ import {
 import { McpToolManager } from '../mcp/mcp-manager';
 import type { McpServerConfig } from '../mcp/mcp-config';
 import { discoverAgentPresets, parseModelRef, type AgentPreset } from '../agents/agent-presets';
+import { AgentOrchestrator, augmentPromptWithDependencies } from './agent-orchestrator';
 import { CliApprovalPort } from '../utils/approval-port';
 import {
   loadLayeredConfig,
@@ -494,6 +495,8 @@ export class JobLoop {
   private currentIteration = 0;
   private steeringQueue: string[] = [];
   private backgroundSubagents = new Map<string, BackgroundSubagentEntry>();
+  /** Supervisor for named, dependency-ordered agents (#219), created on first use. */
+  private orchestrator: AgentOrchestrator | null = null;
   private backgroundCompletionQueue: string[] = [];
   private loopFinished = false;
   private readonly shadowSnapshots?: GitShadowSnapshots;
@@ -578,12 +581,34 @@ export class JobLoop {
     // registry; depth/budget/approval rules are unchanged.
     const taskRunner =
       this.subagentDepth === 0 && !options.disableSubagents
-        ? (req: TaskRequest) =>
-            req.background ? Promise.resolve(this.launchBackgroundSubagent(req)) : this.runSubagent(req)
+        ? (req: TaskRequest) => {
+            // Supervisor (#219): named agents register and run ordered in
+            // the background; the parent gets a handle immediately.
+            if (req.name) {
+              const registered = this.ensureOrchestrator().register({
+                name: req.name,
+                prompt: req.prompt,
+                dependsOn: req.dependsOn,
+                agent: req.agent,
+                maxIterations: req.maxIterations,
+              });
+              return Promise.resolve(
+                registered.ok
+                  ? { orchestrated: true, name: registered.name, status: registered.status }
+                  : { success: false, error: registered.error },
+              );
+            }
+            return req.background ? Promise.resolve(this.launchBackgroundSubagent(req)) : this.runSubagent(req);
+          }
         : undefined;
     const taskStatusRunner =
       this.subagentDepth === 0 && !options.disableSubagents
-        ? (req: TaskStatusRequest) => this.taskStatus(req)
+        ? async (req: TaskStatusRequest) => {
+            const status = await this.taskStatus(req);
+            // Listing includes supervisor agents (#219).
+            if (!req.sessionId && this.orchestrator) status.agents = this.orchestrator.list();
+            return status;
+          }
         : undefined;
     this.executor = new ToolExecutor(
       projectRoot,
@@ -881,6 +906,36 @@ export class JobLoop {
    * process exit does not wait for it (documented). Completion is
    * injected once at the next iteration boundary (see drain below).
    */
+  /**
+   * Supervisor (#219): lazily created so runs that never name an agent pay
+   * nothing. Launches reuse the subagent runner; completed agents surface
+   * as subagent lifecycle events and in task_status listings.
+   */
+  private ensureOrchestrator(): AgentOrchestrator {
+    if (!this.orchestrator) {
+      this.orchestrator = new AgentOrchestrator({
+        launch: (spec, dependencies) =>
+          this.runSubagent({
+            prompt: augmentPromptWithDependencies(spec.prompt, dependencies),
+            agent: spec.agent,
+            maxIterations: spec.maxIterations,
+            title: spec.name,
+          }),
+        onEvent: (event) => {
+          if (event.kind === 'completed') {
+            this.onSubagentEvent?.({
+              kind: event.success ? 'completed' : 'failed',
+              prompt: '',
+              title: event.name,
+              summary: event.summary,
+            });
+          }
+        },
+      });
+    }
+    return this.orchestrator;
+  }
+
   private launchBackgroundSubagent(req: TaskRequest): Record<string, unknown> {
     const handleId = `bg-${randomUUID()}`;
     const title = req.title?.trim() || req.prompt.slice(0, 60);
