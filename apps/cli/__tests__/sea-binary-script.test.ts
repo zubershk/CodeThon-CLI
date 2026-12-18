@@ -55,3 +55,67 @@ describe('SEA build script helpers (#183)', () => {
     expect(() => script.parseArgs(['--out'])).toThrow(/--out/);
   });
 });
+
+describe('SEA signing helpers (#192)', () => {
+  const plist = '/repo/scripts/sea-entitlements.plist';
+  const exe = '/out/ct-darwin-arm64';
+
+  it('macCodesignArgs ad-hoc: runtime + entitlements, no timestamp', () => {
+    const args = script.macCodesignArgs({ identity: '-', entitlementsPath: plist, exe });
+    expect(args).toEqual(['--force', '--options', 'runtime', '--entitlements', plist, '--sign', '-', exe]);
+  });
+
+  it('macCodesignArgs Developer ID: adds RFC3161 timestamp', () => {
+    const identity = 'Developer ID Application: Example Dev (TEAMID1234)';
+    const args = script.macCodesignArgs({ identity, entitlementsPath: plist, exe });
+    expect(args).toContain('--timestamp');
+    expect(args).toContain(identity);
+    expect(args[args.length - 1]).toBe(exe);
+  });
+
+  it('resolveMacIdentity defaults to ad-hoc without env', () => {
+    expect(script.resolveMacIdentity({})).toBe('-');
+    expect(script.resolveMacIdentity({ MACOS_SIGN_IDENTITY: 'Developer ID Application: X (Y)' })).toBe(
+      'Developer ID Application: X (Y)',
+    );
+    expect(script.resolveMacIdentity({ MACOS_SIGN_IDENTITY: '  ' })).toBe('-');
+  });
+
+  it('shouldNotarize requires the full ASC key set', () => {
+    expect(script.shouldNotarize({})).toBe(false);
+    expect(script.shouldNotarize({ MACOS_ASC_KEY_ID: 'K' })).toBe(false);
+    expect(script.shouldNotarize({ MACOS_ASC_KEY_ID: 'K', MACOS_ASC_ISSUER_ID: 'I' })).toBe(false);
+    expect(
+      script.shouldNotarize({ MACOS_ASC_KEY_ID: 'K', MACOS_ASC_ISSUER_ID: 'I', MACOS_ASC_KEY_PATH: '/tmp/k.p8' }),
+    ).toBe(true);
+  });
+
+  it('windowsPfxPath reflects WINDOWS_PFX_PATH presence', () => {
+    expect(script.windowsPfxPath({})).toBeNull();
+    expect(script.windowsPfxPath({ WINDOWS_PFX_PATH: 'C:\\tmp\\sign.pfx' })).toBe('C:\\tmp\\sign.pfx');
+  });
+
+  it('windowsSigntoolArgs uses SHA256 + RFC3161 timestamp', () => {
+    const args = script.windowsSigntoolArgs({ pfxPath: 'C:\\tmp\\sign.pfx', password: 'pw', exe: 'C:\\out\\ct.exe' });
+    expect(args).toEqual([
+      'sign',
+      '/fd',
+      'SHA256',
+      '/tr',
+      'http://timestamp.digicert.com',
+      '/td',
+      'SHA256',
+      '/f',
+      'C:\\tmp\\sign.pfx',
+      '/p',
+      'pw',
+      'C:\\out\\ct.exe',
+    ]);
+  });
+
+  it('windowsSigntoolArgs omits /p for passwordless certificates', () => {
+    const args = script.windowsSigntoolArgs({ pfxPath: 'C:\\tmp\\sign.pfx', password: '', exe: 'C:\\out\\ct.exe' });
+    expect(args).not.toContain('/p');
+    expect(args[args.length - 1]).toBe('C:\\out\\ct.exe');
+  });
+});

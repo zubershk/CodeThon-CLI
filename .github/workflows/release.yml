@@ -68,6 +68,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
+    # Signing credentials are optional (ADR 0005/#192, docs/binary-signing.md):
+    # absent secrets => unsigned/ad-hoc build, exactly as before.
+    env:
+      HAVE_WINDOWS_PFX: ${{ secrets.WINDOWS_PFX_BASE64 != '' }}
+      HAVE_MACOS_CERT: ${{ secrets.MACOS_CERT_P12_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -77,8 +82,53 @@ jobs:
           cache-dependency-path: package-lock.json
       - name: Install (root workspace lockfile)
         run: npm ci --no-audit --no-fund
+      - name: Prepare Windows signing certificate (if configured)
+        if: env.HAVE_WINDOWS_PFX == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "sign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($WINDOWS_PFX_BASE64))
+          "WINDOWS_PFX_PATH=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Prepare macOS signing certificate + notarization key (if configured)
+        if: env.HAVE_MACOS_CERT == 'true' && runner.os == 'macOS'
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_ASC_KEY_BASE64: ${{ secrets.MACOS_ASC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/build.keychain"
+          echo "$MACOS_CERT_P12_BASE64" | base64 -d > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p ci "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p ci "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$KEYCHAIN"
+          security list-keychains -s "$KEYCHAIN"
+          rm -f "$RUNNER_TEMP/cert.p12"
+          if [ -n "${MACOS_ASC_KEY_BASE64:-}" ]; then
+            echo "$MACOS_ASC_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/AuthKey.p8"
+            echo "MACOS_ASC_KEY_PATH=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
+          fi
       - name: Build SEA binary
+        env:
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          MACOS_ASC_KEY_ID: ${{ secrets.MACOS_ASC_KEY_ID }}
+          MACOS_ASC_ISSUER_ID: ${{ secrets.MACOS_ASC_ISSUER_ID }}
         run: node scripts/build-sea-binary.mjs --out dist-sea
+      - name: Remove Windows signing certificate
+        if: always() && env.HAVE_WINDOWS_PFX == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if ($env:WINDOWS_PFX_PATH) { Remove-Item $env:WINDOWS_PFX_PATH -Force -ErrorAction SilentlyContinue }
+      - name: Remove macOS signing keychain + key
+        if: always() && env.HAVE_MACOS_CERT == 'true' && runner.os == 'macOS'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/build.keychain" || true
+          rm -f "$RUNNER_TEMP/AuthKey.p8" || true
       - name: Smoke (version + help + doctor)
         shell: bash
         env:
