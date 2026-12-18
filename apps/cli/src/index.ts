@@ -4,13 +4,14 @@ import { Command } from 'commander';
 import dotenv from 'dotenv';
 import chalk from 'chalk';
 
+import { lazy } from './utils/lazy';
+
 type CommandsModule = typeof import('./commands');
 
 // Lazy command loading (startup performance): the command graph and its
 // heavy dependencies (AI SDK, inquirer, ...) are only imported when a
 // command actually runs, so --version/--help/startup stay cheap.
-let commandsModule: Promise<CommandsModule> | null = null;
-const loadCommands = (): Promise<CommandsModule> => (commandsModule ??= import('./commands'));
+const loadCommands = lazy(() => import('./commands'));
 const lazyCommands = new Proxy({} as CommandsModule, {
   get:
     (_target, prop: string) =>
