@@ -4,7 +4,20 @@ import { Command } from 'commander';
 import dotenv from 'dotenv';
 import chalk from 'chalk';
 
-import {
+type CommandsModule = typeof import('./commands');
+
+// Lazy command loading (startup performance): the command graph and its
+// heavy dependencies (AI SDK, inquirer, ...) are only imported when a
+// command actually runs, so --version/--help/startup stay cheap.
+let commandsModule: Promise<CommandsModule> | null = null;
+const loadCommands = (): Promise<CommandsModule> => (commandsModule ??= import('./commands'));
+const lazyCommands = new Proxy({} as CommandsModule, {
+  get:
+    (_target, prop: string) =>
+    (...args: unknown[]) =>
+      loadCommands().then((mod) => (mod as unknown as Record<string, (...a: unknown[]) => unknown>)[prop](...args)),
+});
+const {
   initCommand,
   modelCommand,
   planCommand,
@@ -51,7 +64,7 @@ import {
   authSwitchCommand,
   authRemoveCommand,
   authLogoutCommand,
-} from './commands';
+} = lazyCommands;
 import { logger } from './utils';
 import { GracefulShutdown } from './features/recovery';
 import { hasPrintFlag, parseOutputFlag, withHumanOutputToStderr } from './utils/output-mode';
@@ -60,9 +73,13 @@ import { applyConfiguredTheme } from './ui/theme';
 
 import fs from 'fs';
 import path from 'path';
-import { PromptCancelledError } from './utils/prompt';
-import { promptConfirm } from './utils/prompt';
 import { CODETHON_VERSION } from './utils/version';
+
+// Lazy prompt/config loading (startup performance): inquirer (via prompt)
+// and conf (via config) cost hundreds of ms to initialize; --version,
+// --help and startup must not pay for them. Only real command runs do.
+const loadPrompt = (): Promise<typeof import('./utils/prompt')> => import('./utils/prompt');
+const loadConfig = (): Promise<typeof import('./utils/config')> => import('./utils/config');
 function loadDotenv(startDir: string): void {
   const candidate = path.join(startDir, '.env');
   if (fs.existsSync(candidate)) {
@@ -83,8 +100,6 @@ applyConfiguredTheme({ cwd: process.cwd() });
 if (process.argv.includes('--debug')) process.env.CODETHON_DEBUG = '1';
 
 // Auto-detect repo root and restore session context
-import { getLLMConfig, getRepoRoot, validateProviderConfig } from './utils/config';
-import { migrateLegacyStores } from './sessions/legacy-migration';
 import { printActionHints, printHero } from './utils/experience';
 import {
   commandLabelFromArgv,
@@ -93,12 +108,16 @@ import {
   formatCliUsage,
   hasCliFlag,
 } from './utils/command-registry';
-const repoRoot = getRepoRoot();
-if (repoRoot) {
-  // One-time (idempotent) import of legacy journals/checkpoints/project
-  // state into the session store for this project (#72). Never blocks
-  // startup: failures warn, and the legacy stores remain readable.
+let legacyMigrationRan = false;
+/** One-time (idempotent) legacy-store migration (#72), deferred off startup. */
+async function migrateLegacyOnce(): Promise<void> {
+  if (legacyMigrationRan) return;
+  legacyMigrationRan = true;
   try {
+    const { getRepoRoot } = await loadConfig();
+    const repoRoot = getRepoRoot();
+    if (!repoRoot) return;
+    const { migrateLegacyStores } = await import('./sessions/legacy-migration');
     const report = migrateLegacyStores({ projectKey: repoRoot });
     if (report.recordsAppended > 0 || report.quarantined.length > 0) {
       console.error(
@@ -139,7 +158,7 @@ async function ensureAiReady(
   output: string,
   isPrint = false,
 ): Promise<{ success: boolean; message: string } | null> {
-  const check = validateProviderConfig();
+  const check = (await loadConfig()).validateProviderConfig();
   if (check.ok) return null;
 
   console.log('');
@@ -156,7 +175,9 @@ async function ensureAiReady(
     return { success: false, message: check.message };
   }
 
-  const openSetup = await promptConfirm({
+  const openSetup = await (
+    await loadPrompt()
+  ).promptConfirm({
     message: 'Open the guided setup now?',
     defaultValue: true,
   });
@@ -168,7 +189,7 @@ async function ensureAiReady(
   const result = await onboardCommand(false);
   if (!result.success) return result;
 
-  const recheck = validateProviderConfig();
+  const recheck = (await loadConfig()).validateProviderConfig();
   if (!recheck.ok) {
     return { success: false, message: recheck.message };
   }
@@ -188,6 +209,7 @@ function runHandler<T extends { success: boolean; message: string }>(
   const commandName = options?.commandName || currentCommandLabel();
   const startedAt = Date.now();
   const execute = async (): Promise<T> => {
+    await migrateLegacyOnce();
     if (options?.requiresAI) {
       const preflight = await ensureAiReady(commandName || 'This command', output, isPrint);
       if (preflight) {
@@ -224,7 +246,7 @@ function runHandler<T extends { success: boolean; message: string }>(
         process.exitCode = 1;
         return;
       }
-      if (error instanceof PromptCancelledError) {
+      if ((error as Error | undefined)?.name === 'PromptCancelledError') {
         logger.warn('Cancelled.');
         process.exitCode = 1;
         return;
@@ -378,7 +400,9 @@ program
 program
   .command('clear')
   .description('Clear the terminal')
-  .action(() => runHandler(() => clearCommand().then((r) => ({ ...r, success: true }))));
+  .action(() =>
+    runHandler(() => clearCommand().then((r: { success: boolean; message: string }) => ({ ...r, success: true }))),
+  );
 
 program
   .command('analyze')
@@ -730,12 +754,16 @@ program.exitOverride();
   const suppressSplash = printFlag || displayMode.surface === 'screen-reader';
   const firstArg = process.argv[2];
   const hasCommandValue = process.argv.slice(3).some((arg) => !arg.startsWith('-'));
-  const llm = getLLMConfig();
-  const providerCheck = validateProviderConfig();
+  const userArgv = process.argv.slice(2);
+  // Provider info only renders for real command/REPL runs; --version/--help
+  // skip it entirely so conf/inquirer stay off the fast path.
+  const wantsProviderInfo = !hasCliFlag(userArgv, '--version', '-V', '--help', '-h');
+  const providerConfig = wantsProviderInfo ? await loadConfig() : null;
+  const llm = providerConfig?.getLLMConfig();
+  const providerCheck = providerConfig ? providerConfig.validateProviderConfig() : { ok: false, message: '' };
 
   // Launch REPL if no command was given (flags alone, e.g. `ct --ask`, still
   // open the workspace — unless they asked for --version/--help instead).
-  const userArgv = process.argv.slice(2);
   if (firstPositionalArg(userArgv) === undefined && !hasCliFlag(userArgv, '--version', '-V', '--help', '-h')) {
     if (!suppressSplash) process.stdout.write(showSplash());
     if (!providerCheck.ok && !suppressSplash) {
@@ -803,7 +831,7 @@ program.exitOverride();
       printHero(
         `Running ct ${firstArg}`,
         providerCheck.ok
-          ? `Using ${llm.provider} · ${llm.model || 'no model selected'}`
+          ? `Using ${llm?.provider} · ${llm?.model || 'no model selected'}`
           : 'AI setup is still incomplete.',
         providerCheck.ok ? 'ready' : 'warning',
         providerCheck.ok ? 'Ready' : 'Check setup',
