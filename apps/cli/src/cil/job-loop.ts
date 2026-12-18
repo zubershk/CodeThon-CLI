@@ -580,6 +580,19 @@ export class JobLoop {
       undefined,
       undefined,
       taskStatusRunner,
+      // Background command completions (#196) surface at the next
+      // iteration boundary through the same steering queue as
+      // background-subagent completions.
+      (info) => {
+        if (this.loopFinished) return;
+        const text = [
+          `<COMMAND_DONE commandId="${info.commandId}" status="${info.status}"${info.exitCode !== null ? ` exitCode="${info.exitCode}"` : ''}>`,
+          `Background command ${info.status}: ${info.command}`,
+          `Poll command_status {commandId: "${info.commandId}"} for output.`,
+          '</COMMAND_DONE>',
+        ].join('\n');
+        this.backgroundCompletionQueue.push(text);
+      },
     );
     this.maxIterations = maxIterations;
 
