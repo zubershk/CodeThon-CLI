@@ -35,6 +35,21 @@ export interface ToolResult {
   output: string;
   error?: string;
   elapsed?: number;
+  /** Image parts produced by media reads (#200); attached to the tool message for vision models. */
+  images?: MessageImagePart[];
+}
+
+const IMAGE_MEDIA_TYPES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+};
+
+/** Image media type by file extension (#200), or undefined for non-images. */
+export function mediaTypeForPath(filePath: string): string | undefined {
+  return IMAGE_MEDIA_TYPES[path.extname(filePath).toLowerCase()];
 }
 
 const SKIP_DIRS = new Set([
@@ -101,7 +116,8 @@ export function isProtectedRelPath(relPosix: string): boolean {
 export const TOOL_DEFINITIONS: ToolDef[] = [
   {
     name: 'read_file',
-    description: 'Read a file from the project. Returns content with line numbers.',
+    description:
+      'Read a file from the project. Returns content with line numbers. Image files (png/jpg/gif/webp, ≤5MB) attach as vision parts for image-capable models; PDFs and binaries are refused explicitly.',
     parameters: {
       path: { type: 'string', description: 'Relative path from project root' },
       maxLines: { type: 'number', description: 'Max lines to read (default: 200)' },
@@ -302,7 +318,11 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
 ];
 
 import { isAllowedBinary, BLOCKED_PATTERNS } from '../security/policy';
-import type { ToolDefinition as ProviderToolDefinition } from '../llm/providers/index';
+import {
+  MAX_IMAGE_BYTES,
+  type ToolDefinition as ProviderToolDefinition,
+  type MessageImagePart,
+} from '../llm/providers/index';
 
 const REQUIRED_PARAMS: Record<string, string[]> = {
   read_file: ['path'],
@@ -917,6 +937,35 @@ export class ToolExecutor {
       return { id: call.id, tool: call.tool, output: '', error: `File not found: ${requestedPath}` };
     }
     const stat = fs.statSync(filePath);
+    // Media reads (#200): images attach as vision parts (provider degrades
+    // explicitly on non-vision models); PDFs are refused explicitly rather
+    // than garbled; other binaries are refused by NUL sniff below.
+    const mediaType = mediaTypeForPath(filePath);
+    if (mediaType) {
+      if (stat.size > MAX_IMAGE_BYTES) {
+        return {
+          id: call.id,
+          tool: call.tool,
+          output: '',
+          error: `Image too large (${(stat.size / 1024).toFixed(0)}KB > ${MAX_IMAGE_BYTES / 1024 / 1024}MB limit)`,
+        };
+      }
+      const data = fs.readFileSync(filePath).toString('base64');
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: `${requestedPath} (image attached: ${mediaType}, ${Math.round(stat.size / 1024)}KB)`,
+        images: [{ mediaType, data }],
+      };
+    }
+    if (path.extname(filePath).toLowerCase() === '.pdf') {
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: '',
+        error: `PDF reading is not supported for ${requestedPath}: convert to text or extract pages as images first`,
+      };
+    }
     if (stat.size > MAX_FILE_SIZE) {
       return {
         id: call.id,
@@ -925,7 +974,16 @@ export class ToolExecutor {
         error: `File too large (${(stat.size / 1024).toFixed(0)}KB > 500KB limit)`,
       };
     }
-    const content = fs.readFileSync(filePath, 'utf-8');
+    const buffer = fs.readFileSync(filePath);
+    if (buffer.subarray(0, 8192).includes(0)) {
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: '',
+        error: `Binary file refused: ${requestedPath} contains NUL bytes (not a text file)`,
+      };
+    }
+    const content = buffer.toString('utf-8');
     const lines = content.split('\n');
     const offset = Math.max(1, Math.floor(this.numberArg(call, 'offset', 1)));
     const limitRaw =

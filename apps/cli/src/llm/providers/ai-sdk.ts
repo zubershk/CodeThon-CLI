@@ -259,6 +259,40 @@ export class AiSdkProvider implements LLMProvider {
   private toModelMessages(request: LLMRequest): any[] {
     return request.messages.map((m) => {
       if (m.role === 'tool') {
+        // Media reads (#200): tool-attached images become native content
+        // parts on vision models; explicit degradation note otherwise.
+        if (m.images?.length) {
+          if (!this.supportsImages) {
+            return {
+              role: 'tool',
+              content: [
+                {
+                  type: 'tool-result',
+                  toolCallId: m.toolCallId || '',
+                  toolName: m.toolName || '',
+                  output: {
+                    type: 'text',
+                    value: `${m.content}\n${imageDegradationNote(m.images, `model ${this.modelId} does not support image input`)}`,
+                  },
+                },
+              ],
+            };
+          }
+          const parts: any[] = [];
+          if (m.content) parts.push({ type: 'text', text: m.content });
+          for (const img of m.images) parts.push(...this.imagePart(img));
+          return {
+            role: 'tool',
+            content: [
+              {
+                type: 'tool-result',
+                toolCallId: m.toolCallId || '',
+                toolName: m.toolName || '',
+                output: { type: 'content', value: parts },
+              },
+            ],
+          };
+        }
         return {
           role: 'tool',
           content: [
