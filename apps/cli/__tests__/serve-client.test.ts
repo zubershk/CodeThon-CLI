@@ -45,6 +45,9 @@ vi.mock('../src/llm/index', () => ({
   CostTracker: class {},
 }));
 
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { startServer } from '../src/server';
 import { createClient } from '../src/client';
 
@@ -56,8 +59,14 @@ import { createClient } from '../src/client';
 describe('serve client SDK (#203)', () => {
   let server: any;
   let port: number;
+  let workDir: string;
+  let previousCwd: string;
 
   beforeAll(async () => {
+    // Keep the server's tool writes inside a temp dir, never the repo.
+    previousCwd = process.cwd();
+    workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codethon-serve-client-'));
+    process.chdir(workDir);
     const result = await startServer(0);
     server = result.server;
     port = result.port;
@@ -65,6 +74,8 @@ describe('serve client SDK (#203)', () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    process.chdir(previousCwd);
+    fs.rmSync(workDir, { recursive: true, force: true });
   });
 
   const U: Usage = { promptTokens: 3, completionTokens: 2, totalTokens: 5 };
