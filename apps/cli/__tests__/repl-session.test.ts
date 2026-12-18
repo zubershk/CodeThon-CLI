@@ -204,7 +204,7 @@ describe('openReplSession / recordReplTurn (#77)', () => {
 });
 
 describe('compactReplHistoryIfNeeded (#77)', () => {
-  it('compacts over-window history, persists the event, and leaves small history alone', () => {
+  it('compacts over-window history, persists the event, and leaves small history alone', async () => {
     makeHome();
     const store = new SessionStore('proj-repl-compact');
     const meta = store.createSession({ kind: 'repl', title: 'big history' });
@@ -219,7 +219,7 @@ describe('compactReplHistoryIfNeeded (#77)', () => {
       created: false,
     };
 
-    expect(compactReplHistoryIfNeeded(state)).toBe(true);
+    expect(await compactReplHistoryIfNeeded(state)).toBe(true);
     expect(state.history).toHaveLength(9);
     expect(state.history[0].content.startsWith('[Context compacted')).toBe(true);
     expect(state.history.map((m) => m.content).join('\n')).not.toContain('x'.repeat(1000));
@@ -235,7 +235,7 @@ describe('compactReplHistoryIfNeeded (#77)', () => {
       history: [{ role: 'user', content: 'hi' }],
       created: false,
     };
-    expect(compactReplHistoryIfNeeded(small)).toBe(false);
+    expect(await compactReplHistoryIfNeeded(small)).toBe(false);
     expect(small.history).toEqual([{ role: 'user', content: 'hi' }]);
   });
 });

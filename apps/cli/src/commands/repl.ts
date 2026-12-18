@@ -38,7 +38,19 @@ import {
   UNIQUE_COMMANDS,
   type CommandEntry,
 } from '../utils/command-registry';
-import {
+type CommandsModule = typeof import('./index');
+
+// Lazy command loading (startup performance): handlers are imported only
+// when a command actually runs, so opening the REPL stays cheap.
+let commandsModule: Promise<CommandsModule> | null = null;
+const loadCommands = (): Promise<CommandsModule> => (commandsModule ??= import('./index'));
+const lazyCommands = new Proxy({} as CommandsModule, {
+  get:
+    (_target, prop: string) =>
+    (...args: unknown[]) =>
+      loadCommands().then((mod) => (mod as unknown as Record<string, (...a: unknown[]) => unknown>)[prop](...args)),
+});
+const {
   initCommand,
   modelCommand,
   planCommand,
@@ -85,14 +97,14 @@ import {
   authLogoutCommand,
   sessionsCommand,
   approvalsCommand,
-} from './index';
+} = lazyCommands;
 import { showCategorizedReplHelp } from '../utils/help';
 import { PromptCancelledError, promptConfirm, promptLine, resetSimplePromptSession } from '../utils/prompt';
 import type { LLMMessage } from '@codethon/llm-client';
 import { SessionStore, type LoadedSession } from '../sessions/session-store';
-import { ContextManager } from '../context/context-manager';
+
 import { getDefaultModelId } from '../llm/model-registry';
-import { buildStructuredCompactionSummary } from '../cil/job-loop';
+
 import {
   PasteAccumulator,
   createEditorState,
@@ -490,10 +502,16 @@ export function recordReplTurn(state: OpenReplSession, userText: string, assista
 }
 
 /** Compact REPL history via the ContextManager budget + structured summarizer when over window; persists a compaction event. */
-export function compactReplHistoryIfNeeded(state: OpenReplSession): boolean {
+export async function compactReplHistoryIfNeeded(state: OpenReplSession): Promise<boolean> {
   if (state.history.length <= 8) return false;
   const config = getLLMConfig();
   const modelId = config.model || getDefaultModelId(config.provider);
+  // Startup performance: the AI SDK (via job-loop) and ContextManager load
+  // only when a compaction actually runs, not on REPL open.
+  const [{ ContextManager }, { buildStructuredCompactionSummary }] = await Promise.all([
+    import('../context/context-manager'),
+    import('../cil/job-loop'),
+  ]);
   const manager = new ContextManager({
     provider: config.provider,
     modelId,
@@ -543,7 +561,7 @@ function markReplSessionCompleted(): void {
 
 async function runReplNlTurn(text: string) {
   if (!replSessionState) replSessionState = openReplSession();
-  compactReplHistoryIfNeeded(replSessionState);
+  await compactReplHistoryIfNeeded(replSessionState);
   const result = await naturalLanguageCommand(text, { history: replSessionState.history });
   const response = (result as { data?: { response?: unknown } | null }).data?.response;
   if (result.success && typeof response === 'string' && response) {

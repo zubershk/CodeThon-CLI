@@ -1,5 +1,4 @@
 import readline from 'readline';
-import inquirer from 'inquirer';
 import chalk from 'chalk';
 import { sliceByDisplayWidth, stringWidth } from '../ui/terminal-text';
 
@@ -781,6 +780,8 @@ export async function promptInput(options: {
   password?: boolean;
 }): Promise<string> {
   if (!useSimplePrompts()) {
+    // inquirer loads only when actually needed (startup performance).
+    const inquirer = (await import('inquirer')).default;
     const { value } = await inquirer.prompt([
       {
         type: options.password ? 'password' : 'input',
@@ -808,6 +809,7 @@ export async function promptInput(options: {
 
 export async function promptConfirm(options: { message: string; defaultValue?: boolean }): Promise<boolean> {
   if (!useSimplePrompts()) {
+    const inquirer = (await import('inquirer')).default;
     const { value } = await inquirer.prompt([
       {
         type: 'confirm',
@@ -835,6 +837,7 @@ export async function promptConfirm(options: { message: string; defaultValue?: b
 
 export async function promptSelect<T>(options: { message: string; choices: SimpleChoice<T>[] }): Promise<T> {
   if (!useSimplePrompts()) {
+    const inquirer = (await import('inquirer')).default;
     const normalizedChoices = options.choices.map((choice) => {
       if ('separator' in choice) {
         return new inquirer.Separator(choice.separator);
@@ -881,6 +884,7 @@ export async function promptMultiSelect(options: {
   choices: SimpleChoice<string>[];
 }): Promise<string[]> {
   if (!useSimplePrompts()) {
+    const inquirer = (await import('inquirer')).default;
     const normalizedChoices = options.choices.map((choice) => {
       if ('separator' in choice) {
         return new inquirer.Separator(choice.separator);
@@ -932,6 +936,7 @@ export async function promptLongText(options: {
   validate?: (value: string) => true | string;
 }): Promise<string> {
   if (!useSimplePrompts()) {
+    const inquirer = (await import('inquirer')).default;
     const { value } = await inquirer.prompt([
       {
         type: 'editor',
