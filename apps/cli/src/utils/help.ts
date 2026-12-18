@@ -45,10 +45,10 @@ export function showCategorizedHelp(): void {
     `    ${chalk.hex('#ffcf5c')('-p, --print')}   ${chalk.hex('#899691')('execute/build: progress to stderr, final summary only to stdout')}`,
   );
   console.log(
-    `    ${chalk.hex('#ffcf5c')('--tui')}         ${chalk.hex('#899691')('accepted for compatibility (no-op: output is always scrollback)')}`,
+    `    ${chalk.hex('#ffcf5c')('--tui')}         ${chalk.hex('#899691')('fullscreen execute renderer (opt-in; or set CODETHON_TUI=fullscreen)')}`,
   );
   console.log(
-    `    ${chalk.hex('#ffcf5c')('--no-tui')}      ${chalk.hex('#899691')('scrollback-safe line output (the default)')}`,
+    `    ${chalk.hex('#ffcf5c')('--no-tui')}      ${chalk.hex('#899691')('scrollback output (the default)')}`,
   );
   console.log(
     `    ${chalk.hex('#ffcf5c')('--debug')}       ${chalk.hex('#899691')('enable verbose debug diagnostics (stderr)')}`,
