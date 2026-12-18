@@ -97,6 +97,26 @@ curl -fsSL https://raw.githubusercontent.com/zubershk/CodeThon-CLI/main/scripts/
 
 Binaries attach to a release only once CI signing is enabled (`SEA_SIGNING_ENABLED`, ADR 0005); until then the installers say so clearly and the npm channel above is the supported path. Optional version argument: pass `v1.2.0` to install a specific release. Git is still recommended for repository-aware workflows either way.
 
+### Shell completions
+
+```bash
+ct completion bash        # or zsh / powershell
+```
+
+The script is generated from the installed command registry, so it always
+matches your CLI version. Wire it into your profile:
+
+```bash
+# bash (~/.bashrc)
+eval "$(ct completion bash)"
+# zsh (~/.zshrc)
+eval "$(ct completion zsh)"
+```
+
+```powershell
+# PowerShell ($PROFILE)
+ct completion powershell | Out-String | Invoke-Expression
+```
 ## First Run
 
 Run `ct`.

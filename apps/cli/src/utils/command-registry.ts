@@ -411,6 +411,20 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
       },
       { name: 'clear', usage: 'clear', slash: '/clear', description: 'Clear the terminal.', category: 'Operate' },
       {
+        name: 'serve',
+        usage: 'serve',
+        slash: '/serve',
+        description: 'Start the local HTTP API server (SSE execute stream, agent + blackboard endpoints).',
+        category: 'Operate',
+      },
+      {
+        name: 'completion',
+        usage: 'completion <shell>',
+        slash: '/completion',
+        description: 'Print shell completion scripts (bash, zsh, powershell).',
+        category: 'Operate',
+      },
+      {
         name: 'agent',
         usage: 'agent',
         slash: '/agent',

@@ -20,6 +20,26 @@ Requirements: Node.js 20 or newer, Git (recommended for repository-aware workflo
 
 A standalone binary channel (single `ct` executable, no Node.js required, checksum-verified installers `scripts/install.sh` / `scripts/install.ps1`) is documented in the repo README under "Standalone binary".
 
+### Shell completions
+
+```bash
+ct completion bash        # or zsh / powershell
+```
+
+The script is generated from the installed command registry, so it always
+matches your CLI version. Wire it into your profile:
+
+```bash
+# bash (~/.bashrc)
+eval "$(ct completion bash)"
+# zsh (~/.zshrc)
+eval "$(ct completion zsh)"
+```
+
+```powershell
+# PowerShell ($PROFILE)
+ct completion powershell | Out-String | Invoke-Expression
+```
 ## First Run
 
 Run `ct`.
