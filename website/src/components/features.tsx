@@ -124,7 +124,7 @@ const features: FeatureCard[] = [
   },
   {
     icon: Network,
-    command: "$ ct config",
+    command: "$ ct model",
     title: "Multi-LLM Router",
     description:
       "Auto-detects and routes to the best model with fallback chain.",
@@ -141,7 +141,7 @@ const features: FeatureCard[] = [
   },
   {
     icon: Shield,
-    command: "$ ct run --secure",
+    command: "$ ct execute --ask",
     title: "Security Sandbox",
     description:
       "Allowlisted binaries and blocked patterns prevent disaster.",
