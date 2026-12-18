@@ -159,9 +159,16 @@ async function main() {
 
     if (process.platform === 'darwin') {
       // postject invalidates the Mach-O signature, so the binary must be
-      // (ad-hoc) re-signed to launch under Gatekeeper. Real Developer ID
-      // signing + notarization is #184.
-      execFileSync('codesign', ['--force', '--sign', '-', exe], { stdio: 'inherit' });
+      // re-signed to launch under Gatekeeper. Ad-hoc today; Developer ID +
+      // notarization is ADR 0005. The hardened-runtime entitlements
+      // (scripts/sea-entitlements.plist) are applied from day one so the
+      // set Node SEA needs is exercised in CI before certificates exist.
+      const entitlements = path.join(repoRoot, 'scripts', 'sea-entitlements.plist');
+      execFileSync(
+        'codesign',
+        ['--force', '--options', 'runtime', '--entitlements', entitlements, '--sign', '-', exe],
+        { stdio: 'inherit' },
+      );
       execFileSync('codesign', ['--verify', '--verbose=2', exe], { stdio: 'inherit' });
       console.log('ad-hoc codesigned (macOS)');
     }

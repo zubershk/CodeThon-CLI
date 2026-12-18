@@ -4,6 +4,7 @@
 - Date: 2026-12-17
 - Baseline: `main` @ `fd09324`, Windows 10 (AMD64), Node 22.24.0. Prototype script: `scripts/binary-spike-sea.mjs` (committed with this ADR).
 - Tracking: epic #159 (gap 11); spike #170 → follow-ups #183 (build matrix), #184 (signing decision), #185 (install script).
+- Amended by ADR 0005 (signing/notarization decision, #184): rollout gate `SEA_SIGNING_ENABLED` landed with it; no binary is release-linked until CI signing exists.
 
 ## Context
 

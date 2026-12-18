@@ -182,9 +182,18 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          # ADR 0005 gate: unsigned binaries are never release-linked.
+          # Set repo variable SEA_SIGNING_ENABLED=true once CI signing
+          # (Windows OV + macOS Developer ID/notarization) is live.
+          SEA_SIGNING_ENABLED: ${{ vars.SEA_SIGNING_ENABLED }}
         run: |
           ls -la dist-artifacts
-          assets=(dist-artifacts/*.tgz dist-artifacts/ct-* dist-artifacts/SHA256SUMS)
+          assets=(dist-artifacts/*.tgz)
+          if [ "$SEA_SIGNING_ENABLED" = "true" ]; then
+            assets+=(dist-artifacts/ct-* dist-artifacts/SHA256SUMS)
+          else
+            echo "SEA_SIGNING_ENABLED is not 'true': attaching the npm tarball only (ADR 0005)"
+          fi
           if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
             gh release upload "${GITHUB_REF_NAME}" "${assets[@]}" --clobber --repo "${GITHUB_REPOSITORY}"
           else
