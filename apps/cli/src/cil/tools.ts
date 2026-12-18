@@ -193,6 +193,17 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
     },
   },
   {
+    name: 'question',
+    description:
+      'Ask the user one or more structured questions with labeled options (single or multiple-select; free-form answer always available on single-select). Returns JSON {success, answers:[{header, question, selected[], custom?}]}. Interactive terminals only.',
+    parameters: {
+      questions: {
+        type: 'array',
+        description: 'Array of {header, question, options:[{label, description?}], multiple?}',
+      },
+    },
+  },
+  {
     name: 'task',
     description:
       'Delegate a bounded sub-goal to an isolated subagent run (own session + iteration budget). Returns structured JSON evidence {success, summary, artifacts, checks, iterations, usage, sessionId}. Nested task calls are not allowed.',
@@ -249,6 +260,7 @@ const REQUIRED_PARAMS: Record<string, string[]> = {
   edit_file: ['path', 'oldString', 'newString'],
   todo_write: ['todos'],
   ask_user: ['question'],
+  question: ['questions'],
   task: ['prompt'],
   diagnostics: [],
 };
@@ -286,6 +298,7 @@ const TOOL_METADATA: Record<string, { label: string; permission: ToolPermission;
   todo_write: { label: 'todo update', permission: 'write', parallelSafe: false },
   todo_read: { label: 'todo list', permission: 'read', parallelSafe: true },
   ask_user: { label: 'ask user', permission: 'interaction', parallelSafe: false },
+  question: { label: 'question', permission: 'interaction', parallelSafe: false },
   task: { label: 'subagent', permission: 'interaction', parallelSafe: true },
   task_status: { label: 'subagent status', permission: 'interaction', parallelSafe: true },
   diagnostics: { label: 'diagnostics', permission: 'execute', parallelSafe: false },
@@ -464,6 +477,7 @@ export class ToolExecutor {
       todo_write: (call) => this.writeTodos(call),
       todo_read: (call) => this.readTodos(call),
       ask_user: (call) => this.askUser(call),
+      question: (call) => this.questionTool(call),
       task: (call) => this.taskTool(call),
       task_status: (call) => this.taskStatusTool(call),
       diagnostics: (call) => this.diagnosticsTool(call),
@@ -854,6 +868,84 @@ export class ToolExecutor {
       const { promptInput } = await import('../utils/prompt');
       const answer = await promptInput({ message: question });
       return { id: call.id, tool: call.tool, output: answer };
+    } catch (e: any) {
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: '',
+        error: e?.name === 'PromptCancelledError' ? 'User cancelled the prompt' : e?.message || 'Prompt failed',
+      };
+    }
+  }
+
+  /**
+   * Structured question (#195): header + labeled options (+ free-form on
+   * single-select). Answers return as JSON so the model can branch on
+   * exact labels instead of parsing prose. Validation failures are
+   * structured JSON, never prompts.
+   */
+  private async questionTool(call: ToolCall): Promise<ToolResult> {
+    const fail = (error: string): ToolResult => ({
+      id: call.id,
+      tool: call.tool,
+      output: JSON.stringify({ success: false, error }),
+    });
+    const raw = (call.args as any)?.questions;
+    if (!Array.isArray(raw) || raw.length === 0) {
+      return fail('question requires a non-empty "questions" array');
+    }
+    interface QuestionSpec {
+      header: string;
+      question: string;
+      options: Array<{ label: string; description?: string }>;
+      multiple: boolean;
+    }
+    const specs: QuestionSpec[] = [];
+    for (const entry of raw) {
+      const header = typeof entry?.header === 'string' && entry.header.trim() ? entry.header.trim() : 'Question';
+      const question = typeof entry?.question === 'string' ? entry.question.trim() : '';
+      if (!question) return fail('every question requires non-empty "question" text');
+      const optionsRaw = Array.isArray(entry?.options) ? entry.options : [];
+      const options: QuestionSpec['options'] = [];
+      for (const opt of optionsRaw) {
+        const label = typeof opt?.label === 'string' ? opt.label.trim() : '';
+        if (!label) return fail('every question option requires a non-empty "label"');
+        const description =
+          typeof opt?.description === 'string' && opt.description.trim() ? opt.description.trim() : undefined;
+        options.push({ label, ...(description ? { description } : {}) });
+      }
+      if (options.length === 0) return fail('every question requires at least one option with a label');
+      specs.push({ header, question, options, multiple: entry?.multiple === true });
+    }
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      return { id: call.id, tool: call.tool, output: '', error: 'question unavailable in non-interactive mode' };
+    }
+    try {
+      const { promptInput, promptMultiSelect, promptSelect } = await import('../utils/prompt');
+      const CUSTOM = '__custom_answer__';
+      const answers: Array<{ header: string; question: string; selected: string[]; custom?: string }> = [];
+      for (const spec of specs) {
+        const choices = spec.options.map((opt) => ({
+          name: opt.description ? `${opt.label} — ${opt.description}` : opt.label,
+          value: opt.label,
+        }));
+        if (spec.multiple) {
+          const selected = await promptMultiSelect({ message: spec.question, choices });
+          answers.push({ header: spec.header, question: spec.question, selected: [...selected] });
+        } else {
+          const picked = await promptSelect({
+            message: spec.question,
+            choices: [...choices, { name: 'Type your own answer…', value: CUSTOM }],
+          });
+          if (picked === CUSTOM) {
+            const custom = await promptInput({ message: spec.question });
+            answers.push({ header: spec.header, question: spec.question, selected: [], custom });
+          } else {
+            answers.push({ header: spec.header, question: spec.question, selected: [picked] });
+          }
+        }
+      }
+      return { id: call.id, tool: call.tool, output: JSON.stringify({ success: true, answers }) };
     } catch (e: any) {
       return {
         id: call.id,
