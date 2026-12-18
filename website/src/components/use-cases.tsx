@@ -39,7 +39,7 @@ const useCases = [
     title: "Full-Stack Scaffolding",
     description:
       "Generate complete project structures instantly.",
-    command: "ct scaffold --template nextjs",
+    command: 'ct scaffold --template "Next.js + TailwindCSS + Supabase"',
   },
   {
     icon: RefreshCw,
