@@ -22,6 +22,39 @@ export interface AgentPreset {
   hidden: boolean;
   systemPrompt: string;
   source: string;
+  /** Read-only posture (#198): write tools denied, commands ask first. Distinct from permission deny (refuses delegation). */
+  readonly?: boolean;
+}
+
+/**
+ * Built-in agents (#198): `build` (default full access) and `plan`
+ * (read-only analysis). File presets with the same name override these.
+ */
+export const BUILTIN_AGENT_PRESETS: AgentPreset[] = [
+  {
+    name: 'build',
+    description: 'Default full-access agent for development work',
+    hidden: false,
+    readonly: false,
+    systemPrompt: '',
+    source: 'builtin',
+  },
+  {
+    name: 'plan',
+    description: 'Read-only agent for analysis and planning: edits are denied, commands ask first',
+    hidden: false,
+    readonly: true,
+    systemPrompt:
+      'You are in plan mode: investigate the codebase with read/search tools and present a concrete implementation plan (files, steps, risks, verification). Do not modify files; propose changes instead of making them.',
+    source: 'builtin',
+  },
+];
+
+/** Cycle to the next agent name in order (wraps; unknown/null current starts at first). */
+export function nextAgentName(names: string[], current: string | null): string | null {
+  if (names.length === 0) return current;
+  const idx = current ? names.indexOf(current) : -1;
+  return names[(idx + 1) % names.length];
 }
 
 export interface DiscoverAgentPresetsOptions {
@@ -83,6 +116,7 @@ export function parseAgentPresetFile(
       hidden: fields.hidden?.toLowerCase() === 'true',
       systemPrompt: body,
       source,
+      readonly: fields.readonly?.toLowerCase() === 'true' ? true : undefined,
     },
   };
 }
@@ -124,7 +158,8 @@ export function discoverAgentPresets(options: DiscoverAgentPresetsOptions): Map<
   }
   dirs.push(...projectDirs.reverse());
 
-  const presets = new Map<string, AgentPreset>();
+  // Builtins first (#198): global/project files override on collision.
+  const presets = new Map<string, AgentPreset>(BUILTIN_AGENT_PRESETS.map((p) => [p.name, p]));
   for (const baseDir of dirs) {
     for (const file of collectMarkdownFiles(baseDir)) {
       const rel = path.relative(baseDir, file).replace(/\\/g, '/').replace(/\.md$/, '');

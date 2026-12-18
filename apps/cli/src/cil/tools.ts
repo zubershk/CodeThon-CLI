@@ -505,6 +505,12 @@ export interface TodoItem {
 export class ToolExecutor {
   /** Set by the agent loop so long-running commands can be aborted on cancel. */
   abortSignal?: AbortSignal;
+  /**
+   * Plan (read-only) mode (#198): write tools are denied outright and
+   * run_command goes through approval even outside --ask mode.
+   * Set by the agent loop when the active preset is read-only.
+   */
+  readOnly = false;
   private projectRoot: string;
   private fileHistory: Map<string, string> = new Map();
   private askMode: boolean;
@@ -656,6 +662,15 @@ export class ToolExecutor {
 
   async execute(call: ToolCall): Promise<ToolResult> {
     try {
+      // Plan mode (#198): file-writing tools are denied before dispatch.
+      if (this.readOnly && (call.tool === 'write_file' || call.tool === 'edit_file' || call.tool === 'patch')) {
+        return {
+          id: call.id,
+          tool: call.tool,
+          output: '',
+          error: `${call.tool} denied: agent is in plan (read-only) mode`,
+        };
+      }
       const handler = this.handlers()[call.tool];
       if (!handler) {
         // Dynamic MCP tools (#122): namespaced mcp_<server>_<tool>,
@@ -1714,7 +1729,7 @@ export class ToolExecutor {
       return { id: call.id, tool: call.tool, output: `[DRY RUN] Would run: ${cmd} (timeout: ${timeout}ms)` };
     }
 
-    if (this.askMode) {
+    if (this.askMode || this.readOnly) {
       const approved = await this.approvalPort.request(
         {
           id: call.id,
@@ -1728,7 +1743,15 @@ export class ToolExecutor {
         this.abortSignal,
       );
       if (!approved) {
-        return { id: call.id, tool: call.tool, output: '', error: 'Command rejected by user (--ask mode)' };
+        return {
+          id: call.id,
+          tool: call.tool,
+          output: '',
+          error:
+            this.readOnly && !this.askMode
+              ? 'Command rejected in plan (read-only) mode'
+              : 'Command rejected by user (--ask mode)',
+        };
       }
     }
 

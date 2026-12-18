@@ -411,6 +411,14 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
       },
       { name: 'clear', usage: 'clear', slash: '/clear', description: 'Clear the terminal.', category: 'Operate' },
       {
+        name: 'agent',
+        usage: 'agent',
+        slash: '/agent',
+        description: 'Show or switch the active agent (build/plan/presets; Tab on empty input cycles).',
+        category: 'Operate',
+        replOnly: true,
+      },
+      {
         name: 'exit',
         usage: 'exit',
         slash: '/exit',
