@@ -125,15 +125,31 @@ const executionControls = [
 
 const docsNavItems = [
   ["Quick start", "#quick-start"],
+  ["Product overview", "#product"],
   ["Onboarding", "#onboarding"],
   ["Interactive REPL", "#repl"],
   ["Commands", "#commands"],
   ["Providers", "#providers"],
   ["Execution", "#execution"],
+  ["Orchestration & API", "#orchestration"],
   ["Analysis", "#analysis"],
   ["Safety", "#safety"],
   ["Configuration", "#configuration"],
+  ["Extensibility", "#extensibility"],
+  ["Distribution", "#distribution"],
   ["Publishing", "#publishing"],
+];
+
+const capabilityRows = [
+  ["Build", "Autonomous execute loop with verified completion receipts; self-healing builds (/build, /autofix)."],
+  ["Agents", "Subagents (foreground/background), dependency-ordered supervisor fleets, agent presets, plan mode."],
+  ["Isolation", "Git worktrees for parallel agents; git-shadow snapshots with /undo and /redo."],
+  ["Tools", "Guarded shell, atomic multi-file patches, structured questions, image reads, diagnostics, todos."],
+  ["Code Mode", "execute runs JavaScript in a sandbox (fetch + tools only) to compose calls without context bloat."],
+  ["Sessions", "Persistent REPL sessions, resume/continue/fork, export (md/json)."],
+  ["Integrations", "MCP servers, Agent Client Protocol (ct acp), HTTP API + SSE (ct serve) with a JS SDK."],
+  ["Providers", "OpenAI, Anthropic, NVIDIA, Groq, DeepSeek, Together, Ollama, LM Studio, any OpenAI-compatible endpoint."],
+  ["UX", "Themes, configurable keybinds, opt-in fullscreen, screen-reader/NO_COLOR/reduced-motion degradation."],
 ];
 
 function Section({
@@ -246,6 +262,33 @@ ct`}</code></pre>
             </p>
           </Section>
 
+          <Section id="product" eyebrow="Product Overview" title="One terminal workspace for planning, building, and shipping.">
+            <p>
+              CodeThon CLI is an open-source AI coding agent for the terminal, built for
+              developers, hackathon teams, and maintainers who want a local-first workflow
+              instead of a browser-only coding chat. It runs on Node.js 20+ and keeps
+              configuration and sessions outside your project source.
+            </p>
+            <div className="docs-grid">
+              {capabilityRows.map(([area, detail]) => (
+                <div key={area} className="docs-row">
+                  <code>{area}</code>
+                  <span>{detail}</span>
+                </div>
+              ))}
+            </div>
+            <article className="docs-card mt-5">
+              <h3>Common use cases</h3>
+              <ul className="mt-3">
+                <li>Hackathons and prototypes: <code>/plan</code> then <code>/execute</code> from idea to scaffold.</li>
+                <li>Everyday repo work: ask in the REPL or delegate bounded sub-goals to subagents.</li>
+                <li>Parallel agent fleets: supervisor agents with dependencies, each in its own worktree.</li>
+                <li>CI and automation: drive runs over HTTP (<code>ct serve</code>) or embed the JS SDK.</li>
+                <li>Recovery-first shipping: snapshots, undo/redo, and resumable sessions.</li>
+              </ul>
+            </article>
+          </Section>
+
           <Section id="onboarding" eyebrow="Onboarding" title="Configure a provider without opening source files.">
             <p>
               First-run setup is designed for global npm users. It does not require
@@ -308,10 +351,11 @@ ct`}</code></pre>
 
           <Section id="execution" eyebrow="Execution Loop" title="Give the agent a concrete task.">
             <p>
-              `/execute` runs the autonomous OLED workspace with a mission feed,
-              mission-info panel, live activity stream, context inspector, diff
-              inspector, agent matrix, execution journal, checkpoints, and final
-              completion receipt.
+              `/execute` runs the autonomous agent loop in scrollback: a live trace of
+              iterations, tool calls and results, approval prompts, steering, and a final
+              completion receipt. Checkpoints make runs resumable; git-shadow snapshots
+              back `/undo` and `/redo`. Pass `--tui` (or `CODETHON_TUI=fullscreen`) for the
+              opt-in fullscreen renderer.
             </p>
             <pre><code>{`/execute implement the pricing page and add tests
 /inspect
@@ -319,12 +363,7 @@ ct`}</code></pre>
 /debug
 /autofix`}</code></pre>
             <article className="docs-card mt-5">
-              <h3>Workspace controls</h3>
-              <p>
-                The workspace keeps the run on screen while drawers open over the
-                current session. The footer now uses direct labels only:
-                `Ctrl+M Mission` and `Ctrl+I Context`.
-              </p>
+              <h3>Controls while a run is active</h3>
               <div className="mt-4 grid gap-3">
                 {executionControls.map(([shortcut, description]) => (
                   <div key={shortcut} className="docs-row">
@@ -333,6 +372,62 @@ ct`}</code></pre>
                   </div>
                 ))}
               </div>
+            </article>
+          </Section>
+
+          <Section id="orchestration" eyebrow="Orchestration & API" title="Parallel agents, shared state, and a scriptable surface.">
+            <p>
+              Beyond single-agent runs, CodeThon supervises named agents with dependencies,
+              keeps them isolated in git worktrees, and lets them exchange messages and notes.
+            </p>
+            <div className="docs-grid">
+              {[
+                ["task {name, dependsOn}", "Register a named agent; it starts once its dependencies settle. Dependencies' status and summary are injected into its prompt."],
+                ["task_status", "List or inspect supervisor agents and background subagents; cancel by id."],
+                ["agent_message", "Send a message to a running agent (injected at its next step) or queue it for a pending one."],
+                ["blackboard_write / blackboard_read", "Shared run-scoped notes every agent can read and update."],
+                ["worktree_create / worktree_list / worktree_remove", "Isolate parallel agents in sibling git worktrees; task accepts workdir."],
+                ["execute", "Code Mode sandbox: compose tool calls in JavaScript without stuffing every intermediate result into context."],
+              ].map(([name, detail]) => (
+                <div key={name} className="docs-row">
+                  <code>{name}</code>
+                  <span>{detail}</span>
+                </div>
+              ))}
+            </div>
+            <article className="docs-card mt-5">
+              <h3>ct serve: HTTP API + JS SDK</h3>
+              <p className="mt-2">
+                Start the local API with <code>ct serve</code> (default port 4319) and drive
+                runs from any script or integration.
+              </p>
+              <div className="mt-4 grid gap-3">
+                {[
+                  ["GET /health", "Liveness check."],
+                  ["GET/POST /execute", "Run a goal; the response is an SSE stream (start, status, token, result)."],
+                  ["GET/POST /agents", "List or register supervisor agents."],
+                  ["GET /agents/:name", "Fetch one agent's state."],
+                  ["POST /agents/:name/message", "Send a message to an agent."],
+                  ["GET/POST /blackboard", "Read or write shared notes."],
+                  ["GET /events", "SSE stream of agent lifecycle events."],
+                ].map(([endpoint, detail]) => (
+                  <div key={endpoint} className="docs-row">
+                    <code>{endpoint}</code>
+                    <span>{detail}</span>
+                  </div>
+                ))}
+              </div>
+              <pre className="mt-4"><code>{`ct serve --port 4319
+curl -N "http://127.0.0.1:4319/execute?goal=add+tests"
+curl -X POST http://127.0.0.1:4319/agents \\
+  -H "Content-Type: application/json" \\
+  -d '{"name":"planner","prompt":"map the auth flow"}'`}</code></pre>
+              <p className="mt-3">
+                The JS client (<code>src/client.ts</code>, <code>createClient</code>) mirrors these
+                endpoints: <code>execute(goal, onEvent)</code>,
+                <code>agents.{"{create,list,get,message}"}</code>, and
+                <code>blackboard.{"{set,list}"}</code>.
+              </p>
             </article>
           </Section>
 
@@ -369,6 +464,47 @@ ct`}</code></pre>
               <div className="docs-row"><code>.codethon/recovery</code><span>Project-local recovery snapshots.</span></div>
               <div className="docs-row"><code>OS keychain</code><span>Credential storage when available, with fallback handling.</span></div>
             </div>
+          </Section>
+
+          <Section id="extensibility" eyebrow="Extensibility" title="Shape the agent without forking it.">
+            <div className="docs-grid">
+              {[
+                ["MCP servers", "~/.codethon/mcp.json stdio servers; tools appear as mcp_<server>_<tool> with allow/ask/deny permissions."],
+                ["ct acp", "Agent Client Protocol over stdio for editors: sessions, streamed tool updates, permission prompts, image blocks."],
+                ["Agent presets", ".codethon/agents/*.md (or ~/.codethon/agents): description, model, permission, readonly, maxIterations, hidden; the body is the system prompt. Built-ins: build, plan."],
+                ["Slash commands", ".codethon/commands/*.md prompt templates with $ARGUMENTS/$1..$9; optional agent/model frontmatter."],
+                ["Skills", ".codethon/skills/<name>/SKILL.md instruction bundles invoked as /<name> <rest>."],
+                ["Saved approvals", "Answer \"always\" to persist an allow rule; manage with ct approvals / ct approvals revoke <id>."],
+                ["Custom endpoints", "Store a baseURL or set CODETHON_BASE_URL / <PROVIDER>_BASE_URL for OpenAI-compatible APIs."],
+              ].map(([name, detail]) => (
+                <div key={name} className="docs-row">
+                  <code>{name}</code>
+                  <span>{detail}</span>
+                </div>
+              ))}
+            </div>
+          </Section>
+
+          <Section id="distribution" eyebrow="Distribution" title="npm first, standalone binaries when signed.">
+            <p>
+              The npm package is the primary channel: <code>npm install -g codethon-cli</code>.
+              A standalone binary channel (a single <code>ct</code> executable, no Node.js
+              required) ships Windows, Linux, and macOS builds from the same commit with
+              <code>SHA256SUMS</code>, plus checksum-verifying installers
+              (<code>scripts/install.sh</code>, <code>scripts/install.ps1</code>).
+            </p>
+            <div className="docs-grid">
+              <div className="docs-row"><code>npm</code><span>Primary channel: codethon-cli, Node.js 20+.</span></div>
+              <div className="docs-row"><code>ct-windows-x64.exe</code><span>Standalone SEA binary (Windows).</span></div>
+              <div className="docs-row"><code>ct-linux-x64</code><span>Standalone SEA binary (Linux).</span></div>
+              <div className="docs-row"><code>ct-darwin-arm64</code><span>Standalone SEA binary (macOS).</span></div>
+              <div className="docs-row"><code>SHA256SUMS</code><span>Checksums verified by the installers and CI.</span></div>
+            </div>
+            <p className="mt-3">
+              Binaries attach to a release only once code signing is enabled
+              (Windows OV certificate, macOS Developer ID + notarization). Until then the
+              installers say so clearly and npm remains the supported path.
+            </p>
           </Section>
 
           <Section id="publishing" eyebrow="Publishing" title="Release checks before npm publish.">
