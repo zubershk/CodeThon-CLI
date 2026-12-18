@@ -161,7 +161,8 @@ describe('worktree tools (#199)', () => {
     expect(result.error).toBeUndefined();
     const parsed = JSON.parse(result.output);
     const paths = parsed.worktrees.map((w: any) => path.resolve(w.path));
-    expect(paths).toContain(path.resolve(repo));
+    // Git reports real paths (/private/var on macOS, long names on Windows).
+    expect(paths).toContain(fs.realpathSync(repo));
     expect(parsed.worktrees.some((w: any) => w.branch === 'feat-x')).toBe(true);
   }, 60_000);
 

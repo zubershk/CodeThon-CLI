@@ -459,6 +459,23 @@ export function parsePatch(patchText: string): PatchOperation[] {
   return ops;
 }
 
+/**
+ * Canonical absolute path for worktree comparisons (#199): git reports
+ * real paths (/private/var on macOS, long names vs 8.3 shorts on
+ * Windows) while callers pass unresolved ones — path.resolve alone
+ * misses both. Falls back to resolve for nonexistent paths (pure
+ * parser tests use synthetic /tmp paths).
+ */
+export function canonicalPath(p: string): string {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    // Nonexistent path (synthetic parser input, refusal paths): keep as-is
+    // rather than letting win32 resolve() invent a drive prefix.
+    return p;
+  }
+}
+
 /** One parsed `git worktree list --porcelain` entry (#199). */
 export interface WorktreeInfo {
   path: string;
@@ -472,7 +489,7 @@ export function parseWorktreeList(porcelain: string): WorktreeInfo[] {
   let current: WorktreeInfo | null = null;
   for (const line of porcelain.split('\n')) {
     if (line.startsWith('worktree ')) {
-      current = { path: line.slice('worktree '.length).trim() };
+      current = { path: canonicalPath(line.slice('worktree '.length).trim()) };
       out.push(current);
     } else if (current && line.startsWith('HEAD ')) {
       current.head = line.slice('HEAD '.length).trim();
@@ -1308,11 +1325,11 @@ export class ToolExecutor {
     if (!targetPath) {
       return { id: call.id, tool: call.tool, output: '', error: `unknown worktree: ${name || explicitPath}` };
     }
-    const resolvedTarget = path.resolve(targetPath);
+    const resolvedTarget = canonicalPath(targetPath);
     const mainWorktree = worktrees[0];
     if (
-      resolvedTarget === path.resolve(this.projectRoot) ||
-      (mainWorktree && resolvedTarget === path.resolve(mainWorktree.path))
+      resolvedTarget === canonicalPath(this.projectRoot) ||
+      (mainWorktree && resolvedTarget === canonicalPath(mainWorktree.path))
     ) {
       return { id: call.id, tool: call.tool, output: '', error: 'cannot remove the main worktree' };
     }

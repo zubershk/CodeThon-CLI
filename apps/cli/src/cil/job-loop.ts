@@ -6,7 +6,7 @@ import { estimateTokens } from '../llm/token-counter';
 import { ContextManager, estimateMessagesTokens } from '../context/context-manager';
 import type { ProviderType } from '../llm/providers/index';
 import { execFileSync } from 'node:child_process';
-import { ToolExecutor, parseWorktreeList, type TaskRequest, type TaskStatusRequest } from './tools';
+import { ToolExecutor, canonicalPath, parseWorktreeList, type TaskRequest, type TaskStatusRequest } from './tools';
 import { McpToolManager } from '../mcp/mcp-manager';
 import type { McpServerConfig } from '../mcp/mcp-config';
 import { discoverAgentPresets, parseModelRef, type AgentPreset } from '../agents/agent-presets';
@@ -728,7 +728,7 @@ export class JobLoop {
     // worktree of this project, or refuse before spending iterations.
     let childRoot = this.executor.getProjectRoot();
     if (req.workdir) {
-      const resolvedWorkdir = path.resolve(req.workdir);
+      const resolvedWorkdir = canonicalPath(path.resolve(childRoot, req.workdir));
       let registered: string[] = [];
       try {
         const out = execFileSync('git', ['worktree', 'list', '--porcelain'], {
@@ -736,7 +736,7 @@ export class JobLoop {
           encoding: 'utf-8',
           timeout: 30_000,
         });
-        registered = parseWorktreeList(out).map((w) => path.resolve(w.path));
+        registered = parseWorktreeList(out).map((w) => canonicalPath(w.path));
       } catch {
         registered = [];
       }
