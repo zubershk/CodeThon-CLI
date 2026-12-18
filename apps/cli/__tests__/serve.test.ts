@@ -46,6 +46,9 @@ vi.mock('../src/llm/index', () => ({
   CostTracker: class {},
 }));
 
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { startServer } from '../src/server';
 
 /**
@@ -56,8 +59,15 @@ import { startServer } from '../src/server';
 describe('serve server (#203)', () => {
   let server: any;
   let port: number;
+  let workDir: string;
+  let previousCwd: string;
 
   beforeAll(async () => {
+    // The server runs goals against process.cwd(); keep its tool writes
+    // (out.txt, ...) inside a temp dir instead of the repo.
+    previousCwd = process.cwd();
+    workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codethon-serve-'));
+    process.chdir(workDir);
     const result = await startServer(0);
     server = result.server;
     port = result.port;
@@ -65,6 +75,8 @@ describe('serve server (#203)', () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    process.chdir(previousCwd);
+    fs.rmSync(workDir, { recursive: true, force: true });
   });
 
   it('health endpoint', async () => {
