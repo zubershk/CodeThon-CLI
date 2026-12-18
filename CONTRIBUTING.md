@@ -87,6 +87,23 @@ npm pack --dry-run
   ratchet — raise them as coverage grows, never lower silently.
 - Do not add new runtime dependencies unless the UX or safety gain is clear.
 
+## Startup Performance
+
+Cold start is a product feature: `ct --version`, `ct --help`, and opening the
+REPL must not pay for command graphs or interactive libraries.
+
+- Import heavy modules (`src/commands/*` graphs, provider SDKs, interactive UI
+  libraries) **inside the code path that needs them**, through the shared
+  helper: `const loadX = lazy(() => import('./x'))` from `src/utils/lazy.ts`.
+- Keep top-level imports in entry modules (`src/index.ts`,
+  `src/commands/repl.ts`) to what runs before argument parsing.
+- `--version`/`--help` must never load provider config or prompt libraries;
+  guard any provider-info rendering behind a real-command check.
+- The build uses chunk splitting (`tsup.config.ts`) so lazily imported code
+  stays out of the startup chunks; the npm package ships all of `dist/`.
+- Measure before and after (`node --cpu-prof`, summarized with
+  `scripts/cpu-profile-summary.mjs <dir>`), and put the numbers in the PR.
+
 ## Release Checklist
 
 1. `npm run typecheck`

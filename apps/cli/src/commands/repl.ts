@@ -38,12 +38,16 @@ import {
   UNIQUE_COMMANDS,
   type CommandEntry,
 } from '../utils/command-registry';
+import { lazy } from '../utils/lazy';
+
 type CommandsModule = typeof import('./index');
 
 // Lazy command loading (startup performance): handlers are imported only
 // when a command actually runs, so opening the REPL stays cheap.
-let commandsModule: Promise<CommandsModule> | null = null;
-const loadCommands = (): Promise<CommandsModule> => (commandsModule ??= import('./index'));
+const loadCommands = lazy(() => import('./index'));
+// Loaded only when a history compaction actually runs (startup perf).
+const loadContextManager = lazy(() => import('../context/context-manager'));
+const loadJobLoop = lazy(() => import('../cil/job-loop'));
 const lazyCommands = new Proxy({} as CommandsModule, {
   get:
     (_target, prop: string) =>
@@ -509,8 +513,8 @@ export async function compactReplHistoryIfNeeded(state: OpenReplSession): Promis
   // Startup performance: the AI SDK (via job-loop) and ContextManager load
   // only when a compaction actually runs, not on REPL open.
   const [{ ContextManager }, { buildStructuredCompactionSummary }] = await Promise.all([
-    import('../context/context-manager'),
-    import('../cil/job-loop'),
+    loadContextManager(),
+    loadJobLoop(),
   ]);
   const manager = new ContextManager({
     provider: config.provider,
