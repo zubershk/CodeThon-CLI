@@ -1933,6 +1933,9 @@ export class JobLoop {
               content: result.error ? `Error: ${result.error}\n${capped}` : capped,
               toolCallId: result.id,
               toolName: result.tool,
+              // Media reads (#200): vision parts ride the tool message;
+              // providers degrade explicitly on non-vision models.
+              ...(result.images?.length ? { images: result.images } : {}),
             });
           }
         } else {
@@ -1948,6 +1951,15 @@ export class JobLoop {
               role: 'user',
               content: `<TOOL_RESULT>\n${tag}: ${JSON.stringify({ id: result.id, tool: result.tool, output: result.tool === 'run_command' ? output.slice(0, 800) : output, elapsed: result.elapsed, error: result.error })}\n</TOOL_RESULT>`,
             });
+            // Media reads (#200) in text-tool mode: images follow as a
+            // user message (no tool-adjacency constraint in this protocol).
+            if (result.images?.length) {
+              this.conversation.push({
+                role: 'user',
+                content: `[image attached from ${result.tool} result]`,
+                images: result.images,
+              });
+            }
           }
         }
 
