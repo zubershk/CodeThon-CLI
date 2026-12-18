@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import { spawn } from 'child_process';
+import { spawn, type ChildProcess } from 'child_process';
+import { randomUUID } from 'crypto';
 import { sanitizeEnv } from '../utils/env';
 import { buildFileDiffApproval } from '../utils/approval';
 import { CliApprovalPort, type ApprovalPort } from '../utils/approval-port';
@@ -157,10 +158,30 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
   {
     name: 'run_command',
     description:
-      'Execute a shell command in the project root. Allowed: npm, npx, node, git, pnpm, yarn, next, vite, tsc, eslint',
+      'Execute a shell command in the project root (or workdir). Allowed: npm, npx, node, git, pnpm, yarn, next, vite, tsc, eslint. With background:true it returns immediately with {background:true, commandId, status:"running"}; poll output or cancel with command_status.',
     parameters: {
       command: { type: 'string', description: 'Shell command to execute' },
-      timeout: { type: 'number', description: 'Timeout in ms (default: 30000)' },
+      timeout: {
+        type: 'number',
+        description: 'Timeout in ms (default: 30000 foreground; background has no timeout unless set)',
+      },
+      workdir: {
+        type: 'string',
+        description: 'Project-relative working directory (must stay inside the project root)',
+      },
+      background: {
+        type: 'boolean',
+        description: 'Run detached and return immediately with a commandId; poll/cancel via command_status',
+      },
+    },
+  },
+  {
+    name: 'command_status',
+    description:
+      'Report a background command by commandId: {commandId, command, status: running|completed|failed, exitCode, stdoutTail, stderrTail}. Omit commandId to list all background commands in this executor. Pass cancel:true with a commandId to kill it.',
+    parameters: {
+      commandId: { type: 'string', description: 'commandId from a run_command {background:true} result' },
+      cancel: { type: 'boolean', description: 'Kill the named background command' },
     },
   },
   {
@@ -257,6 +278,7 @@ const REQUIRED_PARAMS: Record<string, string[]> = {
   web_search: ['query'],
   crawl_url: ['url'],
   run_command: ['command'],
+  command_status: [],
   edit_file: ['path', 'oldString', 'newString'],
   todo_write: ['todos'],
   ask_user: ['question'],
@@ -295,6 +317,7 @@ const TOOL_METADATA: Record<string, { label: string; permission: ToolPermission;
   web_search: { label: 'web search', permission: 'network', parallelSafe: true },
   crawl_url: { label: 'web page read', permission: 'network', parallelSafe: true },
   run_command: { label: 'command', permission: 'execute', parallelSafe: false },
+  command_status: { label: 'command status', permission: 'execute', parallelSafe: true },
   todo_write: { label: 'todo update', permission: 'write', parallelSafe: false },
   todo_read: { label: 'todo list', permission: 'read', parallelSafe: true },
   ask_user: { label: 'ask user', permission: 'interaction', parallelSafe: false },
@@ -322,6 +345,35 @@ export interface TaskStatusRequest {
 }
 
 export type TaskStatusRunner = (req: TaskStatusRequest) => Promise<Record<string, unknown>>;
+
+/** Background command completion notice (#196), injected by the agent loop. */
+export interface BackgroundCommandDoneInfo {
+  commandId: string;
+  command: string;
+  status: 'completed' | 'failed';
+  exitCode: number | null;
+}
+
+export type BackgroundCommandDoneHandler = (info: BackgroundCommandDoneInfo) => void;
+
+interface SpawnedCommand {
+  proc: ChildProcess;
+  stdout: string;
+  stderr: string;
+  overflow: boolean;
+  done: Promise<{ code: number | null; error?: Error }>;
+}
+
+interface BackgroundCommandEntry {
+  commandId: string;
+  command: string;
+  spawned: SpawnedCommand;
+  status: 'running' | 'completed' | 'failed';
+  exitCode: number | null;
+  cancelRequested: boolean;
+  completionNotified: boolean;
+  startedAt: number;
+}
 
 /** Runs a subagent and returns structured evidence (JSON-serializable). */
 export type TaskRunner = (req: TaskRequest) => Promise<Record<string, unknown>>;
@@ -365,6 +417,9 @@ export class ToolExecutor {
   private readonly formatterConfig?: FormatterConfig | (() => FormatterConfig);
   private readonly diagnosticsConfig?: unknown;
   private readonly taskStatusRunner?: TaskStatusRunner;
+  private readonly onBackgroundCommandDone?: BackgroundCommandDoneHandler;
+  /** Background commands launched by this executor (#196), by commandId. */
+  private readonly backgroundCommands = new Map<string, BackgroundCommandEntry>();
 
   constructor(
     projectRoot: string,
@@ -376,6 +431,7 @@ export class ToolExecutor {
     formatterConfig?: FormatterConfig | (() => FormatterConfig),
     diagnosticsConfig?: unknown,
     taskStatusRunner?: TaskStatusRunner,
+    onBackgroundCommandDone?: BackgroundCommandDoneHandler,
   ) {
     this.projectRoot = path.resolve(projectRoot);
     this.askMode = askMode;
@@ -386,6 +442,7 @@ export class ToolExecutor {
     this.formatterConfig = formatterConfig;
     this.diagnosticsConfig = diagnosticsConfig;
     this.taskStatusRunner = taskStatusRunner;
+    this.onBackgroundCommandDone = onBackgroundCommandDone;
   }
 
   /**
@@ -481,6 +538,7 @@ export class ToolExecutor {
       task: (call) => this.taskTool(call),
       task_status: (call) => this.taskStatusTool(call),
       diagnostics: (call) => this.diagnosticsTool(call),
+      command_status: (call) => this.commandStatusTool(call),
       web_search: async (call) => ({
         id: call.id,
         tool: call.tool,
@@ -1240,48 +1298,147 @@ export class ToolExecutor {
     return { id: call.id, tool: call.tool, output: lines.join('\n') };
   }
 
-  /** Async child process with timeout, abort signal, sanitized env and a 1 MiB per-stream output cap. */
-  private runProcess(
+  /** Spawn a child process with buffered output (1 MiB/stream cap) and a done promise. */
+  private spawnCommand(
+    bin: string,
+    args: string[],
+    opts: { cwd?: string; timeout?: number; shell?: boolean },
+  ): SpawnedCommand {
+    const proc = spawn(bin, args, {
+      cwd: opts.cwd ?? this.projectRoot,
+      timeout: opts.timeout,
+      shell: opts.shell ?? false,
+      env: sanitizeEnv(),
+      signal: this.abortSignal,
+      windowsHide: true,
+    });
+    const spawned: SpawnedCommand = {
+      proc,
+      stdout: '',
+      stderr: '',
+      overflow: false,
+      done: undefined as unknown as SpawnedCommand['done'],
+    };
+    const append = (chunk: Buffer, current: string): string => {
+      const next = current + chunk.toString('utf-8');
+      if (next.length > 1024 * 1024) {
+        spawned.overflow = true;
+        proc.kill('SIGKILL');
+      }
+      return next;
+    };
+    proc.stdout?.on('data', (chunk) => {
+      spawned.stdout = append(chunk as Buffer, spawned.stdout);
+    });
+    proc.stderr?.on('data', (chunk) => {
+      spawned.stderr = append(chunk as Buffer, spawned.stderr);
+    });
+    spawned.done = new Promise((resolve) => {
+      proc.on('error', (error) => resolve({ code: null, error }));
+      proc.on('close', (code) =>
+        resolve({
+          code,
+          ...(spawned.overflow ? { error: new Error('Output exceeded 1MB buffer') } : {}),
+        }),
+      );
+    });
+    return spawned;
+  }
+
+  /** Foreground process: spawn and await completion (existing semantics). */
+  private async runProcess(
     bin: string,
     args: string[],
     opts: { cwd?: string; timeout?: number; shell?: boolean },
   ): Promise<{ stdout: string; stderr: string; code: number | null; error?: Error }> {
-    return new Promise((resolve) => {
-      const proc = spawn(bin, args, {
-        cwd: opts.cwd ?? this.projectRoot,
-        timeout: opts.timeout,
-        shell: opts.shell ?? false,
-        env: sanitizeEnv(),
-        signal: this.abortSignal,
-        windowsHide: true,
-      });
-      let stdout = '';
-      let stderr = '';
-      let overflow = false;
-      const append = (chunk: Buffer, current: string): string => {
-        const next = current + chunk.toString('utf-8');
-        if (next.length > 1024 * 1024) {
-          overflow = true;
-          proc.kill('SIGKILL');
+    const spawned = this.spawnCommand(bin, args, opts);
+    const res = await spawned.done;
+    return { stdout: spawned.stdout, stderr: spawned.stderr, code: res.code, error: res.error };
+  }
+
+  /** Launch a detached background command (#196); completion notifies once. */
+  private launchBackgroundCommand(
+    command: string,
+    bin: string,
+    args: string[],
+    opts: { cwd?: string; timeout?: number; shell?: boolean },
+  ): BackgroundCommandEntry {
+    const spawned = this.spawnCommand(bin, args, opts);
+    const entry: BackgroundCommandEntry = {
+      commandId: `cmd-${randomUUID()}`,
+      command,
+      spawned,
+      status: 'running',
+      exitCode: null,
+      cancelRequested: false,
+      completionNotified: false,
+      startedAt: Date.now(),
+    };
+    this.backgroundCommands.set(entry.commandId, entry);
+    void spawned.done.then(({ code, error }) => {
+      entry.exitCode = code;
+      entry.status = !error && code === 0 ? 'completed' : 'failed';
+      if (!entry.completionNotified) {
+        entry.completionNotified = true;
+        try {
+          this.onBackgroundCommandDone?.({
+            commandId: entry.commandId,
+            command,
+            status: entry.status,
+            exitCode: code,
+          });
+        } catch {
+          /* notification must never break the executor */
         }
-        return next;
-      };
-      proc.stdout?.on('data', (chunk) => {
-        stdout = append(chunk as Buffer, stdout);
-      });
-      proc.stderr?.on('data', (chunk) => {
-        stderr = append(chunk as Buffer, stderr);
-      });
-      proc.on('error', (error) => resolve({ stdout, stderr, code: null, error }));
-      proc.on('close', (code) =>
-        resolve({
-          stdout,
-          stderr,
-          code,
-          ...(overflow ? { error: new Error('Output exceeded 1MB buffer') } : {}),
-        }),
-      );
+      }
     });
+    return entry;
+  }
+
+  private serializeBackgroundCommand(entry: BackgroundCommandEntry): Record<string, unknown> {
+    const tail = (value: string): string => (value.length > 8000 ? value.slice(-8000) : value);
+    return {
+      commandId: entry.commandId,
+      command: entry.command,
+      status: entry.status,
+      ...(entry.exitCode !== null ? { exitCode: entry.exitCode } : {}),
+      ...(entry.cancelRequested ? { cancelRequested: true } : {}),
+      stdoutTail: tail(entry.spawned.stdout),
+      stderrTail: tail(entry.spawned.stderr),
+    };
+  }
+
+  /** Background command status/cancel (#196), mirroring task_status shape. */
+  private async commandStatusTool(call: ToolCall): Promise<ToolResult> {
+    const commandId = this.stringArg(call, ['commandId']);
+    const cancel = call.args?.cancel === true;
+    if (!commandId) {
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: JSON.stringify({
+          commands: [...this.backgroundCommands.values()].map((e) => this.serializeBackgroundCommand(e)),
+        }),
+      };
+    }
+    const entry = this.backgroundCommands.get(commandId);
+    if (!entry) {
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: JSON.stringify({
+          success: false,
+          commandId,
+          status: 'unknown',
+          error: `Unknown background command "${commandId}"`,
+        }),
+      };
+    }
+    if (cancel && entry.status === 'running') {
+      entry.cancelRequested = true;
+      entry.spawned.proc.kill();
+    }
+    return { id: call.id, tool: call.tool, output: JSON.stringify(this.serializeBackgroundCommand(entry)) };
   }
 
   private async runCommand(call: ToolCall): Promise<ToolResult> {
@@ -1343,9 +1500,35 @@ export class ToolExecutor {
     const spawnBin = needsShell ? `${first}.cmd` : first;
     const args = parts.slice(1);
 
+    // workdir (#196): project-relative only — escapes are refused, never clamped.
+    const workdirArg = typeof call.args.workdir === 'string' ? call.args.workdir : '';
+    let cwd = this.projectRoot;
+    if (workdirArg) {
+      const resolved = path.resolve(this.projectRoot, workdirArg);
+      if (resolved !== this.projectRoot && !resolved.startsWith(this.projectRoot + path.sep)) {
+        return { id: call.id, tool: call.tool, output: '', error: 'workdir must be inside the project root' };
+      }
+      cwd = resolved;
+    }
+
+    // Background (#196): return a handle immediately; poll/cancel via command_status.
+    // No timeout unless the caller explicitly supplied one.
+    if (call.args.background === true) {
+      const entry = this.launchBackgroundCommand(cmd, spawnBin, args, {
+        cwd,
+        shell: needsShell,
+        timeout: typeof call.args.timeout === 'number' ? timeout : undefined,
+      });
+      return {
+        id: call.id,
+        tool: call.tool,
+        output: JSON.stringify({ background: true, commandId: entry.commandId, status: 'running', command: cmd }),
+      };
+    }
+
     try {
       const result = await this.runProcess(spawnBin, args, {
-        cwd: this.projectRoot,
+        cwd,
         timeout,
         shell: needsShell,
       });
