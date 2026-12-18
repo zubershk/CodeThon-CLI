@@ -263,6 +263,15 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
         description:
           'Run in the background: return immediately with {background:true, sessionId, status:"running"} instead of blocking; poll/cancel with task_status',
       },
+      name: {
+        type: 'string',
+        description:
+          'Supervisor agent name (#219): registers with the orchestrator (returns {orchestrated:true, name, status}) instead of running inline; list via task_status',
+      },
+      dependsOn: {
+        type: 'array',
+        description: 'Supervisor dependencies (#219): agent names that must settle before this one starts',
+      },
     },
   },
   {
@@ -568,6 +577,10 @@ export interface TaskRequest {
   background?: boolean;
   /** Registered git worktree path to root the child in (#199); validated by the loop. */
   workdir?: string;
+  /** Supervisor agent name (#219): registers with the orchestrator instead of running inline. */
+  name?: string;
+  /** Supervisor dependencies (#219): this agent starts once these settle. */
+  dependsOn?: string[];
 }
 
 /** Background-subagent status query (#167), handled by the injected status runner. */
@@ -1638,8 +1651,21 @@ export class ToolExecutor {
     const background = call.args?.background === true;
     const workdir =
       typeof call.args?.workdir === 'string' && call.args.workdir.trim() ? call.args.workdir.trim() : undefined;
+    const name = typeof call.args?.name === 'string' && call.args.name.trim() ? call.args.name.trim() : undefined;
+    const dependsOn = Array.isArray(call.args?.dependsOn)
+      ? (call.args.dependsOn as unknown[]).filter((d): d is string => typeof d === 'string' && d.trim() !== '')
+      : undefined;
     try {
-      const result = await this.taskRunner({ prompt, title, maxIterations, agent, background, workdir });
+      const result = await this.taskRunner({
+        prompt,
+        title,
+        maxIterations,
+        agent,
+        background,
+        workdir,
+        name,
+        dependsOn,
+      });
       let output = JSON.stringify(result);
       if (output.length > 20_000) output = `${output.slice(0, 20_000)}…[truncated]`;
       return { id: call.id, tool: call.tool, output };
