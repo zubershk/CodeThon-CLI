@@ -13,7 +13,8 @@
  *
  * Platform notes (per ADR 0003): injection is per-platform — run this
  * on each target OS (CI matrix: windows/ubuntu/macos runners, Node 22).
- * Requires: root `npm ci` (tsup), Node >= 20 (22 recommended).
+ * Requires: root `npm ci` (tsup), Node >= 20 (current LTS recommended;
+ * Node 22 macOS-arm64 SEA binaries segfault on current runners).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -196,7 +197,16 @@ async function main() {
     execFileSync(npx, postjectArgs, { stdio: 'inherit', shell: process.platform === 'win32', cwd: cliRoot });
 
     if (process.platform === 'darwin') {
-      probeRun('injected-unsigned', exe, ['--version']);
+      const injectedProbe = probeRun('injected-unsigned', exe, ['--version']);
+      if (injectedProbe.status !== 0) {
+        // Crash forensics: backtrace under lldb (CI writes no .ips reports).
+        const lldb = spawnSync('lldb', ['--batch', '-o', 'run', '-o', 'bt all', '--', exe, '--version'], {
+          encoding: 'utf-8',
+          timeout: 120_000,
+        });
+        const text = `${lldb.stdout ?? ''}${lldb.stderr ?? ''}`;
+        console.log(`probe lldb backtrace:\n${text.slice(-6000)}`);
+      }
       // postject invalidates the Mach-O signature, so the binary must be
       // (ad-hoc) re-signed to launch under Gatekeeper. Real Developer ID
       // signing + notarization is #184.

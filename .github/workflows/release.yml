@@ -72,7 +72,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # Node 24 LTS: Node 22 macOS-arm64 SEA binaries segfault on
+          # current runners (injection-stage crash, PR #189 evidence).
+          node-version: 24
           cache: npm
           cache-dependency-path: package-lock.json
       - name: Install (root workspace lockfile)
