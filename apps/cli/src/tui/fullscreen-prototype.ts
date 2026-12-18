@@ -8,21 +8,32 @@ import { resolveDisplayMode, type DisplayMode } from '../ui/display-mode';
 import { scrubToolMarkup, type DisplayContext, type ExecuteStartInfo } from './scrollback-presenter';
 
 /**
- * THROWAWAY fullscreen prototype (#171 spike, ADR 0004 input).
- *
- * Deliberately NOT wired into execute.ts: the scrollback presenter
- * remains the only production renderer (ADR 0001). This module exists
- * to measure what a fullscreen renderer over the SAME seams
- * (DisplayContext injection, RuntimeEvent stream, approval/steering
- * renders, display modes) would cost to build, test, and keep honest
- * on Windows. Flag-gating helper below documents the intended gate;
- * adopting it would be a follow-up slice, not this spike.
+ * Fullscreen execute presenter (#171 spike, adopted opt-in in #201
+ * per ADR 0004 verdict): an alt-screen renderer over the SAME seams
+ * as the scrollback presenter (DisplayContext injection, RuntimeEvent
+ * stream, approval/steering renders, display modes). Scrollback
+ * remains the default (ADR 0001); fullscreen engages only via
+ * CODETHON_TUI=fullscreen or an explicit --tui flag, and never in
+ * --print mode. The completion receipt is left in scrollback on exit.
  */
 
 export const FULLSCREEN_FLAG_ENV = 'CODETHON_TUI';
 
 export function isFullscreenPrototypeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env[FULLSCREEN_FLAG_ENV] === 'fullscreen';
+}
+
+/**
+ * Presenter selection (#201): fullscreen only when explicitly opted in
+ * (env or --tui flag) and never in print mode (stdout contract).
+ */
+export function shouldUseFullscreenPresenter(opts: {
+  printMode: boolean;
+  tuiFlag?: boolean;
+  env?: NodeJS.ProcessEnv;
+}): boolean {
+  if (opts.printMode) return false;
+  return opts.tuiFlag === true || isFullscreenPrototypeEnabled(opts.env ?? process.env);
 }
 
 export interface FullscreenFrameState {

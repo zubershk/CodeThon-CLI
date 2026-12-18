@@ -11,6 +11,7 @@ import {
 } from '../context/execution-context';
 import { SessionStore } from '../sessions/session-store';
 import { ScrollbackPresenter, resolveDisplayContext, scrubToolMarkup } from '../tui/scrollback-presenter';
+import { FullscreenPrototypePresenter, shouldUseFullscreenPresenter } from '../tui/fullscreen-prototype';
 import { canonicalProjectKey, getLLMConfig } from '../utils/config';
 import { logger } from '../utils';
 import { theme } from '../ui/theme';
@@ -169,7 +170,7 @@ async function executeLineMode(
   contextSnapshot: ExecutionContextSnapshot,
   promptContext: string,
   resume?: ExecuteResumeContext,
-  presenter: ScrollbackPresenter = new ScrollbackPresenter(resolveDisplayContext()),
+  presenter: ScrollbackPresenter | FullscreenPrototypePresenter = new ScrollbackPresenter(resolveDisplayContext()),
   printMode = false,
   writeStdout: (text: string) => void = (text) => {
     REAL_STDOUT_WRITE(text);
@@ -356,7 +357,7 @@ export async function executeCommand(
   goal: string,
   askMode = false,
   dryRun = false,
-  tuiPreference = true,
+  tuiPreference = false,
   resume?: { sessionId?: string },
   options?: ExecuteCommandOptions,
 ): Promise<CommandResult> {
@@ -408,7 +409,9 @@ export async function executeCommand(
           isTTY: Boolean(process.stderr.isTTY),
         }),
       )
-    : undefined;
+    : shouldUseFullscreenPresenter({ printMode: false, tuiFlag: tuiPreference === true, env: process.env })
+      ? new FullscreenPrototypePresenter(resolveDisplayContext())
+      : undefined;
 
   return executeLineMode(
     goal,

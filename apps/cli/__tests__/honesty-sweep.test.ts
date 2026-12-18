@@ -113,9 +113,9 @@ describe('README honesty guards (#109)', () => {
     expect(executeSrc).toContain('loadMcpServers');
   });
 
-  it('index.ts flag copy matches behavior (--tui no-op, --debug wired)', () => {
+  it('index.ts flag copy matches behavior (--tui opt-in fullscreen, --debug wired)', () => {
     const index = readRepo('apps/cli/src/index.ts');
-    expect(index).toContain('accepted for compatibility (no-op');
+    expect(index).toContain('fullscreen execute renderer (opt-in');
     expect(index).toContain("process.env.CODETHON_DEBUG = '1'");
     expect(index).not.toContain('force the terminal workspace');
     expect(index).not.toContain('opening the OLED workspace');
