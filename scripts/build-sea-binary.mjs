@@ -84,22 +84,29 @@ function probeRun(label, file, args) {
 
 /** Dump the newest macOS crash report (.ips), if one exists. */
 function dumpCrashReport() {
-  try {
-    const dir = path.join(os.homedir(), 'Library', 'Logs', 'DiagnosticReports');
-    const reports = fs
-      .readdirSync(dir)
-      .filter((f) => f.endsWith('.ips'))
-      .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
-      .sort((a, b) => b.t - a.t);
-    if (reports.length === 0) {
-      console.log('probe crash-report: none');
+  // ReportCrash writes asynchronously; give it a moment to flush.
+  spawnSync('sleep', ['3']);
+  for (const dir of [
+    path.join(os.homedir(), 'Library', 'Logs', 'DiagnosticReports'),
+    '/Library/Logs/DiagnosticReports',
+  ]) {
+    try {
+      const reports = fs
+        .readdirSync(dir)
+        .filter((f) => f.endsWith('.ips'))
+        .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
+        .sort((a, b) => b.t - a.t);
+      if (reports.length === 0) continue;
+      const latest = reports[0].f;
+      console.log(
+        `probe crash-report: ${path.join(dir, latest)}\n${fs.readFileSync(path.join(dir, latest), 'utf-8').slice(0, 6000)}`,
+      );
       return;
+    } catch {
+      /* try next location */
     }
-    const latest = reports[0].f;
-    console.log(`probe crash-report: ${latest}\n${fs.readFileSync(path.join(dir, latest), 'utf-8').slice(0, 6000)}`);
-  } catch (e) {
-    console.log(`probe crash-report: unavailable (${e instanceof Error ? e.message : String(e)})`);
   }
+  console.log('probe crash-report: none');
 }
 
 async function main() {
@@ -179,7 +186,13 @@ async function main() {
       '--sentinel-fuse',
       'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
     ];
-    if (process.platform === 'darwin') postjectArgs.push('--macho-segment-name', 'NODE_SEA_SECTION');
+    if (process.platform === 'darwin') {
+      postjectArgs.push('--macho-segment-name', 'NODE_SEA_SECTION');
+      // Strip the signature up front: injected binaries segfault on this
+      // runner's macOS/Node (stage probes: uninjected copy runs, injected
+      // crashes) — postject's own signature-removal path is the suspect.
+      execFileSync('codesign', ['--remove-signature', exe], { stdio: 'inherit' });
+    }
     execFileSync(npx, postjectArgs, { stdio: 'inherit', shell: process.platform === 'win32', cwd: cliRoot });
 
     if (process.platform === 'darwin') {
@@ -201,11 +214,8 @@ async function main() {
         const shown =
           bin === 'otool'
             ? text
-                .split('\n')
-                .filter((line, idx, arr) => {
-                  const near = arr.slice(Math.max(0, idx - 2), idx + 5).some((l) => l.includes('NODE_SEA'));
-                  return near;
-                })
+                .split(/(?=Load command \d+)/)
+                .filter((block) => block.includes('NODE_SEA'))
                 .join('\n')
             : text.trim();
         console.log(`--- ${bin} ${args.join(' ')} ---\n${shown}`);
