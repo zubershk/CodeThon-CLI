@@ -476,6 +476,25 @@ export function canonicalPath(p: string): string {
   }
 }
 
+/**
+ * Path equivalence for worktree matching (#199): inode identity first
+ * (immune to symlink / 8.3-short-name / case differences between git's
+ * reported paths and caller-supplied ones), then resolved-string
+ * comparison (case-insensitive on win32 only).
+ */
+export function samePath(a: string, b: string): boolean {
+  try {
+    const sa = fs.statSync(a);
+    const sb = fs.statSync(b);
+    if (sa.dev === sb.dev && sa.ino !== 0 && sa.ino === sb.ino) return true;
+  } catch {
+    /* fall through to string comparison */
+  }
+  const ra = path.resolve(a);
+  const rb = path.resolve(b);
+  return process.platform === 'win32' ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+}
+
 /** One parsed `git worktree list --porcelain` entry (#199). */
 export interface WorktreeInfo {
   path: string;
@@ -1325,12 +1344,8 @@ export class ToolExecutor {
     if (!targetPath) {
       return { id: call.id, tool: call.tool, output: '', error: `unknown worktree: ${name || explicitPath}` };
     }
-    const resolvedTarget = canonicalPath(targetPath);
     const mainWorktree = worktrees[0];
-    if (
-      resolvedTarget === canonicalPath(this.projectRoot) ||
-      (mainWorktree && resolvedTarget === canonicalPath(mainWorktree.path))
-    ) {
+    if (samePath(targetPath, this.projectRoot) || (mainWorktree && samePath(targetPath, mainWorktree.path))) {
       return { id: call.id, tool: call.tool, output: '', error: 'cannot remove the main worktree' };
     }
     const args = ['worktree', 'remove'];

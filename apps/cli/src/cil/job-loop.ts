@@ -6,7 +6,14 @@ import { estimateTokens } from '../llm/token-counter';
 import { ContextManager, estimateMessagesTokens } from '../context/context-manager';
 import type { ProviderType } from '../llm/providers/index';
 import { execFileSync } from 'node:child_process';
-import { ToolExecutor, canonicalPath, parseWorktreeList, type TaskRequest, type TaskStatusRequest } from './tools';
+import {
+  ToolExecutor,
+  canonicalPath,
+  parseWorktreeList,
+  samePath,
+  type TaskRequest,
+  type TaskStatusRequest,
+} from './tools';
 import { McpToolManager } from '../mcp/mcp-manager';
 import type { McpServerConfig } from '../mcp/mcp-config';
 import { discoverAgentPresets, parseModelRef, type AgentPreset } from '../agents/agent-presets';
@@ -736,11 +743,11 @@ export class JobLoop {
           encoding: 'utf-8',
           timeout: 30_000,
         });
-        registered = parseWorktreeList(out).map((w) => canonicalPath(w.path));
+        registered = parseWorktreeList(out).map((w) => w.path);
       } catch {
         registered = [];
       }
-      if (!registered.includes(resolvedWorkdir)) {
+      if (!registered.some((registeredPath) => samePath(registeredPath, resolvedWorkdir))) {
         return {
           success: false,
           error: `workdir is not a registered worktree of this project: ${req.workdir}`,

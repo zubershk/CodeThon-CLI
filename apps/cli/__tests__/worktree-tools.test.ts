@@ -50,7 +50,7 @@ vi.mock('../src/llm/index', () => ({
 }));
 
 import { JobLoop } from '../src/cil/job-loop';
-import { ToolExecutor, getToolRegistration, isValidWorktreeName, parseWorktreeList } from '../src/cil/tools';
+import { ToolExecutor, getToolRegistration, isValidWorktreeName, parseWorktreeList, samePath } from '../src/cil/tools';
 
 const U: Usage = { promptTokens: 3, completionTokens: 2, totalTokens: 5 };
 
@@ -160,9 +160,10 @@ describe('worktree tools (#199)', () => {
     const result = await executor().execute({ id: '4', tool: 'worktree_list', args: {} });
     expect(result.error).toBeUndefined();
     const parsed = JSON.parse(result.output);
-    const paths = parsed.worktrees.map((w: any) => path.resolve(w.path));
-    // Git reports real paths (/private/var on macOS, long names on Windows).
-    expect(paths).toContain(fs.realpathSync(repo));
+    const paths = parsed.worktrees.map((w: any) => w.path);
+    // Git reports real paths (/private/var on macOS, long names on Windows);
+    // equivalence is by inode, not string form.
+    expect(paths.some((p: string) => samePath(p, repo))).toBe(true);
     expect(parsed.worktrees.some((w: any) => w.branch === 'feat-x')).toBe(true);
   }, 60_000);
 
