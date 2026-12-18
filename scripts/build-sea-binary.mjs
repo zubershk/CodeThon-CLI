@@ -13,8 +13,11 @@
  *
  * Platform notes (per ADR 0003): injection is per-platform — run this
  * on each target OS (CI matrix: windows/ubuntu/macos runners, Node 22).
- * Requires: root `npm ci` (tsup), Node >= 20 (current LTS recommended;
- * Node 22 macOS-arm64 SEA binaries segfault on current runners).
+ * Requires: root `npm ci` (tsup), Node >= 20 (22 LTS in CI).
+ * macOS note: the injection segment must be named NODE_SEA — that is
+ * the literal macho_segment_name Node's SEA loader looks up
+ * (src/node_sea.cc); NODE_SEA_SECTION (older docs) yields a null blob
+ * and a startup SIGSEGV in SeaDeserializer.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -72,42 +75,6 @@ writes SHA256SUMS next to it. Default output dir: <repo>/dist-sea.`;
 
 function sha256File(file) {
   return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-}
-
-/** Non-throwing probe run; logs one result line for stage isolation. */
-function probeRun(label, file, args) {
-  const r = spawnSync(file, args, { encoding: 'utf-8', timeout: 30_000 });
-  console.log(
-    `probe ${label}: status=${r.status} signal=${r.signal ?? '-'} out=${String(r.stdout ?? '').trim().slice(0, 80)} err=${String(r.stderr ?? '').trim().slice(0, 120)}`,
-  );
-  return r;
-}
-
-/** Dump the newest macOS crash report (.ips), if one exists. */
-function dumpCrashReport() {
-  // ReportCrash writes asynchronously; give it a moment to flush.
-  spawnSync('sleep', ['3']);
-  for (const dir of [
-    path.join(os.homedir(), 'Library', 'Logs', 'DiagnosticReports'),
-    '/Library/Logs/DiagnosticReports',
-  ]) {
-    try {
-      const reports = fs
-        .readdirSync(dir)
-        .filter((f) => f.endsWith('.ips'))
-        .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
-        .sort((a, b) => b.t - a.t);
-      if (reports.length === 0) continue;
-      const latest = reports[0].f;
-      console.log(
-        `probe crash-report: ${path.join(dir, latest)}\n${fs.readFileSync(path.join(dir, latest), 'utf-8').slice(0, 6000)}`,
-      );
-      return;
-    } catch {
-      /* try next location */
-    }
-  }
-  console.log('probe crash-report: none');
 }
 
 async function main() {
@@ -174,7 +141,6 @@ async function main() {
     fs.mkdirSync(outDir, { recursive: true });
     const exe = path.join(outDir, name);
     fs.copyFileSync(process.execPath, exe);
-    if (process.platform === 'darwin') probeRun('plain-copy (uninjected)', exe, ['--version']);
 
     const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
     const postjectArgs = [
@@ -187,49 +153,17 @@ async function main() {
       '--sentinel-fuse',
       'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
     ];
-    if (process.platform === 'darwin') {
-      postjectArgs.push('--macho-segment-name', 'NODE_SEA_SECTION');
-      // Strip the signature up front: injected binaries segfault on this
-      // runner's macOS/Node (stage probes: uninjected copy runs, injected
-      // crashes) — postject's own signature-removal path is the suspect.
-      execFileSync('codesign', ['--remove-signature', exe], { stdio: 'inherit' });
-    }
+    // Node's loader uses macho_segment_name "NODE_SEA" (src/node_sea.cc).
+    if (process.platform === 'darwin') postjectArgs.push('--macho-segment-name', 'NODE_SEA');
     execFileSync(npx, postjectArgs, { stdio: 'inherit', shell: process.platform === 'win32', cwd: cliRoot });
 
     if (process.platform === 'darwin') {
-      const injectedProbe = probeRun('injected-unsigned', exe, ['--version']);
-      if (injectedProbe.status !== 0) {
-        // Crash forensics: backtrace under lldb (CI writes no .ips reports).
-        const lldb = spawnSync('lldb', ['--batch', '-o', 'run', '-o', 'bt all', '--', exe, '--version'], {
-          encoding: 'utf-8',
-          timeout: 120_000,
-        });
-        const text = `${lldb.stdout ?? ''}${lldb.stderr ?? ''}`;
-        console.log(`probe lldb backtrace:\n${text.slice(-6000)}`);
-      }
       // postject invalidates the Mach-O signature, so the binary must be
       // (ad-hoc) re-signed to launch under Gatekeeper. Real Developer ID
       // signing + notarization is #184.
       execFileSync('codesign', ['--force', '--sign', '-', exe], { stdio: 'inherit' });
       execFileSync('codesign', ['--verify', '--verbose=2', exe], { stdio: 'inherit' });
       console.log('ad-hoc codesigned (macOS)');
-      // Mach-O diagnostics (informational; smoke below is the gate).
-      for (const [bin, args] of [
-        ['file', [exe]],
-        ['codesign', ['-dvv', exe]],
-        ['otool', ['-l', exe]],
-      ]) {
-        const diag = spawnSync(bin, args, { encoding: 'utf-8' });
-        const text = `${diag.stdout ?? ''}${diag.stderr ?? ''}`;
-        const shown =
-          bin === 'otool'
-            ? text
-                .split(/(?=Load command \d+)/)
-                .filter((block) => block.includes('NODE_SEA'))
-                .join('\n')
-            : text.trim();
-        console.log(`--- ${bin} ${args.join(' ')} ---\n${shown}`);
-      }
     }
 
     // Smoke the injected binary (bare home, like CI).
@@ -243,7 +177,6 @@ async function main() {
       ]
         .filter(Boolean)
         .join(' ');
-      if (process.platform === 'darwin') dumpCrashReport();
       throw new Error(
         `SEA smoke failed (exit ${smoke.status})${detail ? ` (${detail})` : ''}: ${String(smoke.stdout).trim()} != ${version}`,
       );
