@@ -5,12 +5,46 @@ export interface ClientEvent {
   [key: string]: any;
 }
 
+export interface AgentCreateInput {
+  name: string;
+  prompt: string;
+  dependsOn?: string[];
+  agent?: string;
+  maxIterations?: number;
+}
+
+export interface AgentsApi {
+  create(input: AgentCreateInput): Promise<any>;
+  list(): Promise<{ agents: any[] }>;
+  get(name: string): Promise<any>;
+  message(name: string, text: string): Promise<any>;
+}
+
+export interface BlackboardApi {
+  set(key: string, value: string): Promise<any>;
+  list(): Promise<{ notes: Record<string, string> }>;
+}
+
 export interface Client {
   execute(goal: string, onEvent?: (event: ClientEvent) => void): Promise<JobResult>;
+  agents: AgentsApi;
+  blackboard: BlackboardApi;
 }
 
 export function createClient(baseUrl: string): Client {
   const base = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
+
+  async function request<T>(method: 'GET' | 'POST', pathname: string, body?: unknown): Promise<T> {
+    const res = await fetch(`${base}${pathname}`, {
+      method,
+      ...(body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+    });
+    const parsed = (await res.json().catch(() => ({}))) as T & { error?: string };
+    if (!res.ok && res.status !== 400) {
+      throw new Error(`${method} ${pathname} failed: HTTP ${res.status}${parsed.error ? ` (${parsed.error})` : ''}`);
+    }
+    return parsed;
+  }
 
   async function execute(goal: string, onEvent?: (event: ClientEvent) => void): Promise<JobResult> {
     const res = await fetch(`${base}/execute?goal=${encodeURIComponent(goal)}`);
@@ -18,7 +52,6 @@ export function createClient(baseUrl: string): Client {
       throw new Error(`execute failed: HTTP ${res.status}`);
     }
     const text = await res.text();
-    console.log('[DEBUG client.execute]', goal, JSON.stringify(text));
     let result: JobResult | null = null;
     const events = text
       .split('\n\n')
@@ -40,5 +73,17 @@ export function createClient(baseUrl: string): Client {
     return result;
   }
 
-  return { execute };
+  const agents: AgentsApi = {
+    create: (input) => request('POST', '/agents', input),
+    list: () => request('GET', '/agents'),
+    get: (name) => request('GET', `/agents/${encodeURIComponent(name)}`),
+    message: (name, text) => request('POST', `/agents/${encodeURIComponent(name)}/message`, { message: text }),
+  };
+
+  const blackboard: BlackboardApi = {
+    set: (key, value) => request('POST', '/blackboard', { key, value }),
+    list: () => request('GET', '/blackboard'),
+  };
+
+  return { execute, agents, blackboard };
 }

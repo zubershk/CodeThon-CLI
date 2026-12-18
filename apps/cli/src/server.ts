@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { JobLoop } from './cil/job-loop';
+import { AgentOrchestrator, augmentPromptWithDependencies } from './cil/agent-orchestrator';
 
 export interface ServerHandle {
   server: http.Server;
@@ -18,6 +19,11 @@ function readBody(req: http.IncomingMessage): Promise<string> {
 
 function sendEvent(res: http.ServerResponse, obj: any) {
   res.write(`data: ${JSON.stringify(obj)}\n\n`);
+}
+
+function sendJson(res: http.ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(body));
 }
 
 function streamExecute(res: http.ServerResponse, goal: string) {
@@ -45,6 +51,26 @@ function streamExecute(res: http.ServerResponse, goal: string) {
 }
 
 export function createServer() {
+  // SSE subscribers for the supervisor lifecycle stream (#221).
+  const subscribers = new Set<http.ServerResponse>();
+  const broadcast = (event: unknown) => {
+    for (const subscriber of subscribers) {
+      try {
+        sendEvent(subscriber, event);
+      } catch {
+        subscribers.delete(subscriber);
+      }
+    }
+  };
+  const orchestrator = new AgentOrchestrator({
+    launch: async (spec, dependencies) => {
+      const loop = new JobLoop(process.cwd(), spec.maxIterations ?? 12, false, false, false, {}, {});
+      const result = await loop.execute(augmentPromptWithDependencies(spec.prompt, dependencies));
+      return { success: result.success, summary: result.summary };
+    },
+    onEvent: (event) => broadcast({ type: 'agent', ...event }),
+  });
+
   const server = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     if (req.method === 'OPTIONS') {
@@ -53,6 +79,7 @@ export function createServer() {
       return;
     }
     const url = new URL(req.url ?? '', `http://${req.headers.host ?? 'localhost'}`);
+    const segments = url.pathname.split('/').filter(Boolean);
 
     if (url.pathname === '/health') {
       res.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -77,6 +104,98 @@ export function createServer() {
       }
       streamExecute(res, goal);
       return;
+    }
+
+    // Orchestration API (#221).
+    if (url.pathname === '/events' && req.method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      });
+      res.write(': subscribed\n\n');
+      subscribers.add(res);
+      req.on('close', () => subscribers.delete(res));
+      return;
+    }
+
+    if (segments[0] === 'agents') {
+      if (segments.length === 1) {
+        if (req.method === 'GET') {
+          sendJson(res, 200, { agents: orchestrator.list() });
+          return;
+        }
+        if (req.method === 'POST') {
+          let body: any = {};
+          try {
+            body = JSON.parse(await readBody(req));
+          } catch {
+            sendJson(res, 400, { ok: false, error: 'invalid JSON body' });
+            return;
+          }
+          if (typeof body?.prompt !== 'string' || !body.prompt.trim()) {
+            sendJson(res, 400, { ok: false, error: 'prompt is required' });
+            return;
+          }
+          const registered = orchestrator.register({
+            name: typeof body.name === 'string' ? body.name : '',
+            prompt: body.prompt,
+            dependsOn: Array.isArray(body.dependsOn)
+              ? body.dependsOn.filter((d: unknown) => typeof d === 'string')
+              : undefined,
+            agent: typeof body.agent === 'string' ? body.agent : undefined,
+            maxIterations: typeof body.maxIterations === 'number' ? body.maxIterations : undefined,
+          });
+          sendJson(res, registered.ok ? 200 : 400, registered);
+          return;
+        }
+      }
+      const name = segments[1] ? decodeURIComponent(segments[1]) : '';
+      if (segments.length === 2 && req.method === 'GET') {
+        const state = orchestrator.get(name);
+        if (!state) {
+          sendJson(res, 404, { error: `unknown agent "${name}"` });
+          return;
+        }
+        sendJson(res, 200, state);
+        return;
+      }
+      if (segments[2] === 'message' && req.method === 'POST') {
+        let body: any = {};
+        try {
+          body = JSON.parse(await readBody(req));
+        } catch {
+          sendJson(res, 400, { ok: false, error: 'invalid JSON body' });
+          return;
+        }
+        const message = typeof body?.message === 'string' ? body.message : '';
+        if (!message.trim()) {
+          sendJson(res, 400, { ok: false, error: 'message is required' });
+          return;
+        }
+        const posted = orchestrator.postMessage(name, message, 'api');
+        sendJson(res, posted.ok ? 200 : 400, posted);
+        return;
+      }
+    }
+
+    if (url.pathname === '/blackboard') {
+      if (req.method === 'GET') {
+        sendJson(res, 200, { notes: orchestrator.blackboardAll() });
+        return;
+      }
+      if (req.method === 'POST') {
+        let body: any = {};
+        try {
+          body = JSON.parse(await readBody(req));
+        } catch {
+          sendJson(res, 400, { ok: false, error: 'invalid JSON body' });
+          return;
+        }
+        const set = orchestrator.blackboardSet(String(body?.key ?? ''), String(body?.value ?? ''));
+        sendJson(res, set.ok ? 200 : 400, set);
+        return;
+      }
     }
 
     res.writeHead(404, { 'Content-Type': 'text/plain' });
