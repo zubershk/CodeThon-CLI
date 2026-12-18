@@ -29,10 +29,11 @@ function captureConsoleLog(fn: () => void): string {
 }
 
 describe('help text honesty (#109)', () => {
-  it('categorized help lists --print and describes --tui as the no-op it is', () => {
+  it('categorized help lists --print and describes --tui as the opt-in renderer it is', () => {
     const text = captureConsoleLog(() => showCategorizedHelp());
     expect(text).toContain('--print');
-    expect(text).toContain('no-op');
+    expect(text).toContain('fullscreen execute renderer (opt-in');
+    expect(text).not.toContain('no-op');
     expect(text).not.toContain('terminal workspace when supported');
     expect(text).not.toContain('execution workspace');
   });
@@ -119,6 +120,13 @@ describe('README honesty guards (#109)', () => {
     expect(index).toContain("process.env.CODETHON_DEBUG = '1'");
     expect(index).not.toContain('force the terminal workspace');
     expect(index).not.toContain('opening the OLED workspace');
+  });
+
+  it('ct help flag copy matches behavior (--tui is not a no-op)', () => {
+    const help = readRepo('apps/cli/src/utils/help.ts');
+    expect(help).toContain('fullscreen execute renderer (opt-in');
+    expect(help).not.toContain('accepted for compatibility');
+    expect(help).not.toContain('always scrollback');
   });
 });
 
