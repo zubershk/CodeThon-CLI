@@ -497,6 +497,8 @@ export class JobLoop {
   private backgroundSubagents = new Map<string, BackgroundSubagentEntry>();
   /** Supervisor for named, dependency-ordered agents (#219), created on first use. */
   private orchestrator: AgentOrchestrator | null = null;
+  /** Running child loops by supervisor agent name (#220), for message delivery. */
+  private readonly orchestratorChildren = new Map<string, JobLoop>();
   private backgroundCompletionQueue: string[] = [];
   private loopFinished = false;
   private readonly shadowSnapshots?: GitShadowSnapshots;
@@ -633,6 +635,8 @@ export class JobLoop {
         ].join('\n');
         this.backgroundCompletionQueue.push(text);
       },
+      // Supervisor access for messaging/blackboard tools (#220).
+      () => this.ensureOrchestrator(),
     );
     // Plan mode (#198): a read-only preset constrains this loop's executor.
     if (options.agentPreset?.readonly) this.executor.readOnly = true;
@@ -915,12 +919,26 @@ export class JobLoop {
     if (!this.orchestrator) {
       this.orchestrator = new AgentOrchestrator({
         launch: (spec, dependencies) =>
-          this.runSubagent({
-            prompt: augmentPromptWithDependencies(spec.prompt, dependencies),
-            agent: spec.agent,
-            maxIterations: spec.maxIterations,
-            title: spec.name,
-          }),
+          this.runSubagent(
+            {
+              prompt: augmentPromptWithDependencies(spec.prompt, dependencies),
+              agent: spec.agent,
+              maxIterations: spec.maxIterations,
+              title: spec.name,
+            },
+            {
+              onChildCreated: (child) => {
+                this.orchestratorChildren.set(spec.name, child);
+              },
+            },
+          ),
+        // Messages to running agents ride the existing steering queue (#220).
+        deliver: (name, text) => {
+          const child = this.orchestratorChildren.get(name);
+          if (!child) return false;
+          child.enqueueSteering(text);
+          return true;
+        },
         onEvent: (event) => {
           if (event.kind === 'completed') {
             this.onSubagentEvent?.({

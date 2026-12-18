@@ -101,6 +101,34 @@ describe('supervisor through the loop (#219)', () => {
     expect(captured).toContain('ghost');
   }, 30_000);
 
+  it('agent_message queues for a pending agent; blackboard write/read round-trips', async () => {
+    mockState.turns = [
+      {
+        toolCall: {
+          id: '1',
+          tool: 'task',
+          args: { name: 'child', prompt: 'do work', dependsOn: ['ghost'] },
+        },
+        usage: U,
+      },
+      { toolCall: { id: '2', tool: 'agent_message', args: { name: 'child', message: 'status?' } }, usage: U },
+      { toolCall: { id: '3', tool: 'blackboard_write', args: { key: 'schema', value: 'users(id,email)' } }, usage: U },
+      { toolCall: { id: '4', tool: 'blackboard_read', args: { key: 'schema' } }, usage: U },
+      { toolCall: { id: '5', tool: 'write_file', args: { path: 'out.txt', content: 'hi' } }, usage: U },
+      { toolCall: { id: '6', tool: 'run_command', args: { command: 'node --version' } }, usage: U },
+      { content: 'DONE: parent finished', usage: U },
+    ];
+    const result = await new JobLoop(project, 10, false, false, false, {}, {}).execute(
+      'build the supervisor demo and create out.txt',
+    );
+    expect(result.success).toBe(true);
+    const captured = allCaptured();
+    // Queued, not delivered: the agent is still pending on its dependency.
+    expect(captured).toContain('"delivered":false');
+    expect(captured).toContain('"ok":true');
+    expect(captured).toContain('users(id,email)');
+  }, 30_000);
+
   it('duplicate agent names are refused with a structured error', async () => {
     mockState.turns = [
       { toolCall: { id: '1', tool: 'task', args: { name: 'dup', prompt: 'x', dependsOn: ['ghost'] } }, usage: U },

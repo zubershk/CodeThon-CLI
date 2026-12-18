@@ -10,6 +10,7 @@ import type { McpToolManager } from '../mcp/mcp-manager';
 import { formatFileAfterEdit, type FormatterConfig } from '../utils/formatters';
 import { diagnosticsAuto, formatIssueSummary, loadDiagnosticsSection, runDiagnostics } from '../utils/diagnostics';
 import { getFormatterConfig } from '../utils/config';
+import type { AgentOrchestrator } from './agent-orchestrator';
 
 /** LLM-supplied command timeouts are untrusted input: default 30s, clamp to [1s, 300s]. */
 export function clampCommandTimeout(value: unknown): number {
@@ -303,6 +304,30 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
     },
   },
   {
+    name: 'agent_message',
+    description:
+      'Send a message to a supervisor agent by name (#219/#220). Running agents receive it at their next step; pending agents queue it. Returns {ok, delivered}.',
+    parameters: {
+      name: { type: 'string', description: 'Supervisor agent name' },
+      message: { type: 'string', description: 'Message text' },
+    },
+  },
+  {
+    name: 'blackboard_write',
+    description: 'Write a shared note for this run’s agents (orchestration blackboard).',
+    parameters: {
+      key: { type: 'string', description: 'Note key' },
+      value: { type: 'string', description: 'Note value' },
+    },
+  },
+  {
+    name: 'blackboard_read',
+    description: 'Read a shared blackboard note by key, or list every note when key is omitted.',
+    parameters: {
+      key: { type: 'string', description: 'Optional note key' },
+    },
+  },
+  {
     name: 'patch',
     description:
       'Apply a multi-file patch atomically: *** Begin Patch with Add File (+lines), Update File (@@ hunks of context/-removed/+added lines; old text must match exactly once per hunk), and Delete File sections. Every file validates before any write — a bad hunk changes nothing.',
@@ -360,6 +385,9 @@ const REQUIRED_PARAMS: Record<string, string[]> = {
   diagnostics: [],
   patch: ['patchText'],
   execute: ['code'],
+  agent_message: ['name', 'message'],
+  blackboard_write: ['key', 'value'],
+  blackboard_read: [],
   worktree_create: ['name'],
   worktree_list: [],
   worktree_remove: [],
@@ -405,6 +433,9 @@ const TOOL_METADATA: Record<string, { label: string; permission: ToolPermission;
   diagnostics: { label: 'diagnostics', permission: 'execute', parallelSafe: false },
   patch: { label: 'patch files', permission: 'write', parallelSafe: false },
   execute: { label: 'execute JS', permission: 'interaction', parallelSafe: false },
+  agent_message: { label: 'agent message', permission: 'interaction', parallelSafe: false },
+  blackboard_write: { label: 'blackboard write', permission: 'write', parallelSafe: true },
+  blackboard_read: { label: 'blackboard read', permission: 'read', parallelSafe: true },
   worktree_create: { label: 'worktree create', permission: 'write', parallelSafe: false },
   worktree_list: { label: 'worktree list', permission: 'read', parallelSafe: true },
   worktree_remove: { label: 'worktree remove', permission: 'write', parallelSafe: false },
@@ -669,6 +700,8 @@ export class ToolExecutor {
   private readonly diagnosticsConfig?: unknown;
   private readonly taskStatusRunner?: TaskStatusRunner;
   private readonly onBackgroundCommandDone?: BackgroundCommandDoneHandler;
+  /** Lazily provides the loop's agent supervisor (#220) for messaging/blackboard tools. */
+  private readonly getOrchestrator?: () => AgentOrchestrator;
   /** Background commands launched by this executor (#196), by commandId. */
   private readonly backgroundCommands = new Map<string, BackgroundCommandEntry>();
 
@@ -683,6 +716,7 @@ export class ToolExecutor {
     diagnosticsConfig?: unknown,
     taskStatusRunner?: TaskStatusRunner,
     onBackgroundCommandDone?: BackgroundCommandDoneHandler,
+    getOrchestrator?: () => AgentOrchestrator,
   ) {
     this.projectRoot = path.resolve(projectRoot);
     this.askMode = askMode;
@@ -694,6 +728,52 @@ export class ToolExecutor {
     this.diagnosticsConfig = diagnosticsConfig;
     this.taskStatusRunner = taskStatusRunner;
     this.onBackgroundCommandDone = onBackgroundCommandDone;
+    this.getOrchestrator = getOrchestrator;
+  }
+
+  /** Supervisor for this run, or undefined when the loop has none (#220). */
+  private orchestratorOrError(call: ToolCall): AgentOrchestrator | ToolResult {
+    const orchestrator = this.getOrchestrator?.();
+    if (orchestrator) return orchestrator;
+    return {
+      id: call.id,
+      tool: call.tool,
+      output: JSON.stringify({ ok: false, error: 'orchestration unavailable: no supervisor in this loop' }),
+    };
+  }
+
+  private async agentMessageTool(call: ToolCall): Promise<ToolResult> {
+    const name = this.stringArg(call, ['name']);
+    const message = this.stringArg(call, ['message', 'text']);
+    if (!name || !message) {
+      return this.missingArg(call, 'name and message', '{"name":"child","message":"status?"}');
+    }
+    const orchestrator = this.orchestratorOrError(call);
+    if (!('postMessage' in orchestrator)) return orchestrator;
+    const result = orchestrator.postMessage(name, message, 'agent');
+    return { id: call.id, tool: call.tool, output: JSON.stringify(result) };
+  }
+
+  private async blackboardWriteTool(call: ToolCall): Promise<ToolResult> {
+    const key = this.stringArg(call, ['key']);
+    const value = this.stringArg(call, ['value']);
+    if (!key || !value) {
+      return this.missingArg(call, 'key and value', '{"key":"schema","value":"users(id,email)"}');
+    }
+    const orchestrator = this.orchestratorOrError(call);
+    if (!('blackboardSet' in orchestrator)) return orchestrator;
+    const result = orchestrator.blackboardSet(key, value);
+    return { id: call.id, tool: call.tool, output: JSON.stringify(result) };
+  }
+
+  private async blackboardReadTool(call: ToolCall): Promise<ToolResult> {
+    const key = this.stringArg(call, ['key']);
+    const orchestrator = this.orchestratorOrError(call);
+    if (!('blackboardAll' in orchestrator)) return orchestrator;
+    const output = key
+      ? JSON.stringify({ key, value: orchestrator.blackboardGet(key) ?? null })
+      : JSON.stringify({ notes: orchestrator.blackboardAll() });
+    return { id: call.id, tool: call.tool, output };
   }
 
   /**
@@ -791,6 +871,9 @@ export class ToolExecutor {
       diagnostics: (call) => this.diagnosticsTool(call),
       patch: (call) => this.patchTool(call),
       execute: (call) => this.executeTool(call),
+      agent_message: (call) => this.agentMessageTool(call),
+      blackboard_write: (call) => this.blackboardWriteTool(call),
+      blackboard_read: (call) => this.blackboardReadTool(call),
       worktree_create: (call) => this.worktreeCreate(call),
       worktree_list: (call) => this.worktreeList(call),
       worktree_remove: (call) => this.worktreeRemove(call),
