@@ -151,11 +151,27 @@ async function main() {
     if (process.platform === 'darwin') postjectArgs.push('--macho-segment-name', 'NODE_SEA_SECTION');
     execFileSync(npx, postjectArgs, { stdio: 'inherit', shell: process.platform === 'win32', cwd: cliRoot });
 
+    if (process.platform === 'darwin') {
+      // postject invalidates the Mach-O signature; macOS SIGKILLs the
+      // binary on launch until it is (ad-hoc) re-signed. Preserve the
+      // original entitlements/flags so Node keeps its capabilities.
+      // Real Developer ID signing + notarization is #184.
+      execFileSync(
+        'codesign',
+        ['--sign', '-', '--force', '--preserve-metadata=entitlements,requirements,flags,library', exe],
+        { stdio: 'inherit' },
+      );
+      console.log('ad-hoc codesigned (macOS)');
+    }
+
     // Smoke the injected binary (bare home, like CI).
     const smokeEnv = { ...process.env, CODETHON_HOME: path.join(work, 'home') };
     const smoke = spawnSync(exe, ['--version'], { encoding: 'utf-8', env: smokeEnv, cwd: work, timeout: 60_000 });
     if (smoke.status !== 0 || String(smoke.stdout).trim() !== version) {
-      throw new Error(`SEA smoke failed (exit ${smoke.status}): ${String(smoke.stdout).trim()} != ${version}`);
+      const detail = smoke.error ? ` (${smoke.error.message})` : '';
+      throw new Error(
+        `SEA smoke failed (exit ${smoke.status})${detail}: ${String(smoke.stdout).trim()} != ${version}`,
+      );
     }
     console.log(`sea --version: ${version}`);
 
