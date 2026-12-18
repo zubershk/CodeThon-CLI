@@ -8,7 +8,9 @@ export default defineConfig({
   dts: false,
   sourcemap: true,
   minify: true,
-  splitting: false,
+  // Chunk splitting keeps lazily-imported commands (and their heavy deps)
+  // out of the startup path; dist/index.js stays the bin entry.
+  splitting: true,
   loader: {
     '.txt': 'text',
   },
