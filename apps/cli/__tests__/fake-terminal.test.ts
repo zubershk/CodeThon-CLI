@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeTerminal, normalizeForSnapshot, tick } from './helpers/fake-terminal';
 import { ScrollbackPresenter } from '../src/tui/scrollback-presenter';
 import { AgentRuntime } from '../src/runtime/agent-runtime';
@@ -82,26 +82,27 @@ describe('FakeTerminal harness (#108)', () => {
     const terminal = new FakeTerminal();
     const { rl, keypresses, lines } = terminal.attachReadline();
     try {
+      // Condition-based waits (not tick counts): readline processes
+      // keypresses asynchronously, so fixed tick budgets race under load.
       terminal.writeInput('abc');
-      await tick(3);
+      await vi.waitFor(() => expect(keypresses.length).toBeGreaterThanOrEqual(3));
       terminal.writeInput('\x1b[D'); // left arrow
-      await tick(3);
-      expect(keypresses.some((k) => k.name === 'left')).toBe(true);
+      await vi.waitFor(() => expect(keypresses.some((k) => k.name === 'left')).toBe(true));
 
+      const beforeX = keypresses.length;
       terminal.writeInput('X');
-      await tick(2);
+      await vi.waitFor(() => expect(keypresses.length).toBeGreaterThan(beforeX));
       terminal.writeInput('\r');
-      await tick(3);
-      expect(lines).toEqual(['abXc']);
+      await vi.waitFor(() => expect(lines).toEqual(['abXc']));
 
       // Bracketed paste: content arrives as inserted text, no submit
       // until an explicit Enter afterwards.
+      const beforePaste = keypresses.length;
       terminal.writeInput('\x1b[200~pasted text\x1b[201~');
-      await tick(3);
+      await vi.waitFor(() => expect(keypresses.length).toBeGreaterThan(beforePaste));
       expect(lines).toEqual(['abXc']);
       terminal.writeInput('\r');
-      await tick(3);
-      expect(lines).toEqual(['abXc', 'pasted text']);
+      await vi.waitFor(() => expect(lines).toEqual(['abXc', 'pasted text']));
     } finally {
       rl.close();
     }
