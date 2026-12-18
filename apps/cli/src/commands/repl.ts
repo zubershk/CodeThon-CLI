@@ -1097,7 +1097,7 @@ async function handleInput(input: string): Promise<void> {
               invocation.text,
               askMode,
               dryRunMode,
-              true,
+              false,
               undefined,
               { executionContext: invocation.executionContext, modelOverride: invocation.modelOverride },
             ]);
@@ -1203,7 +1203,7 @@ async function handleInput(input: string): Promise<void> {
             args.join(' '),
             askMode,
             dryRunMode,
-            true,
+            false,
             undefined,
             {
               agentPreset: preset,
@@ -1254,7 +1254,7 @@ async function handleInput(input: string): Promise<void> {
           mention.rest,
           askMode,
           dryRunMode,
-          true,
+          false,
           undefined,
           {
             agentPreset: mention.preset,

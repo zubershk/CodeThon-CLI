@@ -79,7 +79,7 @@ builder workflow is `/init`, `/plan`, `/execute`, `/analyze`, and `/profile`.
 
 ## Execute Controls
 
-`/execute <goal>` runs in terminal scrollback (no fullscreen mode): the live
+`/execute <goal>` runs in terminal scrollback by default (opt into the alt-screen fullscreen renderer with `CODETHON_TUI=fullscreen` or `--tui`; ADR 0004): the live
 trace, tool activity, and final completion receipt print as ordinary lines you
 can scroll back through. While a run is active:
 
@@ -302,7 +302,9 @@ abort). This is deliberately not an LSP client.
 
 ## Display, Output Modes, And Environment
 
-Output is scrollback-only (there is no fullscreen mode). Degradation is
+Output is scrollback by default; `CODETHON_TUI=fullscreen` (or `--tui`) opts
+into the alt-screen fullscreen renderer for execute runs (receipt still
+left in scrollback, ADR 0004). Degradation is
 resolved once per surface, in this precedence: screen-reader mode and
 `TERM=dumb` disable color and motion outright; `FORCE_COLOR` (not `0`/`false`)
 re-enables color over `NO_COLOR` and non-TTY; otherwise color requires a TTY
@@ -330,12 +332,13 @@ command because the palette is config, not a mode.
 | `CODETHON_MODEL_SUPPORTS_TOOLS=0\|1` | Force tool-calling capability for custom models |
 | `CODETHON_MODEL_CATALOG_URL` | External catalog URL for `ct model sync` (default `https://models.dev/api.json`) |
 | `CODETHON_MODEL_SUPPORTS_IMAGES=0\|1` | Force image-input capability for custom models (wins over the registry flag; unset = registry) |
-| `--tui` / `--no-tui` | Accepted for script compatibility; both are no-ops (output is always scrollback) |
+| `CODETHON_TUI=fullscreen` / `--tui` | Opt-in fullscreen execute renderer (alt-screen; completion receipt left in scrollback). Never in `--print` mode. Default: scrollback |
+| `--no-tui` | Force scrollback output (the default) |
 
-Legacy variables `CODETHON_FULLSCREEN`, `CODETHON_TUI`, and
-`CODETHON_COMMAND_WORKSPACE` have no effect (the fullscreen/workspace surfaces
-they gated were removed); setting them is harmless but ignored.
-(`CODETHON_THEME` is no longer legacy — see the table above.)
+Legacy variables `CODETHON_FULLSCREEN` and `CODETHON_COMMAND_WORKSPACE`
+have no effect (the workspace surface they gated was removed); setting them
+is harmless but ignored. (`CODETHON_TUI` and `CODETHON_THEME` are no longer
+legacy — see the table above.)
 
 ## Extensibility
 

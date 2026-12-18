@@ -1,6 +1,6 @@
-# ADR 0004: Fullscreen renderer — measured but not adopted (pending)
+# ADR 0004: Fullscreen renderer — adopted as opt-in (#201)
 
-- Status: Proposed (spike evidence only; no verdict recorded yet)
+- Status: Accepted (adopt as opt-in, 2026-12-18 — see Verdict below; supersedes the Proposed spike status)
 - Date: 2026-12-17
 - Baseline: `main` @ `fd09324`, Windows 10 (AMD64), Node 22.24.0. Prototype: `apps/cli/src/tui/fullscreen-prototype.ts` + `__tests__/fullscreen-prototype.test.ts` (committed with this ADR, NOT imported anywhere).
 - Tracking: epic #159 (gap 12); spike #171 (child slice of #159).
@@ -58,3 +58,21 @@ Rollback criteria: if the verdict is "reject", delete `fullscreen-prototype.ts` 
 ## Rollout
 
 ADR #171 (this file) → verdict (adopt/adapt/reject as a superseding entry or amendment) → follow-up slice if adopted (wire-in + missing surfaces). Until the verdict lands, `fullscreen-prototype.ts` stays uncommitted-to-production (it is committed to git only as spike evidence, and nothing imports it).
+
+## Verdict — adopted as opt-in (2026-12-18, #201)
+
+**Option 3 (adopt as opt-in) is accepted.** Reasoning: the prototype
+proved the shared seams (DisplayContext, RuntimeEvent,
+ApprovalPort, display modes) carry a fullscreen surface at ~270
+lines with the ADR 0001 guarantees intact (receipt survives in
+scrollback, screen-reader/plain degraded paths emit zero ESC/box
+drawing, alt-screen entered/exited exactly once per run). The
+scrollback presenter remains the default everywhere; fullscreen
+engages only via `CODETHON_TUI=fullscreen` or an explicit `--tui`
+flag, and never in `--print` mode (stdout contract). Known deferred
+surfaces from the spike (milestone panel, inline-diff drawer
+wiring, resize listener) stay deferred — the opt-in renderer is
+honest about being a spatial view of the same event stream, not a
+second product. Rollback: unset the env/flag; no other surface
+changes. Implemented in #201 (`shouldUseFullscreenPresenter` gate
+in execute.ts; CLI `--tui` now honest: explicit flag only).

@@ -11,6 +11,7 @@ import type { SessionMeta, SessionStatus } from '../sessions/session-store';
 import { canonicalProjectKey } from '../utils/config';
 import { CliApprovalPort, type ApprovalPort, type ApprovalPortRequest } from '../utils/approval-port';
 import type { ScrollbackPresenter } from '../tui/scrollback-presenter';
+import type { FullscreenPrototypePresenter } from '../tui/fullscreen-prototype';
 import { SessionManager } from '../sessions/session-manager';
 import type { JobResult, JobStatus } from '../cil/job-loop';
 import type { ToolCall, ToolResult } from '../cil/tools';
@@ -36,7 +37,7 @@ export class AgentRuntime {
   readonly sessionMeta: SessionMeta;
   readonly meta: ExecutionRunMeta;
   readonly approvalPort: ApprovalPort = new AgentRuntimeApprovalPort(this);
-  private presenter: ScrollbackPresenter | null = null;
+  private presenter: ScrollbackPresenter | FullscreenPrototypePresenter | null = null;
   private inputArbiterAttached = false;
   private approvalQueue: PendingApproval[] = [];
 
@@ -233,7 +234,7 @@ export class AgentRuntime {
     }
   }
 
-  attachPresenter(presenter: ScrollbackPresenter | null): void {
+  attachPresenter(presenter: ScrollbackPresenter | FullscreenPrototypePresenter | null): void {
     this.presenter = presenter;
   }
 

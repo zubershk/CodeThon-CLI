@@ -128,8 +128,8 @@ program
   .option('-p, --print', '--print mode (execute/build): progress to stderr, final summary only to stdout')
   .option('-a, --ask', 'require approval before running commands or modifying files')
   .option('-n, --dry-run', 'show what would be done without making changes')
-  .option('--tui', 'accepted for compatibility (no-op: execute output is always scrollback)')
-  .option('--no-tui', 'scrollback-safe line output (the default, always on)')
+  .option('--tui', 'fullscreen execute renderer (opt-in; or set CODETHON_TUI=fullscreen)')
+  .option('--no-tui', 'scrollback output (the default)')
   .option('--continue', 'resume the most recent REPL session')
   .option('--resume <session-id>', 'resume a REPL session by id')
   .option('--fork <session-id[@seq]>', 'fork a session (optionally at a message seq) and open the REPL on the fork');
@@ -425,7 +425,7 @@ program
       () => {
         const ask = program.getOptionValue('ask') as boolean;
         const dryRun = program.getOptionValue('dryRun') as boolean;
-        const tui = program.getOptionValue('tui') !== false;
+        const tui = program.getOptionValue('tui') === true;
         const resume = opts?.resume === true ? {} : opts?.resume ? { sessionId: opts.resume } : undefined;
         return executeCommand(goal.join(' '), ask, dryRun, tui, resume, {
           printMode: hasPrintFlag(process.argv.slice(2)),
@@ -445,7 +445,7 @@ program
       () => {
         const ask = program.getOptionValue('ask') as boolean;
         const dryRun = program.getOptionValue('dryRun') as boolean;
-        const tui = program.getOptionValue('tui') !== false;
+        const tui = program.getOptionValue('tui') === true;
         const resume = opts?.resume === true ? {} : opts?.resume ? { sessionId: opts.resume } : undefined;
         return executeCommand(goal.join(' '), ask, dryRun, tui, resume, {
           printMode: hasPrintFlag(process.argv.slice(2)),
