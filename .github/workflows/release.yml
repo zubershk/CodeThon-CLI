@@ -60,6 +60,77 @@ jobs:
           path: apps/cli/*.tgz
           if-no-files-found: error
 
+  sea-binary:
+    name: SEA binary (${{ matrix.os }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install (root workspace lockfile)
+        run: npm ci --no-audit --no-fund
+      - name: Build SEA binary
+        run: node scripts/build-sea-binary.mjs --out dist-sea
+      - name: Smoke (version + help + doctor)
+        shell: bash
+        env:
+          CODETHON_HOME: ${{ runner.temp }}/codethon-home
+        run: |
+          set -euo pipefail
+          BIN="$(echo dist-sea/ct-*)"
+          pkg="$(node -p "require('./apps/cli/package.json').version")"
+          ver="$("$BIN" --version)"
+          echo "sea binary: $BIN version=$ver (package=$pkg)"
+          [ "$ver" = "$pkg" ] || { echo "::error::SEA binary version mismatch"; exit 1; }
+          "$BIN" help > /dev/null
+          "$BIN" doctor > doctor.txt 2>&1 || true
+          grep -q "CodeThon Doctor" doctor.txt || { echo "::error::doctor output missing header"; cat doctor.txt; exit 1; }
+          echo "SEA smoke OK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ct-binary-${{ matrix.os }}
+          path: |
+            dist-sea/ct-*
+            dist-sea/SHA256SUMS
+          if-no-files-found: error
+
+  sea-checksums:
+    name: SEA checksums (aggregate + verify)
+    needs: sea-binary
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ct-binary-*
+          path: sea-artifacts
+      - name: Aggregate and verify SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cp sea-artifacts/*/ct-* release-assets/
+          cat sea-artifacts/*/SHA256SUMS > release-assets/SHA256SUMS
+          cd release-assets
+          ls -la
+          cat SHA256SUMS
+          lines="$(wc -l < SHA256SUMS)"
+          [ "$lines" -eq 3 ] || { echo "::error::expected 3 checksum lines, got $lines"; exit 1; }
+          sha256sum -c SHA256SUMS
+          echo "checksums verified OK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ct-release-assets
+          path: release-assets/*
+          if-no-files-found: error
+
   publish-npm:
     name: Publish to npm
     needs: verify
@@ -93,7 +164,7 @@ jobs:
 
   github-release:
     name: GitHub Release
-    needs: verify
+    needs: [verify, sea-binary, sea-checksums]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
@@ -103,15 +174,21 @@ jobs:
         with:
           name: release-tarball
           path: dist-artifacts
-      - name: Create or update GitHub Release with tarball
+      - uses: actions/download-artifact@v4
+        with:
+          name: ct-release-assets
+          path: dist-artifacts
+      - name: Create or update GitHub Release with tarball + SEA binaries
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          ls -la dist-artifacts
+          assets=(dist-artifacts/*.tgz dist-artifacts/ct-* dist-artifacts/SHA256SUMS)
           if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" dist-artifacts/*.tgz --clobber --repo "${GITHUB_REPOSITORY}"
+            gh release upload "${GITHUB_REF_NAME}" "${assets[@]}" --clobber --repo "${GITHUB_REPOSITORY}"
           else
-            gh release create "${GITHUB_REF_NAME}" dist-artifacts/*.tgz \
+            gh release create "${GITHUB_REF_NAME}" "${assets[@]}" \
               --repo "${GITHUB_REPOSITORY}" \
               --title "${GITHUB_REF_NAME}" \
               --generate-notes
