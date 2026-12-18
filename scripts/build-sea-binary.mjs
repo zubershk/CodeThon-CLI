@@ -153,14 +153,12 @@ async function main() {
 
     if (process.platform === 'darwin') {
       // postject invalidates the Mach-O signature; macOS SIGKILLs the
-      // binary on launch until it is (ad-hoc) re-signed. Preserve the
-      // original entitlements/flags so Node keeps its capabilities.
-      // Real Developer ID signing + notarization is #184.
-      execFileSync(
-        'codesign',
-        ['--sign', '-', '--force', '--preserve-metadata=entitlements,requirements,flags,library', exe],
-        { stdio: 'inherit' },
-      );
+      // binary on launch until it is (ad-hoc) re-signed. Plain ad-hoc
+      // signing works where --preserve-metadata (which keeps the old
+      // designated requirement) does not. Real Developer ID signing +
+      // notarization is #184.
+      execFileSync('codesign', ['--force', '--sign', '-', exe], { stdio: 'inherit' });
+      execFileSync('codesign', ['--verify', '--verbose=2', exe], { stdio: 'inherit' });
       console.log('ad-hoc codesigned (macOS)');
     }
 
@@ -168,9 +166,15 @@ async function main() {
     const smokeEnv = { ...process.env, CODETHON_HOME: path.join(work, 'home') };
     const smoke = spawnSync(exe, ['--version'], { encoding: 'utf-8', env: smokeEnv, cwd: work, timeout: 60_000 });
     if (smoke.status !== 0 || String(smoke.stdout).trim() !== version) {
-      const detail = smoke.error ? ` (${smoke.error.message})` : '';
+      const detail = [
+        smoke.signal ? `signal=${smoke.signal}` : '',
+        smoke.error ? `error=${smoke.error.message}` : '',
+        smoke.stderr ? `stderr=${String(smoke.stderr).trim().slice(0, 200)}` : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
       throw new Error(
-        `SEA smoke failed (exit ${smoke.status})${detail}: ${String(smoke.stdout).trim()} != ${version}`,
+        `SEA smoke failed (exit ${smoke.status})${detail ? ` (${detail})` : ''}: ${String(smoke.stdout).trim()} != ${version}`,
       );
     }
     console.log(`sea --version: ${version}`);
