@@ -181,7 +181,17 @@ async function main() {
     const seaConfig = path.join(work, 'sea-config.json');
     fs.writeFileSync(
       seaConfig,
-      JSON.stringify({ main: seaMain, output: blob, disableExperimentalSEAWarning: true }, null, 2),
+      JSON.stringify(
+        {
+          main: seaMain,
+          output: blob,
+          disableExperimentalSEAWarning: true,
+          // V8 code cache: skips recompiling the bundled JS on every start.
+          useCodeCache: true,
+        },
+        null,
+        2,
+      ),
     );
     execFileSync(process.execPath, ['--experimental-sea-config', seaConfig], { stdio: 'inherit', cwd: cliRoot });
 
