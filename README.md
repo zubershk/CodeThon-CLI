@@ -52,6 +52,24 @@ Requirements:
 - Git for repository-aware workflows
 - one hosted provider API key or a local model server
 
+### Standalone binary (no Node.js required)
+
+Signed standalone binaries (a single `ct` executable, ~90 MB) are published alongside the npm tarball on GitHub Releases (ADR 0003/0005). The installers detect your OS/architecture, download the binary and its `SHA256SUMS`, verify the checksum, and put `ct` on your PATH:
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/zubershk/CodeThon-CLI/main/scripts/install.ps1 | iex
+```
+
+macOS / Linux (POSIX shell):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zubershk/CodeThon-CLI/main/scripts/install.sh | sh
+```
+
+Binaries attach to a release only once CI signing is enabled (`SEA_SIGNING_ENABLED`, ADR 0005); until then the installers say so clearly and the npm channel above is the supported path. Optional version argument: pass `v1.2.0` to install a specific release. Git is still recommended for repository-aware workflows either way.
+
 ## First Run
 
 Run `ct`.
