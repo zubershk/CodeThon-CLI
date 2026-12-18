@@ -1,0 +1,41 @@
+name: SEA macOS debug (temporary, #183)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac-debug:
+    name: macOS SEA diagnostics
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install (root workspace lockfile)
+        run: npm ci --no-audit --no-fund
+      - name: Build SEA binary (expected to fail at smoke)
+        run: node scripts/build-sea-binary.mjs --out dist-sea || true
+      - name: Stage isolation checks
+        shell: bash
+        run: |
+          set +e
+          echo "=== node version/platform ==="; node --version; uname -m; sw_vers
+          echo "=== plain copy of node runs? ==="
+          cp "$(which node)" /tmp/node-copy && /tmp/node-copy --version; echo "copy-exit=$?"
+          echo "=== plain copy + adhoc sign runs? ==="
+          codesign --force --sign - /tmp/node-copy && /tmp/node-copy --version; echo "signed-copy-exit=$?"
+          echo "=== injected binary runs? ==="
+          ./dist-sea/ct-darwin-arm64 --version; echo "sea-exit=$?"
+          echo "=== xattrs on injected binary ==="; xattr -l dist-sea/ct-darwin-arm64 || true
+          echo "=== latest crash reports ==="
+          ls -t ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head -5
+          latest="$(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1)"
+          echo "latest: $latest"
+          [ -n "$latest" ] && head -120 "$latest"
+          echo "=== codesign verbose ==="; codesign -dvv dist-sea/ct-darwin-arm64 2>&1 | head -20
