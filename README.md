@@ -236,6 +236,7 @@ still collide it loses just that chord (warned). `Ctrl+C` (cancel) and
 | Command | Purpose |
 |---|---|
 | `/execute <goal>` | Run the autonomous agent loop on a concrete task |
+| `/agent [name|cycle]` | Show or switch the active agent (build/plan/presets); Tab on empty input cycles |
 | `/build [goal]` | Generate and apply code with build repair |
 | `/autofix` | Run build/type checks and apply targeted fixes |
 | `/debug` | Analyze build/runtime errors and stream fix guidance |
@@ -417,9 +418,35 @@ The model can delegate a bounded sub-goal with `task {prompt, title?, maxIterati
 
 With `task {background: true}` the child starts without blocking the parent and the call immediately returns `{background: true, sessionId, status: "running"}`. Poll it with `task_status {sessionId}` (running/completed/failed, plus the same structured evidence when done; omit `sessionId` to list all, add `cancel: true` to abort — without a `sessionId`, cancel aborts all running children). When a background child finishes while the parent loop is still running, its completion is injected exactly once at the next iteration boundary as attributed steering context. Background children live in an in-process registry: parent cancel still aborts them, depth/budget/approval rules are unchanged, and a finishing parent loop does not wait for them.
 
+Add `workdir: <path>` to root a subagent in a registered git worktree, so parallel agents never collide on files (see the worktree tools below).
+
+### Supervisor (orchestrated agents)
+
+`task {name, dependsOn: [...]}` registers a **named agent** with the run's supervisor instead of running inline; the call returns `{orchestrated: true, name, status}` immediately. Agents start once every dependency settles (completed/failed/cancelled), with each dependency's status and summary injected into the dependent's prompt as `<DEPENDENCIES>`; concurrency is capped (2 by default). Duplicate names, self-dependencies, and cycles are refused with structured errors; forward references are allowed. `task_status` (no id) lists supervisor agents alongside background subagents, and completions surface as subagent lifecycle events.
+
+Agents share a run-scoped **blackboard** and can exchange messages: `agent_message {name, message}` reaches a running agent at its next step (queued until it starts otherwise), `blackboard_write {key, value}` / `blackboard_read {key?}` set and read shared notes. See ADR 0006.
+
+### Worktree tools
+
+`worktree_create {name}` creates a git worktree on a new (or existing) branch at a sibling path `<project>-<name>`; `worktree_list {}` lists them (`path`, `head`, `branch`); `worktree_remove {name|path, force?}` removes one (the main worktree and dirty worktrees without `force` are refused). Names are validated (no separators or traversal).
+
+### HTTP API + JS SDK (`ct serve`)
+
+`ct serve [--port 4319]` starts a local HTTP API for scripts and integrations:
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Liveness (`ok`) |
+| `GET/POST /execute` | Run a goal; response is an SSE stream (`start`, `status`, `token`, `result`) |
+| `GET/POST /agents`, `GET /agents/:name`, `POST /agents/:name/message` | Supervisor agents: register/list/fetch/message |
+| `GET/POST /blackboard` | Shared notes |
+| `GET /events` | SSE stream of agent lifecycle events |
+
+The JS client mirrors it: `createClient(baseUrl)` exposes `execute(goal, onEvent)`, `agents.{create,list,get,message}`, and `blackboard.{set,list}`.
+
 ### Agent presets (markdown)
 
-Reusable subagent presets live in `.codethon/agents/*.md` (project, walking up from the cwd; nearest wins) and `~/.codethon/agents/*.md` (global). Frontmatter: `description`, `model` (`provider/model`), `permission` (`allow|ask|deny`), `maxIterations`, `hidden`; the body is the preset's system prompt. Nested paths become names (`team/reviewer.md` → `team/reviewer`). Invoke by name via the `task` tool's `agent` parameter; unknown names return a structured error listing visible presets. In the REPL and editor prompts, a leading `@<preset> <prompt>` routes directly to a preset run (unknown presets error visibly with the available list).
+Reusable subagent presets live in `.codethon/agents/*.md` (project, walking up from the cwd; nearest wins) and `~/.codethon/agents/*.md` (global). Frontmatter: `description`, `model` (`provider/model`), `permission` (`allow|ask|deny`), `maxIterations`, `hidden`; the body is the preset's system prompt. Nested paths become names (`team/reviewer.md` → `team/reviewer`). Two built-in agents always exist: `build` (full access) and `plan` (read-only: file writes are denied and commands ask first; frontmatter `readonly: true` gives any preset the same posture); file presets override them by name. Invoke by name via the `task` tool's `agent` parameter; unknown names return a structured error listing visible presets. In the REPL and editor prompts, a leading `@<preset> <prompt>` routes directly to a preset run (unknown presets error visibly with the available list).
 
 ### Markdown slash commands
 

@@ -65,17 +65,17 @@ const features: FeatureCard[] = [
   },
   {
     icon: Users,
-    command: "$ ct run --agents",
-    title: "Multi-Agent System",
+    command: "$ ct serve",
+    title: "Agent Orchestration",
     description:
-      "Specialized agents collaborate autonomously on your codebase.",
+      "Dependency-ordered agents with messaging, worktree isolation, and a shared blackboard.",
     accent: "from-yellow-500 to-orange-400",
-    badge: "Collaborative",
+    badge: "Orchestrated",
     logs: [
-      { prefix: "[Architect]", text: " ● Designing solution", color: "text-purple-400" },
-      { prefix: "[Debug]", text: "    ● Analyzing errors", color: "text-red-400" },
-      { prefix: "[PM]", text: "       ● Tracking progress", color: "text-cyan-400" },
-      { prefix: "[DevOps]", text: "   ● Provisioning infra", color: "text-green-400" },
+      { prefix: "[sup]", text: " ● registered planner", color: "text-purple-400" },
+      { prefix: "[sup]", text: " ● started planner", color: "text-cyan-400" },
+      { prefix: "[sup]", text: " ⟳ coder waits on planner", color: "text-yellow-400" },
+      { prefix: "[sup]", text: " ✓ planner done → coder started", color: "text-green-400" },
     ],
   },
   {
@@ -95,17 +95,17 @@ const features: FeatureCard[] = [
   },
   {
     icon: Activity,
-    command: "$ ct feed",
-    title: "Live Agent Feed",
+    command: "$ ct --tui",
+    title: "Fullscreen Mode",
     description:
-      "Watch every decision and action stream in real-time.",
+      "Opt-in alt-screen renderer with approval panes — scrollback stays the default.",
     accent: "from-emerald-500 to-emerald-400",
     badge: "Real-time",
     logs: [
-      { prefix: "10:32:01", text: " ▶ Analyzing codebase", color: "text-cyan-400" },
-      { prefix: "10:32:03", text: " ▶ Generating tests", color: "text-cyan-400" },
-      { prefix: "10:32:05", text: " ✓ Tests passed", color: "text-green-400" },
-      { prefix: "10:32:07", text: " ▶ Deploying to staging", color: "text-cyan-400" },
+      { prefix: "◆", text: " CodeThon fullscreen", color: "text-cyan-400" },
+      { prefix: "▸", text: " iteration 3 · 12 events", color: "text-white/70" },
+      { prefix: "▸", text: " approval pane ready", color: "text-yellow-400" },
+      { prefix: "◆", text: " receipt left in scrollback", color: "text-green-400" },
     ],
   },
   {

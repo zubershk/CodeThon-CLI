@@ -113,13 +113,14 @@ const safetyItems = [
 ];
 
 const executionControls = [
-  ["Ctrl+M", "Open Mission Control: goal, progress, active agent, current file, and checkpoints."],
-  ["Ctrl+T", "Open the live activity trace with tool calls, commands, results, and durations."],
-  ["Ctrl+I", "Open Context Inspector to see files, memory entries, and context usage."],
-  ["Ctrl+D", "Open Diff Inspector for files touched during the run."],
-  ["Ctrl+A", "Open the agent matrix for Planner, Scout, Research, Builder, and Verifier status."],
-  ["Esc", "Close the active drawer. If no drawer is open, cancel the active execution and return to the REPL."],
   ["Ctrl+C", "Cancel the active execution gracefully. A second deliberate press force-quits only if the command is stuck."],
+  ["Enter", "While a run is active, type a line to queue steering — it is applied at the next agent step."],
+  ["y + Enter", "Approve a pending --ask prompt (anything else rejects)."],
+  ["Tab", "Complete the current suggestion; on empty input it cycles the active agent (build/plan/presets)."],
+  ["Ctrl+K", "Open the command palette in the REPL editor."],
+  ["Shift+Enter", "Insert a newline without submitting."],
+  ["Esc", "Close suggestions or the active palette."],
+  ["Ctrl+D", "Exit the REPL."],
 ];
 
 const docsNavItems = [
