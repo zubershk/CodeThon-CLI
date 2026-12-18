@@ -25,6 +25,33 @@ It can:
 - recover context from local project files
 - generate launch, README, deployment, and startup material
 
+## Capabilities
+
+Everything below ships today in the terminal CLI:
+
+| Area | Capability |
+|---|---|
+| **Build** | Autonomous execute loop with verified completion receipts; self-healing builds (`/build`, `/autofix`) |
+| **Agents** | Subagents (foreground/background), dependency-ordered supervisor fleets, agent presets, plan mode |
+| **Isolation** | Git worktrees for parallel agents; git-shadow snapshots with `/undo` and `/redo` |
+| **Tools** | Guarded shell (allowlist + blocked patterns), atomic multi-file patches, structured questions, image reads for vision models, diagnostics, todos |
+| **Code Mode** | `execute` runs JavaScript in a sandbox (only `fetch` + `tools`) to compose calls without context bloat |
+| **Sessions** | Persistent REPL sessions, resume/continue/fork, export (md/json) |
+| **Integrations** | MCP servers, Agent Client Protocol (`ct acp`) for editors, HTTP API + SSE (`ct serve`) with a JS SDK |
+| **Extensibility** | Markdown agent presets, slash commands, skills |
+| **Providers** | OpenAI, Anthropic, NVIDIA, Groq, DeepSeek, Together, Ollama, LM Studio, any OpenAI-compatible endpoint; `ct model sync` for the external catalog |
+| **UX** | Themes, configurable keybinds, opt-in fullscreen (`--tui`), screen-reader/NO_COLOR/reduced-motion degradation |
+| **Distribution** | npm (primary); standalone SEA binaries with checksum-verified installers |
+
+## Use Cases
+
+- **Hackathons and prototypes** — `/plan` then `/execute` to go from idea to running scaffold without leaving the terminal.
+- **Everyday repo work** — ask in the REPL, or delegate bounded sub-goals to subagents while you keep working.
+- **Parallel agent fleets** — supervisor agents with dependencies, each isolated in its own worktree.
+- **CI and automation** — drive runs over HTTP (`ct serve`) from scripts, or embed the JS SDK.
+- **Editor workflows** — `ct acp` connects the same agent to ACP-capable editors.
+- **Recovery-first shipping** — snapshots, undo/redo, and resumable sessions when something goes wrong.
+
 ## Terminal UI
 
 CodeThon uses solid terminal icons instead of emoji. The symbols are designed to
