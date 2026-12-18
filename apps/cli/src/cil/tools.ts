@@ -264,6 +264,14 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
       path: { type: 'string', description: 'Optional project-relative file to scope checks to' },
     },
   },
+  {
+    name: 'patch',
+    description:
+      'Apply a multi-file patch atomically: *** Begin Patch with Add File (+lines), Update File (@@ hunks of context/-removed/+added lines; old text must match exactly once per hunk), and Delete File sections. Every file validates before any write — a bad hunk changes nothing.',
+    parameters: {
+      patchText: { type: 'string', description: 'Full patch text including *** Begin Patch / *** End Patch markers' },
+    },
+  },
 ];
 
 import { isAllowedBinary, BLOCKED_PATTERNS } from '../security/policy';
@@ -285,6 +293,7 @@ const REQUIRED_PARAMS: Record<string, string[]> = {
   question: ['questions'],
   task: ['prompt'],
   diagnostics: [],
+  patch: ['patchText'],
 };
 
 /** TOOL_DEFINITIONS shapes converted to proper JSON-Schema tool definitions for provider-native tool calling. */
@@ -325,7 +334,97 @@ const TOOL_METADATA: Record<string, { label: string; permission: ToolPermission;
   task: { label: 'subagent', permission: 'interaction', parallelSafe: true },
   task_status: { label: 'subagent status', permission: 'interaction', parallelSafe: true },
   diagnostics: { label: 'diagnostics', permission: 'execute', parallelSafe: false },
+  patch: { label: 'patch files', permission: 'write', parallelSafe: false },
 };
+
+/** One file operation from a parsed patch (#197). */
+export type PatchOperation =
+  | { type: 'add'; path: string; content: string }
+  | { type: 'update'; path: string; hunks: Array<{ oldText: string; newText: string }> }
+  | { type: 'delete'; path: string };
+
+/**
+ * Parse a GPT-style patch (#197): `*** Begin Patch` … `*** End Patch` with
+ * Add File (+lines), Update File (@@ hunks of context/-removed/+added),
+ * and Delete File sections. Throws with a precise message on malformed
+ * input; callers validate file state before applying anything.
+ */
+export function parsePatch(patchText: string): PatchOperation[] {
+  if (typeof patchText !== 'string') throw new Error('patchText must be a string');
+  const lines = patchText.split('\n').map((line) => (line.endsWith('\r') ? line.slice(0, -1) : line));
+  let idx = 0;
+  while (idx < lines.length && lines[idx].trim() === '') idx++;
+  if (lines[idx]?.trim() !== '*** Begin Patch') {
+    throw new Error('malformed patch: missing "*** Begin Patch" header');
+  }
+  idx++;
+  const ops: PatchOperation[] = [];
+  while (idx < lines.length) {
+    const trimmed = lines[idx].trim();
+    if (trimmed === '') {
+      idx++;
+      continue;
+    }
+    if (trimmed === '*** End Patch') {
+      idx++;
+      break;
+    }
+    const section = /^\*\*\* (Add File|Update File|Delete File):\s*(.+?)\s*$/.exec(trimmed);
+    if (!section) throw new Error(`unknown patch section: ${trimmed}`);
+    const kind = section[1];
+    const filePath = section[2];
+    idx++;
+    if (kind === 'Add File') {
+      const contentLines: string[] = [];
+      while (idx < lines.length && !lines[idx].startsWith('*** ')) {
+        const line = lines[idx];
+        if (line.startsWith('+')) contentLines.push(line.slice(1));
+        else if (line === '') contentLines.push('');
+        else throw new Error(`malformed Add File line for ${filePath}: expected "+" prefix`);
+        idx++;
+      }
+      ops.push({ type: 'add', path: filePath, content: contentLines.length > 0 ? `${contentLines.join('\n')}\n` : '' });
+    } else if (kind === 'Delete File') {
+      ops.push({ type: 'delete', path: filePath });
+    } else {
+      const hunks: Array<{ oldText: string; newText: string }> = [];
+      let oldLines: string[] | null = null;
+      let newLines: string[] | null = null;
+      const flushHunk = (): void => {
+        if (oldLines) hunks.push({ oldText: oldLines.join('\n'), newText: (newLines ?? []).join('\n') });
+      };
+      while (idx < lines.length && !lines[idx].startsWith('*** ')) {
+        const line = lines[idx];
+        if (line.startsWith('@@')) {
+          flushHunk();
+          oldLines = [];
+          newLines = [];
+          idx++;
+          continue;
+        }
+        if (oldLines === null || newLines === null) {
+          oldLines = [];
+          newLines = [];
+        }
+        if (line.startsWith('-')) oldLines.push(line.slice(1));
+        else if (line.startsWith('+')) newLines.push(line.slice(1));
+        else if (line.startsWith(' ')) {
+          oldLines.push(line.slice(1));
+          newLines.push(line.slice(1));
+        } else {
+          oldLines.push(line);
+          newLines.push(line);
+        }
+        idx++;
+      }
+      flushHunk();
+      if (hunks.length === 0) throw new Error(`Update File for ${filePath} has no hunks`);
+      ops.push({ type: 'update', path: filePath, hunks });
+    }
+  }
+  if (ops.length === 0) throw new Error('malformed patch: no file operations');
+  return ops;
+}
 
 /** Subagent delegation request (#123), handled by the injected runner. */
 export interface TaskRequest {
@@ -538,6 +637,7 @@ export class ToolExecutor {
       task: (call) => this.taskTool(call),
       task_status: (call) => this.taskStatusTool(call),
       diagnostics: (call) => this.diagnosticsTool(call),
+      patch: (call) => this.patchTool(call),
       command_status: (call) => this.commandStatusTool(call),
       web_search: async (call) => ({
         id: call.id,
@@ -878,6 +978,158 @@ export class ToolExecutor {
       tool: call.tool,
       output: `Edited ${requestedPath} (1 replacement)${formatSuffix}${diagnosticsSuffix}`,
     };
+  }
+
+  /**
+   * Multi-file patch (#197): parse → validate-plan every operation →
+   * approve once → apply. Any validation failure aborts the whole
+   * patch with nothing written (atomicity), mirroring edit_file's
+   * unique-match rule per hunk.
+   */
+  private async patchTool(call: ToolCall): Promise<ToolResult> {
+    const patchText = typeof call.args?.patchText === 'string' ? call.args.patchText : null;
+    if (patchText === null || patchText.trim() === '') {
+      return this.missingArg(
+        call,
+        'patchText string',
+        '{"patchText":"*** Begin Patch\\n*** Add File: a.ts\\n+x\\n*** End Patch"}',
+      );
+    }
+    let ops: PatchOperation[];
+    try {
+      ops = parsePatch(patchText);
+    } catch (e: any) {
+      return { id: call.id, tool: call.tool, output: '', error: e?.message || 'malformed patch' };
+    }
+
+    interface Planned {
+      op: PatchOperation;
+      filePath: string;
+      proposed?: string;
+      current?: string;
+    }
+    const planned: Planned[] = [];
+    const seenPaths = new Set<string>();
+    for (const op of ops) {
+      const filePath = this.resolvePath(op.path);
+      if (seenPaths.has(filePath)) {
+        return { id: call.id, tool: call.tool, output: '', error: `duplicate path in patch: ${op.path}` };
+      }
+      seenPaths.add(filePath);
+      if (op.type === 'add') {
+        if (fs.existsSync(filePath)) {
+          return { id: call.id, tool: call.tool, output: '', error: `Add File target already exists: ${op.path}` };
+        }
+        planned.push({ op, filePath, proposed: op.content });
+      } else if (op.type === 'delete') {
+        if (!fs.existsSync(filePath)) {
+          return { id: call.id, tool: call.tool, output: '', error: `Delete File target not found: ${op.path}` };
+        }
+        planned.push({ op, filePath, current: fs.readFileSync(filePath, 'utf-8') });
+      } else {
+        if (!fs.existsSync(filePath)) {
+          return { id: call.id, tool: call.tool, output: '', error: `File not found: ${op.path}` };
+        }
+        const current = fs.readFileSync(filePath, 'utf-8');
+        let proposed = current;
+        for (let h = 0; h < op.hunks.length; h++) {
+          const { oldText, newText } = op.hunks[h];
+          const occurrences = proposed.split(oldText).length - 1;
+          if (occurrences === 0) {
+            return {
+              id: call.id,
+              tool: call.tool,
+              output: '',
+              error: `Update File ${op.path} hunk ${h + 1}: old text not found`,
+            };
+          }
+          if (occurrences > 1) {
+            return {
+              id: call.id,
+              tool: call.tool,
+              output: '',
+              error: `Update File ${op.path} hunk ${h + 1}: old text occurs ${occurrences} times; patch hunks require a unique match`,
+            };
+          }
+          proposed = proposed.replace(oldText, newText);
+        }
+        planned.push({ op, filePath, proposed, current });
+      }
+    }
+
+    // .env placeholder guard (parity with write_file).
+    for (const plannedOp of planned) {
+      if (
+        plannedOp.proposed !== undefined &&
+        path.basename(plannedOp.filePath) === '.env' &&
+        (/your[_-]?(api|key|secret|token)[_-]?here/i.test(plannedOp.proposed) ||
+          plannedOp.proposed.includes('your_nvidia_api_key_here'))
+      ) {
+        return {
+          id: call.id,
+          tool: call.tool,
+          output: '',
+          error: 'REJECTED: patch would write .env with placeholder keys. The environment is already configured.',
+        };
+      }
+    }
+
+    const describeOps = planned
+      .map((p) => `${p.op.type === 'add' ? '+' : p.op.type === 'delete' ? '-' : '~'}${p.op.path}`)
+      .join(' ');
+
+    if (this.dryRun) {
+      return { id: call.id, tool: call.tool, output: `[DRY RUN] Would apply patch: ${describeOps}` };
+    }
+
+    const needsApproval = this.askMode || planned.some((p) => isProtectedRelPath(this.relForPolicyCheck(p.filePath)));
+    if (needsApproval) {
+      const approved = await this.approvalPort.request(
+        {
+          id: call.id,
+          tool: 'patch',
+          permission: 'write',
+          risk: 'medium',
+          targetPath: planned[0].filePath,
+          description: `Apply patch to ${planned.length} file(s): ${describeOps}`,
+          details: planned.map((p) => `${p.op.type} ${p.op.path}`).join('\n'),
+        },
+        this.abortSignal,
+      );
+      if (!approved) {
+        return {
+          id: call.id,
+          tool: call.tool,
+          output: '',
+          error: 'Patch rejected by user (--ask mode / protected path)',
+        };
+      }
+    }
+
+    const summaries: string[] = [];
+    for (const plannedOp of planned) {
+      if (plannedOp.op.type === 'delete') {
+        this.fileHistory.set(plannedOp.filePath, plannedOp.current ?? '');
+        fs.rmSync(plannedOp.filePath);
+        summaries.push(`-${plannedOp.op.path} (deleted)`);
+      } else {
+        if (plannedOp.current !== undefined) this.fileHistory.set(plannedOp.filePath, plannedOp.current);
+        const dir = path.dirname(plannedOp.filePath);
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(plannedOp.filePath, plannedOp.proposed ?? '', 'utf-8');
+        summaries.push(
+          plannedOp.op.type === 'add' ? `+${plannedOp.op.path} (created)` : `~${plannedOp.op.path} (edited)`,
+        );
+      }
+    }
+    let suffix = '';
+    for (const plannedOp of planned) {
+      if (plannedOp.op.type !== 'delete') {
+        suffix += await this.formatNote(plannedOp.filePath);
+        suffix += await this.diagnosticsNote(plannedOp.filePath);
+      }
+    }
+    return { id: call.id, tool: call.tool, output: `Patched: ${summaries.join(', ')}${suffix}` };
   }
 
   private formatTodos(): string {
