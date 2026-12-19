@@ -432,6 +432,13 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
         category: 'Operate',
       },
       {
+        name: 'worktree',
+        usage: 'worktree [list|create|remove] [name]',
+        slash: '/worktree',
+        description: 'Manage git worktrees (parallel agents, isolated experiments).',
+        category: 'Operate',
+      },
+      {
         name: 'agent',
         usage: 'agent',
         slash: '/agent',

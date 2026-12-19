@@ -37,6 +37,7 @@ const {
   clearCommand,
   completionCommand,
   mcpCommand,
+  worktreeCommand,
   diffCommand,
   analyticsCommand,
   analyzeCommand,
@@ -526,6 +527,21 @@ program
   .action((action?: string, server?: string) =>
     runHandler(async () => {
       const result = await mcpCommand(action, server);
+      if (result.success) console.log(result.message);
+      else process.stderr.write(`${result.message}\n`);
+      return result;
+    }),
+  );
+
+program
+  .command('worktree')
+  .description('Manage git worktrees for this project')
+  .argument('[action]', 'list | create | remove')
+  .argument('[name]', 'worktree/branch name')
+  .option('--force', 'remove even with local modifications')
+  .action((action?: string, name?: string, opts?: { force?: boolean }) =>
+    runHandler(async () => {
+      const result = await worktreeCommand(action, name, { force: opts?.force });
       if (result.success) console.log(result.message);
       else process.stderr.write(`${result.message}\n`);
       return result;

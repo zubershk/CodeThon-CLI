@@ -1,0 +1,108 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { worktreeCommand } from '../src/commands/worktree';
+import { createWorktree, listWorktrees, removeWorktree } from '../src/utils/worktrees';
+
+/**
+ * `ct worktree` CLI (#new): the worktree operations the agent already has
+ * as tools, now usable from the shell. Shared ops live in utils/worktrees
+ * and back both surfaces.
+ */
+
+let tmp: string;
+let repo: string;
+
+function git(args: string[], cwd: string = repo): string {
+  return execFileSync('git', args, { cwd, encoding: 'utf-8' });
+}
+
+beforeAll(() => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'codethon-wtcmd-'));
+  repo = path.join(tmp, 'repo');
+  fs.mkdirSync(repo, { recursive: true });
+  git(['init', '-b', 'main']);
+  git(['config', 'user.email', 'test@example.com']);
+  git(['config', 'user.name', 'Test']);
+  fs.writeFileSync(path.join(repo, 'seed.txt'), 'seed\n', 'utf-8');
+  git(['add', '.']);
+  git(['commit', '-m', 'seed']);
+}, 60_000);
+
+afterAll(() => {
+  for (const name of ['w1', 'w2']) {
+    try {
+      execFileSync('git', ['worktree', 'remove', '--force', path.join(tmp, `repo-${name}`)], { cwd: repo });
+    } catch {
+      /* already gone */
+    }
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+describe('shared worktree ops (#new)', () => {
+  it('listWorktrees includes the main worktree', () => {
+    const list = listWorktrees(repo);
+    expect(list).not.toBeNull();
+    expect(list!.some((w) => path.resolve(w.path) === path.resolve(repo))).toBe(true);
+  }, 60_000);
+
+  it('createWorktree creates a sibling worktree on a new branch; duplicates fail', () => {
+    const created = createWorktree(repo, 'w1');
+    expect(created).toMatchObject({ ok: true, branch: 'w1' });
+    expect(fs.existsSync(path.join(tmp, 'repo-w1'))).toBe(true);
+    const duplicate = createWorktree(repo, 'w1');
+    expect(duplicate).toMatchObject({ ok: false });
+    expect(!duplicate.ok && duplicate.error).toMatch(/exists/i);
+  }, 60_000);
+
+  it('createWorktree rejects invalid names', () => {
+    const bad = createWorktree(repo, '../evil');
+    expect(bad).toMatchObject({ ok: false });
+    expect(!bad.ok && bad.error).toMatch(/invalid/i);
+  });
+
+  it('removeWorktree refuses the main worktree and removes a named one', () => {
+    const main = removeWorktree(repo, { path: repo });
+    expect(main).toMatchObject({ ok: false });
+    expect(!main.ok && main.error).toMatch(/main worktree/i);
+
+    const removed = removeWorktree(repo, { name: 'w1' });
+    expect(removed).toMatchObject({ ok: true });
+    expect(fs.existsSync(path.join(tmp, 'repo-w1'))).toBe(false);
+  }, 60_000);
+
+  it('removeWorktree reports an unknown name', () => {
+    const unknown = removeWorktree(repo, { name: 'nope' });
+    expect(unknown).toMatchObject({ ok: false });
+    expect(!unknown.ok && unknown.error).toMatch(/unknown/i);
+  });
+});
+
+describe('ct worktree command (#new)', () => {
+  it('list prints every worktree path', () => {
+    const result = worktreeCommand('list', undefined, { root: repo });
+    expect(result.success).toBe(true);
+    expect(result.message).toContain('repo');
+  });
+
+  it('create and remove print their outcome', () => {
+    const created = worktreeCommand('create', 'w2', { root: repo });
+    expect(created.success).toBe(true);
+    expect(created.message).toContain('w2');
+    const removed = worktreeCommand('remove', 'w2', { root: repo });
+    expect(removed.success).toBe(true);
+    expect(removed.message).toContain('w2');
+  }, 60_000);
+
+  it('unknown actions and invalid names are usage errors', () => {
+    const bogus = worktreeCommand('bogus', undefined, { root: repo });
+    expect(bogus.success).toBe(false);
+    expect(bogus.message).toMatch(/list|create|remove/);
+    const invalid = worktreeCommand('create', '../evil', { root: repo });
+    expect(invalid.success).toBe(false);
+    expect(invalid.message).toMatch(/invalid/i);
+  });
+});
