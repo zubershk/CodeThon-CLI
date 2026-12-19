@@ -99,12 +99,27 @@ export class FakeTerminal {
       readline.emitKeypressEvents(this.stdin);
       this.keypressParsingAttached = true;
     }
+    // Node's readline disables cursor-editing keys (arrows/home/backspace)
+    // when the parent shell exports TERM=dumb — correct for real dumb
+    // terminals, wrong for this harness, which simulates a full TTY. CI
+    // never sets TERM=dumb, but local agent shells do, which made the
+    // arrow-key test fail only outside CI. Neutralize it for the
+    // interface's lifetime and restore the original on close.
+    const savedTerm = process.env.TERM;
+    const hadDumbTerm = (savedTerm ?? '').toLowerCase() === 'dumb';
+    if (hadDumbTerm) process.env.TERM = 'xterm';
+    const restoreTerm = (): void => {
+      if (!hadDumbTerm) return;
+      if (savedTerm === undefined) delete process.env.TERM;
+      else process.env.TERM = savedTerm;
+    };
     const sink = new Writable({ write: (_c, _e, cb) => cb() });
     const rl = readline.createInterface({
       input: this.stdin,
       output: options.echoToStdout ? this.stdout : sink,
       terminal: true,
     });
+    rl.once('close', restoreTerm);
     const keypresses: CapturedKeypress[] = [];
     const lines: string[] = [];
     this.stdin.on('keypress', (sequence: string, key: readline.Key) => {
