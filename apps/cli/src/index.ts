@@ -79,6 +79,7 @@ import fs from 'fs';
 import path from 'path';
 import { CODETHON_VERSION } from './utils/version';
 import { registerOperateCommands } from './cli/operate-commands';
+import { registerAuthCommands } from './cli/auth-commands';
 
 // Lazy prompt/config loading (startup performance): inquirer (via prompt)
 // and conf (via config) cost hundreds of ms to initialize; --version,
@@ -670,43 +671,15 @@ program
   .option('-r, --reset', 'Reset configuration and re-run setup')
   .action((opts?: { reset?: boolean }) => runHandler(() => onboardCommand(opts?.reset)));
 
-// Auth command family
-const auth = program
-  .command('auth')
-  .description('Manage provider authentication and configuration')
-  .action(() => runHandler(() => authListCommand()));
-
-auth
-  .command('add')
-  .description('Add and validate a new provider')
-  .action(() => runHandler(() => authAddCommand()));
-
-auth
-  .command('list')
-  .description('List configured providers')
-  .action(() => runHandler(() => authListCommand()));
-
-auth
-  .command('test')
-  .description('Test provider credentials')
-  .argument('[provider]', 'provider name (e.g. openai, nvidia, groq)')
-  .action((provider?: string) => runHandler(() => authTestCommand(provider)));
-
-auth
-  .command('switch')
-  .description('Switch active provider')
-  .action(() => runHandler(() => authSwitchCommand()));
-
-auth
-  .command('remove')
-  .description('Remove provider credentials')
-  .argument('[provider]', 'provider name')
-  .action((provider?: string) => runHandler(() => authRemoveCommand(provider)));
-
-auth
-  .command('logout')
-  .description('Remove all credentials and reset configuration')
-  .action(() => runHandler(() => authLogoutCommand()));
+registerAuthCommands(program, {
+  runHandler,
+  authAddCommand,
+  authListCommand,
+  authTestCommand,
+  authSwitchCommand,
+  authRemoveCommand,
+  authLogoutCommand,
+});
 
 // Override unknown command behavior
 program.exitOverride();
