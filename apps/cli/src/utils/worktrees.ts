@@ -99,10 +99,16 @@ export function listWorktrees(projectRoot: string): WorktreeInfo[] | null {
 }
 
 export type WorktreeOpResult =
-  { ok: true; name?: string; path: string; branch?: string; removed?: string } | { ok: false; error: string };
+  | { ok: true; name?: string; path: string; branch?: string; removed?: string; from?: string }
+  | { ok: false; error: string };
 
-/** Create a worktree on a new branch (or attach an existing one). */
-export function createWorktree(projectRoot: string, name: string): WorktreeOpResult {
+/**
+ * Create a worktree on a new branch (or attach an existing one). With
+ * `from`, the new branch starts at that ref (branch/tag/commit); an
+ * existing branch + `from` is refused because attaching would silently
+ * ignore the base.
+ */
+export function createWorktree(projectRoot: string, name: string, options: { from?: string } = {}): WorktreeOpResult {
   if (!isValidWorktreeName(name)) {
     return {
       ok: false,
@@ -113,14 +119,31 @@ export function createWorktree(projectRoot: string, name: string): WorktreeOpRes
   if (fs.existsSync(wtPath)) {
     return { ok: false, error: `worktree path already exists: ${wtPath}` };
   }
+  const from = options.from?.trim();
+  if (from) {
+    // A leading dash would be parsed as a git option, not a ref.
+    if (from.startsWith('-')) return { ok: false, error: `invalid base ref "${from}"` };
+    const refOk = gitWorktreeRun(projectRoot, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`]).code === 0;
+    if (!refOk) return { ok: false, error: `unknown base ref "${from}"` };
+  }
   const branchExists =
     gitWorktreeRun(projectRoot, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`]).code === 0;
-  const args = branchExists ? ['worktree', 'add', wtPath, name] : ['worktree', 'add', '-b', name, wtPath];
+  if (branchExists && from) {
+    return {
+      ok: false,
+      error: `branch "${name}" already exists; --from only applies to new branches (attaching would ignore it)`,
+    };
+  }
+  const args = branchExists
+    ? ['worktree', 'add', wtPath, name]
+    : from
+      ? ['worktree', 'add', '-b', name, wtPath, from]
+      : ['worktree', 'add', '-b', name, wtPath];
   const result = gitWorktreeRun(projectRoot, args);
   if (result.code !== 0) {
     return { ok: false, error: `git worktree add failed: ${result.stderr.trim() || result.stdout.trim()}` };
   }
-  return { ok: true, name, path: wtPath, branch: name };
+  return { ok: true, name, path: wtPath, branch: name, ...(from ? { from } : {}) };
 }
 
 /** Remove a worktree by name or path; refuses the main one. */

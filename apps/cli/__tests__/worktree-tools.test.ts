@@ -156,6 +156,35 @@ describe('worktree tools (#199)', () => {
     expect(fs.existsSync(path.join(tmp, 'evil'))).toBe(false);
   }, 60_000);
 
+  it('worktree_create accepts a base ref', async () => {
+    git(['checkout', '-b', 'toolbase']);
+    fs.writeFileSync(path.join(repo, 'tb.txt'), 'tb\n', 'utf-8');
+    git(['add', '.']);
+    git(['commit', '-m', 'tb']);
+    git(['checkout', 'main']);
+    const result = await executor().execute({
+      id: 'f1',
+      tool: 'worktree_create',
+      args: { name: 'feat-base', from: 'toolbase' },
+    });
+    expect(result.error).toBeUndefined();
+    const parsed = JSON.parse(result.output);
+    expect(parsed.from).toBe('toolbase');
+    expect(fs.existsSync(path.join(tmp, 'repo-feat-base', 'tb.txt'))).toBe(true);
+    const removed = await executor().execute({ id: 'f2', tool: 'worktree_remove', args: { name: 'feat-base' } });
+    expect(removed.error).toBeUndefined();
+  }, 60_000);
+
+  it('worktree_create rejects an unknown base ref', async () => {
+    const result = await executor().execute({
+      id: 'f3',
+      tool: 'worktree_create',
+      args: { name: 'feat-nobase', from: 'ghost-ref' },
+    });
+    expect(result.error).toMatch(/unknown base/i);
+    expect(fs.existsSync(path.join(tmp, 'repo-feat-nobase'))).toBe(false);
+  }, 60_000);
+
   it('lists worktrees including the main one', async () => {
     const result = await executor().execute({ id: '4', tool: 'worktree_list', args: {} });
     expect(result.error).toBeUndefined();
