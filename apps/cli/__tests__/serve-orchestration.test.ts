@@ -30,8 +30,45 @@ vi.mock('../src/llm/index', () => ({
   CostTracker: class {},
 }));
 
+import { expectTypeOf } from 'vitest';
 import { startServer } from '../src/server';
-import { createClient } from '../src/client';
+import { createClient, type Client, type ExecuteEvent } from '../src/client';
+import type { OrchestratedAgentState, OrchestratedAgentStatus, RegisterResult } from '../src/cil/agent-orchestrator';
+
+/**
+ * Type-level contract (checked by `tsc -p tsconfig.test.json`, which the
+ * repo's typecheck gate includes): the SDK seam is typed, not `any`.
+ */
+describe('SDK type contract', () => {
+  it('agents and execute surfaces carry real types instead of any', () => {
+    expectTypeOf<Awaited<ReturnType<Client['agents']['create']>>>().toEqualTypeOf<RegisterResult>();
+    expectTypeOf<Awaited<ReturnType<Client['agents']['get']>>>().toEqualTypeOf<OrchestratedAgentState>();
+    expectTypeOf<Awaited<ReturnType<Client['agents']['list']>>>().toEqualTypeOf<{
+      agents: OrchestratedAgentState[];
+    }>();
+    type CancelResult = Awaited<ReturnType<Client['agents']['cancel']>>;
+    expectTypeOf<CancelResult>().toEqualTypeOf<
+      { ok: true; status: OrchestratedAgentStatus } | { ok: false; error: string }
+    >();
+    expectTypeOf<Awaited<ReturnType<Client['blackboard']['set']>>>().toEqualTypeOf<
+      { ok: true } | { ok: false; error: string }
+    >();
+  });
+
+  it('execute events narrow by type and are never any', () => {
+    const event = {} as ExecuteEvent;
+    expectTypeOf(event).not.toBeAny();
+    if (event.type === 'token') {
+      expectTypeOf(event.text).toEqualTypeOf<string>();
+    }
+    if (event.type === 'result') {
+      expectTypeOf(event.success).toEqualTypeOf<boolean>();
+    }
+    if (event.type === 'status') {
+      expectTypeOf(event.phase).toEqualTypeOf<'plan' | 'thinking' | 'tool_call' | 'tool_result' | 'done'>();
+    }
+  });
+});
 
 /**
  * Orchestration over HTTP (#221): agents + blackboard endpoints and the
