@@ -408,6 +408,7 @@ ct`}</code></pre>
                   ["GET/POST /agents", "List or register supervisor agents."],
                   ["GET /agents/:name", "Fetch one agent's state."],
                   ["POST /agents/:name/message", "Send a message to an agent."],
+                  ["POST /agents/:name/cancel", "Cancel a pending or running agent."],
                   ["GET/POST /blackboard", "Read or write shared notes."],
                   ["GET /events", "SSE stream of agent lifecycle events."],
                 ].map(([endpoint, detail]) => (
@@ -425,7 +426,7 @@ curl -X POST http://127.0.0.1:4319/agents \\
               <p className="mt-3">
                 The JS client (<code>src/client.ts</code>, <code>createClient</code>) mirrors these
                 endpoints: <code>execute(goal, onEvent)</code>,
-                <code>agents.{"{create,list,get,message}"}</code>, and
+                <code>agents.{"{create,list,get,message,cancel}"}</code>, and
                 <code>blackboard.{"{set,list}"}</code>.
               </p>
             </article>

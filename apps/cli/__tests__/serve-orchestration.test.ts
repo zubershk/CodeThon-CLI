@@ -103,6 +103,30 @@ describe('orchestration API + SDK (#221)', () => {
     expect(((await unknown.json()) as any).ok).toBe(false);
   });
 
+  it('cancels a pending agent over HTTP; finished or unknown agents are refused', async () => {
+    const created = await fetch(`${base()}/agents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'cancel-child', prompt: 'do work', dependsOn: ['ghost'] }),
+    });
+    expect(created.status).toBe(200);
+
+    const res = await fetch(`${base()}/agents/cancel-child/cancel`, { method: 'POST' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, status: 'cancelled' });
+
+    const one = (await (await fetch(`${base()}/agents/cancel-child`)).json()) as any;
+    expect(one.status).toBe('cancelled');
+
+    const again = await fetch(`${base()}/agents/cancel-child/cancel`, { method: 'POST' });
+    expect(again.status).toBe(400);
+    expect(((await again.json()) as any).ok).toBe(false);
+
+    const unknown = await fetch(`${base()}/agents/nobody/cancel`, { method: 'POST' });
+    expect(unknown.status).toBe(400);
+    expect(((await unknown.json()) as any).ok).toBe(false);
+  });
+
   it('blackboard round-trips over HTTP', async () => {
     const set = await fetch(`${base()}/blackboard`, {
       method: 'POST',
@@ -124,6 +148,8 @@ describe('orchestration API + SDK (#221)', () => {
     expect(one.name).toBe('sdk-child');
     const msg = await client.agents.message('sdk-child', 'hello');
     expect(msg).toMatchObject({ ok: true, delivered: false });
+    const cancelled = await client.agents.cancel('sdk-child');
+    expect(cancelled).toMatchObject({ ok: true, status: 'cancelled' });
     const bb = await client.blackboard.set('k', 'v');
     expect(bb.ok).toBe(true);
     expect((await client.blackboard.list()).notes.k).toBe('v');

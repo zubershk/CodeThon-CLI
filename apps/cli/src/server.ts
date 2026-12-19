@@ -62,13 +62,23 @@ export function createServer() {
       }
     }
   };
+  // Running agent name -> loop, so POST /agents/:name/cancel can abort one.
+  const agentLoops = new Map<string, JobLoop>();
   const orchestrator = new AgentOrchestrator({
     launch: async (spec, dependencies) => {
       const loop = new JobLoop(process.cwd(), spec.maxIterations ?? 12, false, false, false, {}, {});
-      const result = await loop.execute(augmentPromptWithDependencies(spec.prompt, dependencies));
-      return { success: result.success, summary: result.summary };
+      agentLoops.set(spec.name, loop);
+      try {
+        const result = await loop.execute(augmentPromptWithDependencies(spec.prompt, dependencies));
+        return { success: result.success, summary: result.summary };
+      } finally {
+        agentLoops.delete(spec.name);
+      }
     },
     onEvent: (event) => broadcast({ type: 'agent', ...event }),
+    cancel: (name) => {
+      agentLoops.get(name)?.cancel('Cancelled via API.');
+    },
   });
 
   const server = http.createServer(async (req, res) => {
@@ -158,6 +168,11 @@ export function createServer() {
           return;
         }
         sendJson(res, 200, state);
+        return;
+      }
+      if (segments[2] === 'cancel' && req.method === 'POST') {
+        const cancelled = orchestrator.cancel(name);
+        sendJson(res, cancelled.ok ? 200 : 400, cancelled);
         return;
       }
       if (segments[2] === 'message' && req.method === 'POST') {
