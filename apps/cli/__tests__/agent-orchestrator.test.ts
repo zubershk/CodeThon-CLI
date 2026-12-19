@@ -15,12 +15,13 @@ interface Harness {
   resolve(name: string, result?: Record<string, unknown>): void;
 }
 
-function harness(maxConcurrent = 2): Harness {
+function harness(maxConcurrent = 2, onCancel?: (name: string) => void): Harness {
   const launched: Harness['launched'] = [];
   const events: OrchestratorEvent[] = [];
   const resolvers = new Map<string, (r: Record<string, unknown>) => void>();
   const orch = new AgentOrchestrator({
     maxConcurrent,
+    cancel: onCancel,
     onEvent: (e) => events.push(e),
     launch: (spec, deps) =>
       new Promise((resolve) => {
@@ -122,6 +123,39 @@ describe('AgentOrchestrator (#219)', () => {
     h.resolve('a');
     await settle();
     expect(h.events.map((e) => e.kind)).toEqual(['registered', 'started', 'completed']);
+  });
+
+  it('cancel(pending) marks it cancelled and unblocks dependents', async () => {
+    const h = harness();
+    // 'a' waits on an unregistered dependency, so it stays pending.
+    h.orch.register({ name: 'a', prompt: 'first', dependsOn: ['root'] });
+    h.orch.register({ name: 'b', prompt: 'second', dependsOn: ['a'] });
+    expect(h.launched).toHaveLength(0);
+    expect(h.orch.cancel('a')).toMatchObject({ ok: true });
+    expect(h.orch.get('a')!.status).toBe('cancelled');
+    // Dependent starts with the cancelled dependency recorded.
+    expect(h.launched.map((l) => l.spec.name)).toEqual(['b']);
+    expect(h.launched[0].deps).toEqual([{ name: 'a', status: 'cancelled', summary: expect.any(String) }]);
+  });
+
+  it('cancel(running) calls the loop cancel hook and settles as cancelled', async () => {
+    const cancelled: string[] = [];
+    const h = harness(2, (name) => cancelled.push(name));
+    h.orch.register({ name: 'a', prompt: 'first' });
+    expect(h.orch.cancel('a')).toMatchObject({ ok: true });
+    expect(cancelled).toEqual(['a']);
+    h.resolve('a', { success: false, summary: 'aborted' });
+    await settle();
+    expect(h.orch.get('a')!.status).toBe('cancelled');
+  });
+
+  it('cancel rejects unknown and finished agents', async () => {
+    const h = harness();
+    expect(h.orch.cancel('nope')).toMatchObject({ ok: false });
+    h.orch.register({ name: 'a', prompt: 'x' });
+    h.resolve('a');
+    await settle();
+    expect(h.orch.cancel('a')).toMatchObject({ ok: false });
   });
 
   it('list() exposes every agent state for status reporting', async () => {

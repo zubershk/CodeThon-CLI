@@ -42,6 +42,8 @@ export interface OrchestratedAgentState {
   startedAt?: number;
   finishedAt?: number;
   messages: AgentMessage[];
+  /** A cancel was requested while the agent was pending/running. */
+  cancelRequested?: boolean;
 }
 
 /** Dependency summary handed to a launching dependent. */
@@ -66,6 +68,8 @@ export interface AgentOrchestratorOptions {
    * (message stays queued and is flushed later).
    */
   deliver?: (name: string, text: string, from: string) => boolean;
+  /** Cancel hook for running agents (the loop aborts the child run). */
+  cancel?: (name: string) => void;
 }
 
 export type RegisterResult = { ok: true; name: string; status: OrchestratedAgentStatus } | { ok: false; error: string };
@@ -78,6 +82,7 @@ export class AgentOrchestrator {
   private readonly maxConcurrent: number;
   private readonly onEvent?: (event: OrchestratorEvent) => void;
   private readonly deliverImpl?: AgentOrchestratorOptions['deliver'];
+  private readonly cancelImpl?: AgentOrchestratorOptions['cancel'];
   private readonly blackboard = new Map<string, string>();
   private active = 0;
 
@@ -86,6 +91,27 @@ export class AgentOrchestrator {
     this.maxConcurrent = Math.max(1, options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT);
     this.onEvent = options.onEvent;
     this.deliverImpl = options.deliver;
+    this.cancelImpl = options.cancel;
+  }
+
+  /**
+   * Cancel a pending or running agent: pending agents settle immediately
+   * (dependents unblock), running agents get the loop cancel hook and
+   * settle as cancelled unless they already succeeded.
+   */
+  cancel(name: string): { ok: true; status: OrchestratedAgentStatus } | { ok: false; error: string } {
+    const state = this.states.get(name);
+    if (!state) return { ok: false, error: `unknown agent "${name}"` };
+    if (this.isSettled(state.status)) return { ok: false, error: `agent "${name}" already ${state.status}` };
+    state.cancelRequested = true;
+    if (state.status === 'pending') {
+      state.status = 'cancelled';
+      state.finishedAt = Date.now();
+      this.pump();
+    } else {
+      this.cancelImpl?.(name);
+    }
+    return { ok: true, status: state.status };
   }
 
   /** Shared blackboard: set a note (#220). Empty key/value is rejected. */
@@ -240,7 +266,8 @@ export class AgentOrchestrator {
         .then(
           (result) => {
             state.result = result;
-            state.status = result && result.success === false ? 'failed' : 'completed';
+            if (result && result.success !== false) state.status = 'completed';
+            else state.status = state.cancelRequested ? 'cancelled' : 'failed';
             const summary = typeof result?.summary === 'string' ? result.summary : '';
             this.onEvent?.({ kind: 'completed', name: state.name, success: state.status === 'completed', summary });
           },
