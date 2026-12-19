@@ -74,6 +74,12 @@ describe('completion scripts', () => {
     expect(subcommandsFor('nope')).toEqual([]);
   });
 
+  it('subcommandsFor splits pipe alternations in one usage token', () => {
+    // `mcp [list|test|add|remove] [name]` is a single token with |.
+    expect(subcommandsFor('mcp')).toEqual(expect.arrayContaining(['list', 'test', 'add', 'remove']));
+    expect(subcommandsFor('worktree')).toEqual(expect.arrayContaining(['list', 'create', 'remove']));
+  });
+
   it('argumentValuesFor knows the real values', () => {
     expect(argumentValuesFor('completion')).toEqual(['bash', 'zsh', 'powershell']);
     expect(argumentValuesFor('status')).toEqual([]);

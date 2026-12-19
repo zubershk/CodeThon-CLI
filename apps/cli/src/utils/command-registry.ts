@@ -426,9 +426,9 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
       },
       {
         name: 'mcp',
-        usage: 'mcp [list|test] [server]',
+        usage: 'mcp [list|test|add|remove] [name]',
         slash: '/mcp',
-        description: 'List configured MCP servers or probe their tools.',
+        description: 'List, probe, add, or remove MCP servers (~/.codethon/mcp.json).',
         category: 'Operate',
       },
       {

@@ -521,16 +521,35 @@ program
 
 program
   .command('mcp')
-  .description('List configured MCP servers or probe their tools')
-  .argument('[action]', 'list | test')
-  .argument('[server]', 'server name (test only; default: all)')
-  .action((action?: string, server?: string) =>
-    runHandler(async () => {
-      const result = await mcpCommand(action, server);
-      if (result.success) console.log(result.message);
-      else process.stderr.write(`${result.message}\n`);
-      return result;
-    }),
+  .description('Manage MCP servers: list, test, add, remove')
+  .argument('[action]', 'list | test | add | remove')
+  .argument('[name]', 'server name (test/add/remove)')
+  .option(
+    '--env <pair>',
+    'KEY=VALUE environment variable for the server (add; repeatable)',
+    (value: string, previous: string[]) => [...previous, value],
+    [] as string[],
+  )
+  .option('--permission <permission>', 'allow | ask | deny (add; default: ask)')
+  .argument('[commandAndArgs...]', 'server command + args after -- (add)')
+  .action(
+    (action?: string, name?: string, commandAndArgs: string[] = [], opts?: { env: string[]; permission?: string }) =>
+      runHandler(async () => {
+        const result = await mcpCommand(action, name, {
+          add:
+            action === 'add'
+              ? {
+                  command: commandAndArgs[0],
+                  args: commandAndArgs.slice(1),
+                  envPairs: opts?.env,
+                  permission: opts?.permission,
+                }
+              : undefined,
+        });
+        if (result.success) console.log(result.message);
+        else process.stderr.write(`${result.message}\n`);
+        return result;
+      }),
   );
 
 program
