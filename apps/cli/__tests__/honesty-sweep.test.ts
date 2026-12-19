@@ -105,11 +105,13 @@ describe('README honesty guards (#109)', () => {
     expect(roadmap.toLowerCase()).not.toContain(['open', 'code'].join(''));
   });
 
-  it('help lists approvals (registry-driven) and index wires MCP + approvals', () => {
+  it('help lists approvals (registry-driven) and the CLI wires MCP + approvals', () => {
     const text = captureConsoleLog(() => showCategorizedHelp());
     expect(text).toContain('approvals');
-    const index = readRepo('apps/cli/src/index.ts');
-    expect(index).toContain("'approvals'");
+    // ADR 0007: the inspect group (incl. approvals) moved out of index.ts.
+    const registration = readRepo('apps/cli/src/cli/inspect-commands.ts');
+    expect(registration).toContain("'approvals'");
+    expect(readRepo('apps/cli/src/index.ts')).toContain('registerInspectCommands(program,');
     const executeSrc = readRepo('apps/cli/src/commands/execute.ts');
     expect(executeSrc).toContain('loadMcpServers');
   });

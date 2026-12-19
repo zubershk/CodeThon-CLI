@@ -80,6 +80,7 @@ import path from 'path';
 import { CODETHON_VERSION } from './utils/version';
 import { registerOperateCommands } from './cli/operate-commands';
 import { registerAuthCommands } from './cli/auth-commands';
+import { registerInspectCommands } from './cli/inspect-commands';
 
 // Lazy prompt/config loading (startup performance): inquirer (via prompt)
 // and conf (via config) cost hundreds of ms to initialize; --version,
@@ -531,146 +532,27 @@ program
   .action(() => runHandler(() => recoverCommand(), { requiresAI: true, commandName: 'ct recover' }));
 
 program
-  .command('git')
-  .description('Git integration — status, diff, commit suggestions, review, PR')
-  .argument('[subcommand]', 'status|diff|suggest|review|pr|branch')
-  .argument('[args...]', 'additional arguments')
-  .action((subcommand?: string, extras?: string[]) =>
-    runHandler(() => {
-      const askMode = program.getOptionValue('ask') as boolean;
-      const dryRun = program.getOptionValue('dryRun') as boolean;
-      return gitCommandWithFlags([subcommand || '', ...(extras || [])], { askMode, dryRun });
-    }),
-  );
-
-program
-  .command('test')
-  .description('Test agent — generate tests, analyze coverage, mutation testing')
-  .argument('[subcommand]', 'status|generate|generate-all|coverage|mutate')
-  .argument('[args...]', 'file path or directory')
-  .action((subcommand?: string, extras?: string[]) =>
-    runHandler(() => {
-      const askMode = program.getOptionValue('ask') as boolean;
-      const dryRun = program.getOptionValue('dryRun') as boolean;
-      return testGenCommandWithFlags([subcommand || '', ...(extras || [])], { askMode, dryRun });
-    }),
-  );
-
-program
-  .command('profile')
-  .description('Profile project — detect N+1 queries, memory leaks, bundle size, code smells')
-  .action(() => runHandler(() => profileCommand()));
-
-program
-  .command('memory')
-  .description('Explore, search, and manage persistent project memory')
-  .argument('[args...]', 'search query or subcommand')
-  .action((args: string[]) => runHandler(() => memoryCommand(...(args || []))));
-
-program
-  .command('analytics')
-  .description('Show autonomous execution analytics and reliability metrics')
-  .action(() => runHandler(() => analyticsCommand()));
-
-program
-  .command('graph')
-  .description('Visualize repository architecture, routes, services, data, and dependencies')
-  .argument('[directory]', 'repository directory')
-  .action((dir?: string) => runHandler(() => graphCommand(dir)));
-
-program
-  .command('checkpoint')
-  .description('Recovery points — save and restore project state snapshots')
-  .argument('[subcommand]', 'list|save|restore')
-  .argument('[args...]', 'description or restore ID')
-  .action((subcommand?: string, extras?: string[]) =>
-    runHandler(() => {
-      const askMode = program.getOptionValue('ask') as boolean;
-      const dryRun = program.getOptionValue('dryRun') as boolean;
-      return checkpointCommandWithFlags([subcommand || '', ...(extras || [])], { askMode, dryRun });
-    }),
-  );
-
-program
-  .command('undo')
-  .description('Undo the last snapshot-attributed agent iteration (ADR 0002)')
-  .action(() =>
-    runHandler(() => {
-      const askMode = program.getOptionValue('ask') as boolean;
-      const dryRun = program.getOptionValue('dryRun') as boolean;
-      return undoCommandWithFlags([], { askMode, dryRun });
-    }),
-  );
-
-program
-  .command('redo')
-  .description('Redo the last undone agent iteration (cancels the undo staging)')
-  .action(() =>
-    runHandler(() => {
-      const askMode = program.getOptionValue('ask') as boolean;
-      const dryRun = program.getOptionValue('dryRun') as boolean;
-      return redoCommandWithFlags([], { askMode, dryRun });
-    }),
-  );
-
-program
-  .command('inspect')
-  .description('Inspect the latest or selected execution journal')
-  .argument('[runId]', 'execution run id')
-  .action((runId?: string) => runHandler(() => inspectCommand(runId)));
-
-program
-  .command('sessions')
-  .description('List persisted sessions for this project, prune expired ones, or export a transcript')
-  .argument('[args...]', 'subcommand args: export <session-id> | --prune')
-  .option('--prune', 'remove terminal sessions older than 90 days (or beyond the newest 500)')
-  .option('--export', 'export a session transcript (session id as positional argument)')
-  .option('--format <format>', 'export format (md|json)', 'md')
-  .option('--out <file>', 'write the export to a file instead of stdout')
-  .action((args: string[], opts?: { prune?: boolean; export?: boolean; format?: string; out?: string }) =>
-    runHandler(() =>
-      sessionsCliCommand(args || [], {
-        prune: opts?.prune === true,
-        export: opts?.export === true,
-        format: opts?.format,
-        out: opts?.out,
-      }),
-    ),
-  );
-
-program
-  .command('approvals')
-  .description('List or revoke saved approval rules for this project')
-  .argument('[args...]', 'subcommand args: list | revoke <rule-id>')
-  .action((args: string[]) => runHandler(() => approvalsCommand(args || [])));
-
-program
-  .command('acp')
-  .description('Run as an Agent Client Protocol agent over stdio (for editor clients)')
-  .option(
-    '--print-logs',
-    'write diagnostics to stderr (already the only log channel; accepted for client compatibility)',
-  )
-  .action(async () => {
-    // Direct stdio transport — deliberately NOT runHandler: stdout must
-    // carry protocol messages only, with no banners or wrappers (#128).
-    const { AcpServer } = await import('./acp/acp-server');
-    const server = new AcpServer({ input: process.stdin, output: process.stdout });
-    await server.run();
-  });
-
-program
-  .command('replay')
-  .description('Replay the latest or selected execution journal event timeline')
-  .argument('[runId]', 'execution run id')
-  .action((runId?: string) => runHandler(() => replayCommand(runId)));
-
-program
   .command('onboard')
   .description('First-time setup wizard — configure API keys and provider')
   .option('-r, --reset', 'Reset configuration and re-run setup')
   .action((opts?: { reset?: boolean }) => runHandler(() => onboardCommand(opts?.reset)));
 
+registerInspectCommands(program, {
+  runHandler,
+  gitCommandWithFlags,
+  testGenCommandWithFlags,
+  profileCommand,
+  memoryCommand,
+  analyticsCommand,
+  graphCommand,
+  checkpointCommandWithFlags,
+  undoCommandWithFlags,
+  redoCommandWithFlags,
+  inspectCommand,
+  sessionsCliCommand,
+  approvalsCommand,
+  replayCommand,
+});
 registerAuthCommands(program, {
   runHandler,
   authAddCommand,
