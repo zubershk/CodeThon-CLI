@@ -35,15 +35,17 @@ export default defineConfig({
       // Vendor shims are thin type/adapter mirrors exercised through
       // the real modules; counting them would distort the ratchet.
       exclude: ['src/vendor/**'],
-      // Ratchet thresholds (#135): set just below the 2026-12 measured
-      // baseline (lines/statements 57.8, functions 63.0, branches 75.4
-      // on Windows; Linux/macOS run two extra symlink tests). Raise
-      // these as coverage grows; never lower without noting why here.
+      // Ratchet thresholds (#135): set just below the measured baseline.
+      // Re-based for vitest 4+ (2026-12): the V8 provider now uses AST-based
+      // remapping instead of v8-to-istanbul, which reported inflated numbers
+      // with false positives. On the same code, CI (ubuntu) measured
+      // statements 53.73, branches 50.21, functions 59.72, lines 54.59.
+      // Raise these as coverage grows; never lower without noting why here.
       thresholds: {
-        lines: 55,
-        functions: 60,
-        branches: 70,
-        statements: 55,
+        lines: 54,
+        functions: 59,
+        branches: 50,
+        statements: 53,
       },
     },
   },
