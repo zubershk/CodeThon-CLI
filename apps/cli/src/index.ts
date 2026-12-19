@@ -241,7 +241,10 @@ function runHandler<T extends { success: boolean; message: string }>(
       if (!isJson && !isPrint) {
         const durationMs = Date.now() - startedAt;
         const took = durationMs < 1000 ? `${durationMs}ms` : `${(durationMs / 1000).toFixed(1)}s`;
-        logger.info(`◆ ${commandName} · ${took} · ${result.success ? 'complete' : 'failed'}`);
+        // The logger prefix carries the status marker: never embed a second.
+        const outcome = `${commandName} · ${took} · ${result.success ? 'complete' : 'failed'}`;
+        if (result.success) logger.success(outcome);
+        else logger.error(outcome);
       }
       if (!result.success) process.exitCode = 1;
     })

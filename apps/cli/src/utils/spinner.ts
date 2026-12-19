@@ -2,6 +2,7 @@ import ora from 'ora';
 import chalk from 'chalk';
 import { stripAnsi } from '../ui/terminal-text';
 import { currentDisplayMode } from '../ui/display-mode';
+import { GLYPHS, formatElapsed } from '../ui/glyphs';
 
 export function createSpinner(text: string) {
   // Reduced-motion / dumb / CI / screen-reader (#105): no animated
@@ -13,13 +14,13 @@ export function createSpinner(text: string) {
     return {
       start: () => undefined as never,
       succeed: (msg?: string) => {
-        console.log(`  ◆ ${plain(msg)}`);
+        console.log(`  ${GLYPHS.success} ${plain(msg)}`);
       },
       fail: (msg?: string) => {
-        console.log(`  ■ ${plain(msg)}`);
+        console.log(`  ${GLYPHS.error} ${plain(msg)}`);
       },
       info: (msg: string) => {
-        console.log(`  ▶ ${plain(msg)}`);
+        console.log(`  ${GLYPHS.info} ${plain(msg)}`);
       },
       update: (_msg: string) => {
         /* milestone-only in degraded mode */
@@ -30,8 +31,16 @@ export function createSpinner(text: string) {
     };
   }
 
+  const startedAt = Date.now();
+  let base = text;
+  const render = (): string => {
+    const elapsed = formatElapsed(Date.now() - startedAt);
+    const suffix = elapsed ? ` ${chalk.hex('#899691')(elapsed)}` : '';
+    return `${chalk.hex('#74d7ff')(GLYPHS.success)}  ${base}${suffix}`;
+  };
+
   const spinner = ora({
-    text: `${chalk.hex('#74d7ff')('\u25C6')}  ${text}`,
+    text: render(),
     color: 'cyan',
     spinner: {
       interval: 80,
@@ -39,24 +48,41 @@ export function createSpinner(text: string) {
     },
   });
 
+  // A once-a-second tick keeps the elapsed time honest while a long step
+  // runs; unref'd so it never holds the process open.
+  let ticker: ReturnType<typeof setInterval> | undefined;
+  const stopTicker = (): void => {
+    if (ticker) clearInterval(ticker);
+    ticker = undefined;
+  };
+
   return {
     start: () => {
       spinner.start();
+      stopTicker();
+      ticker = setInterval(() => {
+        spinner.text = render();
+      }, 1000);
+      ticker.unref?.();
       return spinner;
     },
     succeed: (msg?: string) => {
+      stopTicker();
       spinner.succeed(chalk.hex('#82f7a6')(`${msg || text}`));
     },
     fail: (msg?: string) => {
+      stopTicker();
       spinner.fail(chalk.hex('#ff5c7a')(`${msg || text}`));
     },
     info: (msg: string) => {
       spinner.info(chalk.hex('#74d7ff')(msg));
     },
     update: (msg: string) => {
-      spinner.text = `${chalk.hex('#74d7ff')('\u25C6')}  ${msg}`;
+      base = msg;
+      spinner.text = render();
     },
     stop: () => {
+      stopTicker();
       spinner.stop();
     },
   };
