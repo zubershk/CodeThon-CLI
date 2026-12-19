@@ -9,7 +9,7 @@ import { createWorktree, listWorktrees, removeWorktree } from '../utils/worktree
 export function worktreeCommand(
   action?: string,
   name?: string,
-  options: { force?: boolean; root?: string } = {},
+  options: { force?: boolean; root?: string; from?: string } = {},
 ): CommandResult {
   const normalized = (action ?? 'list').trim().toLowerCase();
   const projectRoot = options.root ?? process.cwd();
@@ -24,13 +24,13 @@ export function worktreeCommand(
   }
 
   if (normalized === 'create') {
-    if (!name) return { success: false, message: 'Usage: ct worktree create <name>' };
-    const result = createWorktree(projectRoot, name);
+    if (!name) return { success: false, message: 'Usage: ct worktree create <name> [--from <ref>]' };
+    const result = createWorktree(projectRoot, name, { from: options.from });
     return result.ok
       ? {
           success: true,
-          message: `Created worktree ${name} at ${result.path} (branch ${result.branch})`,
-          data: { name, path: result.path, branch: result.branch },
+          message: `Created worktree ${name} at ${result.path} (branch ${result.branch}${result.from ? ` from ${result.from}` : ''})`,
+          data: { name, path: result.path, branch: result.branch, ...(result.from ? { from: result.from } : {}) },
         }
       : { success: false, message: result.error };
   }

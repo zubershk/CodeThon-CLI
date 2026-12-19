@@ -558,9 +558,10 @@ program
   .argument('[action]', 'list | create | remove')
   .argument('[name]', 'worktree/branch name')
   .option('--force', 'remove even with local modifications')
-  .action((action?: string, name?: string, opts?: { force?: boolean }) =>
+  .option('--from <ref>', 'base ref (branch/tag/commit) for the new branch (create)')
+  .action((action?: string, name?: string, opts?: { force?: boolean; from?: string }) =>
     runHandler(async () => {
-      const result = await worktreeCommand(action, name, { force: opts?.force });
+      const result = await worktreeCommand(action, name, { force: opts?.force, from: opts?.from });
       if (result.success) console.log(result.message);
       else process.stderr.write(`${result.message}\n`);
       return result;

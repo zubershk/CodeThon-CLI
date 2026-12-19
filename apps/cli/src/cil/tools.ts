@@ -343,9 +343,13 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
   {
     name: 'worktree_create',
     description:
-      'Create a git worktree for this project on a new branch (or attach an existing branch) at a sibling path <project>-<name>. Returns JSON {success, name, path, branch}.',
+      'Create a git worktree for this project on a new branch (or attach an existing branch) at a sibling path <project>-<name>. With from, the new branch starts at that ref (branch/tag/commit; refused when the branch already exists). Returns JSON {success, name, path, branch, from?}.',
     parameters: {
       name: { type: 'string', description: 'Worktree/branch name (letters, digits, ._-; no path separators)' },
+      from: {
+        type: 'string',
+        description: 'Optional base ref (branch/tag/commit) for the new branch; default: current HEAD',
+      },
     },
   },
   {
@@ -1407,7 +1411,8 @@ export class ToolExecutor {
 
   private async worktreeCreate(call: ToolCall): Promise<ToolResult> {
     const name = this.stringArg(call, ['name']) ?? '';
-    const result = createWorktree(this.projectRoot, name);
+    const from = this.stringArg(call, ['from']) ?? undefined;
+    const result = createWorktree(this.projectRoot, name, { from });
     return result.ok
       ? {
           id: call.id,
@@ -1417,6 +1422,7 @@ export class ToolExecutor {
             name: result.name,
             path: result.path,
             branch: result.branch,
+            ...(result.from ? { from: result.from } : {}),
           }),
         }
       : { id: call.id, tool: call.tool, output: '', error: result.error };

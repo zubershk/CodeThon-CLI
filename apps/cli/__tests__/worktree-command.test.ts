@@ -65,6 +65,41 @@ describe('shared worktree ops (#new)', () => {
     expect(!bad.ok && bad.error).toMatch(/invalid/i);
   });
 
+  it('createWorktree branches from a base ref with from', () => {
+    git(['checkout', '-b', 'feature']);
+    fs.writeFileSync(path.join(repo, 'feature.txt'), 'feature\n', 'utf-8');
+    git(['add', '.']);
+    git(['commit', '-m', 'feature']);
+    const featureHead = git(['rev-parse', 'HEAD']).trim();
+    git(['checkout', 'main']);
+
+    const created = createWorktree(repo, 'w3', { from: 'feature' });
+    expect(created).toMatchObject({ ok: true, branch: 'w3', from: 'feature' });
+    const wtHead = git(['rev-parse', 'HEAD'], path.join(tmp, 'repo-w3')).trim();
+    expect(wtHead).toBe(featureHead);
+    expect(fs.existsSync(path.join(tmp, 'repo-w3', 'feature.txt'))).toBe(true);
+    removeWorktree(repo, { name: 'w3' });
+  }, 60_000);
+
+  it('createWorktree rejects an unknown base ref and option-looking refs', () => {
+    const missing = createWorktree(repo, 'w3', { from: 'no-such-ref' });
+    expect(missing).toMatchObject({ ok: false });
+    expect(!missing.ok && missing.error).toMatch(/unknown base/i);
+    const dodgy = createWorktree(repo, 'w3', { from: '-force' });
+    expect(dodgy).toMatchObject({ ok: false });
+    expect(!dodgy.ok && dodgy.error).toMatch(/invalid base/i);
+    expect(fs.existsSync(path.join(tmp, 'repo-w3'))).toBe(false);
+  }, 60_000);
+
+  it('createWorktree refuses from when the branch already exists (attach would ignore it)', () => {
+    const created = createWorktree(repo, 'w4');
+    expect(created.ok).toBe(true);
+    const conflicted = createWorktree(repo, 'w4', { from: 'main' });
+    expect(conflicted).toMatchObject({ ok: false });
+    expect(!conflicted.ok && conflicted.error).toMatch(/already exists/i);
+    removeWorktree(repo, { name: 'w4' });
+  }, 60_000);
+
   it('removeWorktree refuses the main worktree and removes a named one', () => {
     const main = removeWorktree(repo, { path: repo });
     expect(main).toMatchObject({ ok: false });
@@ -99,6 +134,20 @@ describe('ct worktree command (#new)', () => {
     const removed = worktreeCommand('remove', 'w2', { root: repo });
     expect(removed.success).toBe(true);
     expect(removed.message).toContain('w2');
+  }, 60_000);
+
+  it('create --from branches from the base and reports it in message and data', () => {
+    git(['checkout', '-b', 'feature-cli']);
+    fs.writeFileSync(path.join(repo, 'cli.txt'), 'cli\n', 'utf-8');
+    git(['add', '.']);
+    git(['commit', '-m', 'cli']);
+    git(['checkout', 'main']);
+    const result = worktreeCommand('create', 'w5', { root: repo, from: 'feature-cli' });
+    expect(result.success).toBe(true);
+    expect(result.message).toContain('feature-cli');
+    expect(result.data).toMatchObject({ name: 'w5', branch: 'w5', from: 'feature-cli' });
+    expect(fs.existsSync(path.join(tmp, 'repo-w5', 'cli.txt'))).toBe(true);
+    worktreeCommand('remove', 'w5', { root: repo });
   }, 60_000);
 
   it('unknown actions and invalid names are usage errors', () => {
