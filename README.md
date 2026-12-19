@@ -75,7 +75,7 @@ ct
 
 Requirements:
 
-- Node.js 20 or newer
+- Node.js 22 or newer
 - Git for repository-aware workflows
 - one hosted provider API key or a local model server
 

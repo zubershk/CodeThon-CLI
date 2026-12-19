@@ -16,7 +16,7 @@ npm install -g codethon-cli
 ct
 ```
 
-Requirements: Node.js 20 or newer, Git (recommended for repository-aware workflows), and one hosted provider API key or a local model server.
+Requirements: Node.js 22 or newer, Git (recommended for repository-aware workflows), and one hosted provider API key or a local model server.
 
 A standalone binary channel (single `ct` executable, no Node.js required, checksum-verified installers `scripts/install.sh` / `scripts/install.ps1`) is documented in the repository README under "Standalone binary".
 

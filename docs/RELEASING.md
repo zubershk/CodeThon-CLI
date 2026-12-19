@@ -7,8 +7,8 @@ Runs on every pull request, every push to `main`, and manually
 
 | Job | Matrix | Steps |
 |---|---|---|
-| CLI | Ubuntu + Windows + macOS × Node 20/22 | `npm ci` (apps/cli lockfile) → typecheck → test → build → smoke (`--version`/`help`) → `npm pack --dry-run`; tarball artifact on Ubuntu+Node 20 |
-| Website | Ubuntu × Node 20/22 | `npm ci` (website lockfile) → Next.js production build |
+| CLI | Ubuntu + Windows + macOS × Node 22/24 | `npm ci` (apps/cli lockfile) → typecheck → test → build → smoke (`--version`/`help`) → `npm pack --dry-run`; tarball artifact on Ubuntu+Node 22 |
+| Website | Ubuntu × Node 22/24 | `npm ci` (website lockfile) → Next.js production build |
 
 Installing directly in `apps/cli` (instead of the root workspace shell)
 avoids the root `postinstall` double-install. Website preview builds on
