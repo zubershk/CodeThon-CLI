@@ -495,11 +495,40 @@ export function findScopedCommandSuggestions(query: string, scope: 'all' | 'cli'
   );
   if (prefixMatches.length > 0) return prefixMatches;
 
+  // Typo tolerance with a bound: short input allows one edit, longer
+  // input a third of its length (min 2). Scattered-letter subsequences
+  // are deliberately NOT matches -- "bogus" should not suggest "onboard".
+  const limit = normalized.length <= 4 ? 1 : Math.max(2, Math.floor(normalized.length / 3));
   return source
-    .map((entry) => ({ entry, score: fuzzyScore(normalized, entry.name) }))
-    .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .map((entry) => ({ entry, rank: matchRank(normalized, entry.name, limit) }))
+    .filter((item): item is { entry: CommandEntry; rank: number } => item.rank !== null)
+    .sort((a, b) => a.rank - b.rank)
     .map((item) => item.entry);
+}
+
+/** Lower is better: exact prefix, then substring, then bounded edit distance. */
+function matchRank(input: string, target: string, limit: number): number | null {
+  if (target.startsWith(input)) return 0;
+  if (target.includes(input)) return 1;
+  const distance = editDistance(input, target);
+  return distance <= limit ? 2 + distance : null;
+}
+
+/** Levenshtein distance (two-row DP; inputs are command names, so tiny). */
+function editDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost);
+    }
+    previous = current;
+  }
+  return previous[b.length];
 }
 
 export function formatSlashUsage(entry: CommandEntry): string {
@@ -554,21 +583,4 @@ export function commandLabelFromArgv(args: string[]): string {
     return `ct ${first} ${second}`;
   }
   return `ct ${first}`;
-}
-
-function fuzzyScore(input: string, target: string): number {
-  if (!input) return 1;
-  if (target.startsWith(input)) return 1000 + target.length;
-  if (target.includes(input)) return 500 - target.indexOf(input);
-
-  let score = 0;
-  let ti = 0;
-  for (let ai = 0; ai < input.length && ti < target.length; ai++) {
-    while (ti < target.length && target[ti] !== input[ai]) ti++;
-    if (ti < target.length) {
-      score += 10;
-      ti++;
-    }
-  }
-  return score;
 }

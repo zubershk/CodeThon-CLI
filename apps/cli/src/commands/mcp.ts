@@ -10,9 +10,9 @@ import { getCodeThonHome } from '../utils/home';
  * connector is injectable so tests never spawn real servers.
  */
 
-export function summarizeMcpServers(servers: McpServerConfig[]): string[] {
+export function summarizeMcpServers(servers: McpServerConfig[], configPath: string = mcpConfigPath()): string[] {
   if (servers.length === 0) {
-    return ['No MCP servers configured. Add stdio servers to ~/.codethon/mcp.json (see README "MCP servers").'];
+    return [`No MCP servers configured. Add stdio servers to ${configPath} (see README "MCP servers").`];
   }
   return servers.map((server) => {
     const invocation = [server.command, ...(server.args ?? [])].join(' ');
@@ -84,7 +84,7 @@ export async function mcpCommand(
   if (normalized === 'list') {
     return {
       success: true,
-      message: summarizeMcpServers(servers).join('\n'),
+      message: summarizeMcpServers(servers, mcpConfigPath(getHome(options))).join('\n'),
       data: { servers: servers.map((server) => server.name) },
     };
   }
