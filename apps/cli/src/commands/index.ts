@@ -15,6 +15,7 @@ export { statusCommand } from './status';
 export { reviewCommand } from './review';
 export { clearCommand } from './clear';
 export { completionCommand } from './completion';
+export { mcpCommand } from './mcp';
 export { diffCommand } from './diff';
 export { analyticsCommand } from './analytics';
 export { analyzeCommand } from './analyze';
