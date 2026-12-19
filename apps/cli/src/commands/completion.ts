@@ -53,7 +53,14 @@ export function subcommandsFor(name: string): string[] {
       const inside = depth > 0 || raw.startsWith('[');
       const clean = raw.replace(/[[\]]/g, '');
       const followedByPlaceholder = (tokens[i + 1] ?? '').startsWith('<');
-      if (/^[a-z][a-z0-9-]*$/.test(clean) && (!inside || followedByPlaceholder)) subs.add(clean);
+      // A bracketed word alternation (mcp [list|test|add|remove]) is a set
+      // of subcommands; a single bracketed word ([provider]) is a placeholder.
+      const parts = clean.split('|');
+      if (raw.startsWith('[') && parts.length > 1 && parts.every((part) => /^[a-z][a-z0-9-]*$/.test(part))) {
+        for (const part of parts) subs.add(part);
+      } else if (/^[a-z][a-z0-9-]*$/.test(clean) && (!inside || followedByPlaceholder)) {
+        subs.add(clean);
+      }
       depth = Math.max(0, depth + (raw.match(/\[/g)?.length ?? 0) - (raw.match(/\]/g)?.length ?? 0));
     });
   }
