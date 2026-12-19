@@ -37,7 +37,8 @@ describe('fullscreen presenter selection (#201)', () => {
   });
 
   it('CLI passes tui=true only when --tui is explicitly present', () => {
-    const source = fs.readFileSync(path.join(root, 'apps/cli/src/index.ts'), 'utf-8');
+    // ADR 0007: the execute/auto registrations moved out of index.ts.
+    const source = fs.readFileSync(path.join(root, 'apps/cli/src/cli/core-commands.ts'), 'utf-8');
     expect(source).toContain("getOptionValue('tui') === true");
     expect(source).not.toContain("getOptionValue('tui') !== false");
   });
