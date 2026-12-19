@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { completionCommand, completionScript, SUPPORTED_SHELLS } from '../src/commands/completion';
+import {
+  argumentValuesFor,
+  completionCommand,
+  completionScript,
+  subcommandsFor,
+  SUPPORTED_SHELLS,
+} from '../src/commands/completion';
 import { CLI_COMMAND_ENTRIES } from '../src/utils/command-registry';
 
 /**
@@ -49,6 +55,33 @@ describe('completion scripts', () => {
     const result = completionCommand('pwsh');
     expect(result.success).toBe(true);
     expect(result.message).toContain('Register-ArgumentCompleter');
+  });
+
+  it('subcommandsFor derives second words from registry usage strings', () => {
+    expect(subcommandsFor('auth')).toEqual(
+      expect.arrayContaining(['add', 'list', 'test', 'switch', 'remove', 'logout']),
+    );
+    expect(subcommandsFor('sessions')).toContain('export');
+    // Placeholders from optional groups are not subcommands.
+    expect(subcommandsFor('auth')).not.toContain('provider');
+    expect(subcommandsFor('status')).toEqual([]);
+    expect(subcommandsFor('nope')).toEqual([]);
+  });
+
+  it('argumentValuesFor knows the real values', () => {
+    expect(argumentValuesFor('completion')).toEqual(['bash', 'zsh', 'powershell']);
+    expect(argumentValuesFor('status')).toEqual([]);
+    expect(argumentValuesFor('completion', '--output')).toEqual(['text', 'json']);
+  });
+
+  it('every shell script embeds subcommand completion (auth add, completion bash)', () => {
+    for (const shell of SUPPORTED_SHELLS) {
+      const script = completionScript(shell as 'bash' | 'zsh' | 'powershell');
+      expect(script, shell).toContain('auth');
+      expect(script, shell).toContain('add');
+      expect(script, shell).toContain('bash');
+      expect(script, shell).toContain('powershell');
+    }
   });
 
   it('unknown or missing shell is a usage error listing the supported shells', () => {
