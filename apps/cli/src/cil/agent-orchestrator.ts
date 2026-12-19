@@ -272,7 +272,8 @@ export class AgentOrchestrator {
             this.onEvent?.({ kind: 'completed', name: state.name, success: state.status === 'completed', summary });
           },
           (err: unknown) => {
-            state.status = 'failed';
+            // A launch aborted after cancel() settles as cancelled, not failed.
+            state.status = state.cancelRequested ? 'cancelled' : 'failed';
             state.error = err instanceof Error ? err.message : String(err);
             this.onEvent?.({ kind: 'completed', name: state.name, success: false, summary: state.error });
           },

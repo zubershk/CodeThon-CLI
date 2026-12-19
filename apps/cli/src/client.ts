@@ -18,6 +18,7 @@ export interface AgentsApi {
   list(): Promise<{ agents: any[] }>;
   get(name: string): Promise<any>;
   message(name: string, text: string): Promise<any>;
+  cancel(name: string): Promise<any>;
 }
 
 export interface BlackboardApi {
@@ -78,6 +79,7 @@ export function createClient(baseUrl: string): Client {
     list: () => request('GET', '/agents'),
     get: (name) => request('GET', `/agents/${encodeURIComponent(name)}`),
     message: (name, text) => request('POST', `/agents/${encodeURIComponent(name)}/message`, { message: text }),
+    cancel: (name) => request('POST', `/agents/${encodeURIComponent(name)}/cancel`),
   };
 
   const blackboard: BlackboardApi = {

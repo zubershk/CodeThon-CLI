@@ -485,11 +485,11 @@ Agents share a run-scoped **blackboard** and can exchange messages: `agent_messa
 |---|---|
 | `GET /health` | Liveness (`ok`) |
 | `GET/POST /execute` | Run a goal; response is an SSE stream (`start`, `status`, `token`, `result`) |
-| `GET/POST /agents`, `GET /agents/:name`, `POST /agents/:name/message` | Supervisor agents: register/list/fetch/message |
+| `GET/POST /agents`, `GET /agents/:name`, `POST /agents/:name/message`, `POST /agents/:name/cancel` | Supervisor agents: register/list/fetch/message/cancel |
 | `GET/POST /blackboard` | Shared notes |
 | `GET /events` | SSE stream of agent lifecycle events |
 
-The JS client mirrors it: `createClient(baseUrl)` exposes `execute(goal, onEvent)`, `agents.{create,list,get,message}`, and `blackboard.{set,list}`.
+The JS client mirrors it: `createClient(baseUrl)` exposes `execute(goal, onEvent)`, `agents.{create,list,get,message,cancel}`, and `blackboard.{set,list}`.
 
 ### Agent presets (markdown)
 

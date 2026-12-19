@@ -13,20 +13,21 @@ interface Harness {
   launched: Array<{ spec: OrchestratedAgentSpec; deps: Array<{ name: string; status: string; summary: string }> }>;
   events: OrchestratorEvent[];
   resolve(name: string, result?: Record<string, unknown>): void;
+  reject(name: string, err: Error): void;
 }
 
 function harness(maxConcurrent = 2, onCancel?: (name: string) => void): Harness {
   const launched: Harness['launched'] = [];
   const events: OrchestratorEvent[] = [];
-  const resolvers = new Map<string, (r: Record<string, unknown>) => void>();
+  const resolvers = new Map<string, { resolve: (r: Record<string, unknown>) => void; reject: (e: Error) => void }>();
   const orch = new AgentOrchestrator({
     maxConcurrent,
     cancel: onCancel,
     onEvent: (e) => events.push(e),
     launch: (spec, deps) =>
-      new Promise((resolve) => {
+      new Promise((resolve, rejectLaunch) => {
         launched.push({ spec, deps });
-        resolvers.set(spec.name, resolve);
+        resolvers.set(spec.name, { resolve, reject: rejectLaunch });
       }),
   });
   return {
@@ -36,7 +37,12 @@ function harness(maxConcurrent = 2, onCancel?: (name: string) => void): Harness 
     resolve: (name, result = { success: true, summary: `${name} done` }) => {
       const r = resolvers.get(name);
       if (!r) throw new Error(`no pending launch for ${name}`);
-      r(result);
+      r.resolve(result);
+    },
+    reject: (name, err) => {
+      const r = resolvers.get(name);
+      if (!r) throw new Error(`no pending launch for ${name}`);
+      r.reject(err);
     },
   };
 }
@@ -147,6 +153,17 @@ describe('AgentOrchestrator (#219)', () => {
     h.resolve('a', { success: false, summary: 'aborted' });
     await settle();
     expect(h.orch.get('a')!.status).toBe('cancelled');
+  });
+
+  it('a rejected launch after cancel settles as cancelled, keeping the error', async () => {
+    const h = harness();
+    h.orch.register({ name: 'a', prompt: 'x' });
+    expect(h.orch.get('a')!.status).toBe('running');
+    expect(h.orch.cancel('a')).toMatchObject({ ok: true });
+    h.reject('a', new Error('aborted'));
+    await settle();
+    expect(h.orch.get('a')!.status).toBe('cancelled');
+    expect(h.orch.get('a')!.error).toBe('aborted');
   });
 
   it('cancel rejects unknown and finished agents', async () => {
