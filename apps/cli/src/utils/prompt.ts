@@ -850,7 +850,8 @@ export async function promptSelect<T>(options: { message: string; choices: Simpl
     });
     const { value } = await inquirer.prompt([
       {
-        type: 'list',
+        // inquirer 16+: the arrow-key list prompt is "select" (old "list").
+        type: 'select',
         name: 'value',
         message: options.message,
         choices: normalizedChoices,

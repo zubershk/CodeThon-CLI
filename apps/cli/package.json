@@ -46,12 +46,11 @@
     "conf": "^13.0.1",
     "dotenv": "^16.4.0",
     "handlebars": "^4.7.8",
-    "inquirer": "^10.0.0",
+    "inquirer": "^16.0.1",
     "ora": "^8.1.0",
     "uuid": "^14.0.0"
   },
   "devDependencies": {
-    "@types/inquirer": "^9.0.7",
     "@types/node": "^20.14.0",
     "@types/uuid": "^10.0.0",
     "@vitest/coverage-v8": "^1.6.1",
