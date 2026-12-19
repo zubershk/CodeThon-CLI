@@ -848,12 +848,16 @@ program.exitOverride();
         `Unknown command: ${chalk.hex('#f7fff9').bold(firstArg)}${process.argv.slice(3).length > 0 ? ' ' + process.argv.slice(3).join(' ') : ''}`,
       );
       console.log('');
-      logger.info(chalk.hex('#899691')('Did you mean:'));
       const suggestions = findScopedCommandSuggestions(firstArg, 'cli').slice(0, 5);
-      for (const s of suggestions) {
-        logger.info(`  ${chalk.hex('#74d7ff')(formatCliUsage(s))} ${chalk.hex('#899691')(s.description)}`);
-      }
-      if (suggestions.length === 0) {
+      if (suggestions.length > 0) {
+        logger.info(chalk.hex('#899691')('Did you mean:'));
+        for (const s of suggestions) {
+          logger.info(`  ${chalk.hex('#74d7ff')(formatCliUsage(s))} ${chalk.hex('#899691')(s.description)}`);
+        }
+      } else {
+        // Nothing close: offer real entry points instead of pretending
+        // these are matches for the typo.
+        logger.info(chalk.hex('#899691')('Try one of these:'));
         logger.info(`  ${chalk.hex('#74d7ff')('ct help')}`);
         logger.info(`  ${chalk.hex('#74d7ff')('ct auth add')}`);
         logger.info(`  ${chalk.hex('#74d7ff')('ct init')}`);
