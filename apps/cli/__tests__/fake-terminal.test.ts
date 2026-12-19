@@ -108,6 +108,34 @@ describe('FakeTerminal harness (#108)', () => {
     }
   });
 
+  it('arrow editing works even when the parent shell exports TERM=dumb', async () => {
+    // Node's readline disables cursor-editing keys under TERM=dumb (a real
+    // TTY never is). CI never sets it, but agent shells do — the harness
+    // simulates a TTY, so it must neutralize an inherited dumb TERM.
+    const savedTerm = process.env.TERM;
+    process.env.TERM = 'dumb';
+    try {
+      const terminal = new FakeTerminal();
+      const { rl, lines } = terminal.attachReadline();
+      try {
+        // Sequential writes to the stream are processed in order; the final
+        // waitFor covers the whole flow.
+        terminal.writeInput('abc');
+        terminal.writeInput('\x1b[D'); // left arrow
+        terminal.writeInput('X');
+        terminal.writeInput('\r');
+        await vi.waitFor(() => expect(lines).toEqual(['abXc']));
+      } finally {
+        rl.close();
+      }
+      // The interface restore runs on close: the parent env is untouched.
+      expect(process.env.TERM).toBe('dumb');
+    } finally {
+      if (savedTerm === undefined) delete process.env.TERM;
+      else process.env.TERM = savedTerm;
+    }
+  });
+
   it('stream-level approval flow: prompt renders to fake stdout, stdin y answers it', async () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'codethon-fake-approval-'));
     tempDirs.push(cwd);
