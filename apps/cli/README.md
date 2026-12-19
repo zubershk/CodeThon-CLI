@@ -18,7 +18,7 @@ ct
 
 Requirements: Node.js 20 or newer, Git (recommended for repository-aware workflows), and one hosted provider API key or a local model server.
 
-A standalone binary channel (single `ct` executable, no Node.js required, checksum-verified installers `scripts/install.sh` / `scripts/install.ps1`) is documented in the repo README under "Standalone binary".
+A standalone binary channel (single `ct` executable, no Node.js required, checksum-verified installers `scripts/install.sh` / `scripts/install.ps1`) is documented in the repository README under "Standalone binary".
 
 ### Shell completions
 
@@ -40,6 +40,7 @@ eval "$(ct completion zsh)"
 # PowerShell ($PROFILE)
 ct completion powershell | Out-String | Invoke-Expression
 ```
+
 ## First Run
 
 Run `ct`.
@@ -73,78 +74,27 @@ Everything below ships today in the terminal CLI:
 | **UX** | Themes, configurable keybinds, opt-in fullscreen (`--tui`), screen-reader/NO_COLOR/reduced-motion degradation |
 | **Distribution** | npm (primary); standalone SEA binaries with checksum-verified installers |
 
-## Use Cases
+## Full documentation
 
-- **Hackathons and prototypes** — `/plan` then `/execute` to go from idea to running scaffold without leaving the terminal.
-- **Everyday repo work** — ask in the REPL, or delegate bounded sub-goals to subagents while you keep working.
-- **Parallel agent fleets** — supervisor agents with dependencies, each isolated in its own worktree.
-- **CI and automation** — drive runs over HTTP (`ct serve`) from scripts, or embed the JS SDK.
-- **Editor workflows** — `ct acp` connects the same agent to ACP-capable editors.
-- **Recovery-first shipping** — snapshots, undo/redo, and resumable sessions when something goes wrong.
+This page covers install, first run, and the surfaces every user touches. The
+complete documentation lives in the repository README (single source of truth —
+this page intentionally does not duplicate it):
 
-## Terminal UI
+**https://github.com/zubershk/CodeThon-CLI#readme**
 
-CodeThon uses solid terminal icons instead of emoji. The symbols are designed to
-stay aligned in PowerShell, Windows Terminal, macOS Terminal, Linux terminals,
-and CI logs.
+It includes: use cases, the terminal UI, interactive mode and common
+workflows, execute controls (cancel/steering/approvals), the full commands
+reference, providers and the `ct model sync` catalog, the safety model,
+configuration (`codethon.jsonc`, git-shadow snapshots, the diagnostics tool),
+and the complete extensibility guide (editor protocol, supervisor agents,
+worktree tools, HTTP API + JS SDK, presets, slash commands, skills).
 
-| Icon | Meaning |
-|---|---|
-| `◆` | Completed successfully |
-| `▲` | Warning or user attention needed |
-| `■` | Failed or blocked |
-| `●` | Active work |
-| `▶` | Running or starting an action |
-
-## Interactive Mode
-
-```text
-CodeThon >
-```
-
-Use `ct` once to open the REPL, then use slash commands inside CodeThon.
-Standalone commands such as `ct doctor` still work for scripts, but the primary
-builder workflow is `/init`, `/plan`, `/execute`, `/analyze`, and `/profile`.
-
-| Input | Result |
-|---|---|
-| `/` | Open the slash-command palette |
-| `/p` | Filter commands such as `/plan` and `/profile` |
-| `/help` | Show categorized command help |
-| plain English | Ask the configured AI provider |
-
-## Common Workflow
-
-```text
-/auth add
-/init
-/plan build a Next.js dashboard with Supabase auth
-/execute implement the dashboard shell and auth flow
-/profile
-/doctor
-```
-
-## Execute Controls
-
-`/execute <goal>` runs in terminal scrollback by default (opt into the alt-screen fullscreen renderer with `CODETHON_TUI=fullscreen` or `--tui`; ADR 0004): the live
-trace, tool activity, and final completion receipt print as ordinary lines you
-can scroll back through. While a run is active:
-
-| Input | Action |
-|---|---|
-| `Ctrl+C` | Gracefully cancel the active run; press again if it is stuck |
-| type a line, then `Enter` | Queue steering — applied at the next agent step |
-| `y` + `Enter` | Approve a pending `--ask` prompt (anything else rejects) |
-
-In the REPL editor: `Ctrl+K` opens the command palette, `Ctrl+D` exits,
-`Shift+Enter` inserts a newline, `↑`/`↓` recall persistent command history,
-and `Ctrl+W`/`Alt+B`/`Alt+F`/`Alt+D`/`Ctrl+U` edit by word.
-
-#### Configurable REPL keybinds
+## Configurable REPL keybinds
 
 The chorded editor actions below are remappable via the layered-config
-`keybinds` map (see Configuration). Defaults shown are the historical chords;
-with no `keybinds` config the editor behaves exactly as before.
+`keybinds` map (see the configuration docs in the repository README). Defaults
+shown are the historical chords; with no `keybinds` config the editor behaves
+exactly as before.
 
 | Action | Default chord(s) | Effect |
 |---|---|---|
@@ -172,181 +122,6 @@ conflicts the actions above win in table order: an earlier action keeps the
 chord, a later user-bound action falls back to its defaults, and if those
 still collide it loses just that chord (warned). `Ctrl+C` (cancel) and
 `Ctrl+L` (clear) are fixed and not bindable.
-
-## Commands
-
-### Setup
-
-| Command | Purpose |
-|---|---|
-| `/onboard` | Run guided setup again |
-| `/auth add` | Add and validate a provider credential |
-| `/auth list` | Show configured providers and active model |
-| `/auth test [provider]` | Test provider authentication |
-| `/auth switch` | Switch provider and model |
-| `/auth remove [provider]` | Remove a provider credential |
-| `/auth logout` | Remove credentials and reset auth state |
-| `/model` | Browse and switch models |
-| `/doctor` | Diagnose Node, Git, config, auth, network, and project health |
-
-### Plan And Understand
-
-| Command | Purpose |
-|---|---|
-| `/init` | Create or register a project workspace |
-| `/plan [goal]` | Stream roadmap and architecture generation |
-| `/roadmap` | Generate phases and milestones |
-| `/architect` | Generate architecture and stack guidance |
-| `/analyze [dir]` | Scan project structure and stream an AI summary |
-| `/explain <file>` | Explain a file and its risks |
-| `/summarize` | Summarize project health, blockers, and priorities |
-
-### Build And Repair
-
-| Command | Purpose |
-|---|---|
-| `/execute <goal>` | Run the autonomous agent loop on a concrete task |
-| `/agent [name|cycle]` | Show or switch the active agent (build/plan/presets); Tab on empty input cycles |
-| `/build [goal]` | Generate and apply code with build repair |
-| `/autofix` | Run build/type checks and apply targeted fixes |
-| `/debug` | Analyze errors and stream fix guidance |
-| `/run <cmd>` | Run a shell command through policy gates |
-| `/scaffold [dir]` | Generate a starter project |
-
-### Inspect, Recover, Ship
-
-| Command | Purpose |
-|---|---|
-| `/profile` | Find performance issues and code smells |
-| `/review` | Inspect current git changes |
-| `/diff` | Show the full git diff |
-| `/checkpoint` | Save, list, and restore recovery points |
-| `/recover` | Rebuild project context from local files |
-| `/deploy` | Generate deployment guidance |
-| `/readme` | Generate or refresh README.md |
-| `/launch` | Generate demo script and submission copy |
-| `/startup` | Analyze product and go-to-market potential |
-| `/learn` | Ask a concept question and get a guided tutorial |
-
-## Providers
-
-| Provider | Credential |
-|---|---|
-| NVIDIA | `NVIDIA_API_KEY` |
-| OpenAI | `OPENAI_API_KEY` |
-| Anthropic | `ANTHROPIC_API_KEY` |
-| Groq | `GROQ_API_KEY` |
-| DeepSeek | `DEEPSEEK_API_KEY` |
-| Together AI | `TOGETHER_API_KEY` |
-| Ollama | none |
-| LM Studio / local server | none |
-
-**External model catalog:** `ct model sync` fetches a models.dev-style catalog
-(default `https://models.dev/api.json`, override with
-`CODETHON_MODEL_CATALOG_URL`) into a versioned cache under `~/.codethon/catalog` with a
-24h TTL and ETag revalidation (`--force` bypasses the TTL). The synced catalog merges
-*under* the curated registry above — curated capabilities/pricing always win conflicts —
-and catalog-only models from supported providers appear in the `ct model` picker, ACP
-config options, and capability resolution (annotated `catalog` in listings and `ct doctor`).
-Sync is fully optional and offline-tolerant: missing, stale, or corrupt cache changes
-nothing about existing configs, and listing/resolution never touch the network. Models
-for unsupported providers are skipped during sync.
-
-## Safety
-
-- `--ask` gates writes and command execution.
-- `--dry-run` previews operations.
-- shell execution uses allowlisted binaries and blocked dangerous patterns.
-- child-process environments are filtered for common secret patterns.
-- provider credentials are stored outside project files.
-- `.env` placeholder writes are rejected.
-
-```text
-/execute add password reset
-/debug
-/autofix
-```
-
-## Development
-
-```bash
-git clone https://github.com/zubershk/CodeThon-CLI
-cd CodeThon-CLI
-npm install
-npm run build
-npm test
-npm run typecheck
-npm run lint
-npm run format:check
-```
-
-The repo is an npm-workspaces monorepo: the single root install covers
-`apps/cli` (one lockfile at the root). Quality gates (typecheck incl.
-tests, lint, format check, coverage thresholds, behavioral e2e) run in
-CI on every PR — see `CONTRIBUTING.md`.
-
-Run the local build:
-
-```bash
-node apps/cli/dist/index.js
-```
-
-Inspect the npm package:
-
-```bash
-cd apps/cli
-npm pack --dry-run
-```
-
-### Layered config file (`codethon.jsonc`)
-
-Optional JSONC config layers merge far-to-near: `~/.codethon/codethon.jsonc` (global), then `.codethon/codethon.jsonc` from the filesystem root down to your current directory (nearest wins; objects deep-merge, arrays concatenate). Comments and trailing commas are allowed; string values support `{env:NAME}` and `{file:path}` substitution. Current keys: `compaction.bufferPercent` (5–50: reserve that percent of the model context window instead of the fixed 4000-token reserve), `toolOutput.maxChars` (200–200000: cap on tool results fed back to the model, including MCP tool output), `snapshots` (`enabled`, `maxFileBytes`, `retentionDays` — see Git-shadow snapshots below), `keybinds` (action→chord map for the REPL editor; see Configurable REPL keybinds above), `diagnostics` (checker definitions for the `diagnostics` tool; see below), and `theme` (`oled-dark` default, `contrast`, or `mono`; aliases `oled`/`dark`/`high-contrast` also resolve — unknown names warn and fall back to `oled-dark`). The persisted LLM/formatter config above stays authoritative for its own keys.
-
-### Git-shadow snapshots, `/undo` and `/redo`
-
-During execute runs (ADR 0002), CodeThon snapshots the working tree at each
-agent iteration boundary into a shadow git repo under `~/.codethon/snapshots`
-(never your project's own `.git`), recording which paths that iteration
-changed on its checkpoint. `/undo` (also `ct undo`) stages a rollback of the
-latest attributed iteration — restoring deletions, removing creations, and
-reverting edits for *those paths only* — and rewinds the resume checkpoint;
-`/redo` cancels the staging and re-applies the iteration. Snapshots respect
-your `.gitignore`, skip unchanged iterations, exclude files over
-`snapshots.maxFileBytes` (default 2 MiB), prune refs older than
-`snapshots.retentionDays` (default 7), and warn-and-continue on any failure.
-Disable entirely with `{ "snapshots": { "enabled": false } }`. Plain REPL
-questions and one-shot commands outside execute runs do not snapshot.
-
-### Diagnostics tool
-
-The model can call the `diagnostics` tool to run config-defined checker
-commands and get structured issues (`{file, line, column, severity, message,
-source}`) as JSON. Checkers are structured argv (never shell strings) with
-`$FILE` substitution, run through the same policy gates as formatters
-(binary allowlist + blocked patterns, sanitized environment, timeout,
-abort). This is deliberately not an LSP client.
-
-```jsonc
-{
-  "diagnostics": {
-    "auto": false,
-    "maxIssues": 100,
-    "checks": [
-      { "name": "tsc", "command": ["tsc", "--noEmit"], "extensions": [".ts", ".tsx"], "parser": "tsc" }
-    ]
-  }
-}
-```
-
-- With no `diagnostics.checks`, a project with a `tsconfig.json` and a local
-  TypeScript install (or a `tsc` on PATH) gets a built-in whole-project
-  `tsc --noEmit` check; output is mapped and capped (`maxIssues`, default 100).
-- Shipped parsers: `tsc` and `lines` (`path:line:col: severity: message`).
-  Unrecognized output degrades to a raw-tail note — never fabricated issues.
-- `auto: true` (default off) appends a one-line diagnostics summary to
-  write/edit results; checker failures are notes and never fail the write.
-- When nothing is configured, the tool returns `configured: false` with
-  guidance in `notes` — not an error.
 
 ## Display, Output Modes, And Environment
 
@@ -406,54 +181,18 @@ Configure user-level stdio MCP servers in `~/.codethon/mcp.json`:
 - `permission`: `allow` | `ask` (approval prompt) | `deny` (blocked without invoking). Default is `ask`.
 - Stdio transport only. HTTP servers and project-level config are not supported — repo files must never auto-spawn commands.
 - Server environments are sanitized (plus your per-server `env`), tool output is capped, and a crashed server reconnects with bounded backoff. One broken server degrades to a warning; the run continues.
+- Manage them from the shell: `ct mcp list|test|add|remove`.
 
-### Editor protocol (`ct acp`)
+### The rest of the surface
 
-`ct acp` runs CodeThon as an Agent Client Protocol (ACP) agent over stdio for editor clients (e.g. Zed): sessions (new/load/resume/fork/list/close/delete), prompts with streamed tool-call updates, and permission requests (allow once / always allow / reject) answered by the editor. Stdout carries protocol messages only; sessions persist in the same session store as the terminal CLI. Image prompt blocks (base64 `data` or http(s)/data `uri`) become real image parts when the active model is vision-capable (advertised via `promptCapabilities.image`; caps: 4 images per turn, 5 MiB decoded per image, 10 MiB total — oversize is a clear prompt error). Unsupported models, remote URLs to Anthropic, and malformed blocks degrade to an explicit omission note in the prompt text — never silent. Images round-trip through checkpoints/session records but do not survive compaction (the summary notes their omission), and there is no `--login` terminal-auth flow yet — configure credentials with `ct auth add` first.
+Each of these is documented in full in the repository README:
 
-### Subagents (`task` tool)
-
-The model can delegate a bounded sub-goal with `task {prompt, title?, maxIterations?}`. The subagent runs in an isolated child session with its own iteration budget (default 12, max 20), the same approval gate, and returns structured JSON evidence (`success`, `summary`, `artifacts`, `checks`, `usage`, `sessionId`). Nesting is refused (depth 1), parent cancel propagates, and children do not inherit MCP servers.
-
-With `task {background: true}` the child starts without blocking the parent and the call immediately returns `{background: true, sessionId, status: "running"}`. Poll it with `task_status {sessionId}` (running/completed/failed, plus the same structured evidence when done; omit `sessionId` to list all, add `cancel: true` to abort — without a `sessionId`, cancel aborts all running children). When a background child finishes while the parent loop is still running, its completion is injected exactly once at the next iteration boundary as attributed steering context. Background children live in an in-process registry: parent cancel still aborts them, depth/budget/approval rules are unchanged, and a finishing parent loop does not wait for them.
-
-Add `workdir: <path>` to root a subagent in a registered git worktree, so parallel agents never collide on files (see the worktree tools below).
-
-### Supervisor (orchestrated agents)
-
-`task {name, dependsOn: [...]}` registers a **named agent** with the run's supervisor instead of running inline; the call returns `{orchestrated: true, name, status}` immediately. Agents start once every dependency settles (completed/failed/cancelled), with each dependency's status and summary injected into the dependent's prompt as `<DEPENDENCIES>`; concurrency is capped (2 by default). Duplicate names, self-dependencies, and cycles are refused with structured errors; forward references are allowed. `task_status` (no id) lists supervisor agents alongside background subagents, and completions surface as subagent lifecycle events.
-
-Agents share a run-scoped **blackboard** and can exchange messages: `agent_message {name, message}` reaches a running agent at its next step (queued until it starts otherwise), `blackboard_write {key, value}` / `blackboard_read {key?}` set and read shared notes. See ADR 0006.
-
-### Worktree tools
-
-`worktree_create {name, from?}` creates a git worktree on a new (or existing) branch at a sibling path `<project>-<name>` (`from` starts the new branch at a branch/tag/commit instead of HEAD); `worktree_list {}` lists them (`path`, `head`, `branch`); `worktree_remove {name|path, force?}` removes one (the main worktree and dirty worktrees without `force` are refused). Names are validated (no separators or traversal). From the shell: `ct worktree [list|create|remove] [name] [--force] [--from <ref>]` runs the same operations.
-
-### HTTP API + JS SDK (`ct serve`)
-
-`ct serve [--port 4319]` starts a local HTTP API for scripts and integrations:
-
-| Endpoint | Purpose |
-|---|---|
-| `GET /health` | Liveness (`ok`) |
-| `GET/POST /execute` | Run a goal; response is an SSE stream (`start`, `status`, `token`, `result`) |
-| `GET/POST /agents`, `GET /agents/:name`, `POST /agents/:name/message`, `POST /agents/:name/cancel` | Supervisor agents: register/list/fetch/message/cancel |
-| `GET/POST /blackboard` | Shared notes |
-| `GET /events` | SSE stream of agent lifecycle events |
-
-The JS client mirrors it: `createClient(baseUrl)` exposes `execute(goal, onEvent)`, `agents.{create,list,get,message,cancel}`, and `blackboard.{set,list}`.
-
-### Agent presets (markdown)
-
-Reusable subagent presets live in `.codethon/agents/*.md` (project, walking up from the cwd; nearest wins) and `~/.codethon/agents/*.md` (global). Frontmatter: `description`, `model` (`provider/model`), `permission` (`allow|ask|deny`), `maxIterations`, `hidden`; the body is the preset's system prompt. Nested paths become names (`team/reviewer.md` → `team/reviewer`). Two built-in agents always exist: `build` (full access) and `plan` (read-only: file writes are denied and commands ask first; frontmatter `readonly: true` gives any preset the same posture); file presets override them by name. Invoke by name via the `task` tool's `agent` parameter; unknown names return a structured error listing visible presets. In the REPL and editor prompts, a leading `@<preset> <prompt>` routes directly to a preset run (unknown presets error visibly with the available list).
-
-### Markdown slash commands
-
-User commands live in `.codethon/commands/*.md` (project, walking up from the cwd; nearest wins) and `~/.codethon/commands/*.md` (global). Frontmatter: `description`, `agent` (preset name), `model` (`provider/model`). The body is a prompt template with `$ARGUMENTS` and `$1..$9` expansion (whitespace-split). Built-ins always win name collisions. Plain commands expand into a normal prompt; commands with `agent`/`model` run through the execute path with the preset's context/model applied. Templates are prompts only — shell-output injection is not supported. Editor-protocol sessions list user commands in `available_commands_update` and expand `/name args` prompts the same way.
-
-### Skills
-
-Skills are reusable instruction bundles at `.codethon/skills/<name>/SKILL.md` (project, walking up from the cwd; nearest wins) and `~/.codethon/skills/<name>/SKILL.md` (global). Frontmatter: `name` (defaults to the directory name), `description`. Invoke as `/<name> <rest...>` in the REPL or an editor-protocol prompt: the skill body is prepended as context and the remainder becomes the prompt. Skills shape prompts only — they carry no execution semantics of their own.
+- **Editor protocol** — `ct acp` runs CodeThon as an ACP agent over stdio for editor clients (sessions, streamed tool calls, editor-answered permissions).
+- **Subagents** — the model delegates bounded sub-goals with `task {prompt, ...}`; `background: true` detaches them, `task_status` polls/cancels, and completions re-inject as steering.
+- **Supervisor agents** — `task {name, dependsOn}` builds dependency-ordered agent fleets with a shared blackboard, messaging, and cancel.
+- **Worktree tools** — `worktree_create/list/remove` tools and `ct worktree [list|create|remove] [name] [--force] [--from <ref>]` isolate parallel agents in git worktrees.
+- **HTTP API + JS SDK** — `ct serve` exposes execute/agents/blackboard over HTTP+SSE; `createClient(baseUrl)` mirrors it.
+- **Presets, slash commands, skills** — markdown bundles under `.codethon/` (project) and `~/.codethon/` (global).
 
 ### Saved approvals
 
