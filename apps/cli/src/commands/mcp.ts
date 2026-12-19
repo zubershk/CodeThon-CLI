@@ -43,7 +43,11 @@ export async function mcpCommand(
   const servers = loadMcpServers(options.homeDir, () => {});
 
   if (normalized === 'list') {
-    return { success: true, message: summarizeMcpServers(servers).join('\n') };
+    return {
+      success: true,
+      message: summarizeMcpServers(servers).join('\n'),
+      data: { servers: servers.map((server) => server.name) },
+    };
   }
 
   if (normalized === 'test') {
@@ -64,7 +68,11 @@ export async function mcpCommand(
       tools.length > 0 ? `Tools: ${tools.join(', ')}` : 'Tools: (none)',
       ...warnings,
     ];
-    return { success: warnings.length === 0, message: lines.join('\n') };
+    return {
+      success: warnings.length === 0,
+      message: lines.join('\n'),
+      data: { tested: selected.map((server) => server.name), tools, warnings },
+    };
   }
 
   return { success: false, message: `Usage: ct mcp [list|test] [server] (got "${action}")` };

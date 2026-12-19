@@ -20,14 +20,18 @@ export function worktreeCommand(
     const lines = worktrees.map(
       (w) => `${(w.branch ?? '(detached)').padEnd(24)} ${w.path}${w.head ? `  ${w.head.slice(0, 8)}` : ''}`,
     );
-    return { success: true, message: lines.join('\n') };
+    return { success: true, message: lines.join('\n'), data: { worktrees } };
   }
 
   if (normalized === 'create') {
     if (!name) return { success: false, message: 'Usage: ct worktree create <name>' };
     const result = createWorktree(projectRoot, name);
     return result.ok
-      ? { success: true, message: `Created worktree ${name} at ${result.path} (branch ${result.branch})` }
+      ? {
+          success: true,
+          message: `Created worktree ${name} at ${result.path} (branch ${result.branch})`,
+          data: { name, path: result.path, branch: result.branch },
+        }
       : { success: false, message: result.error };
   }
 
@@ -35,7 +39,7 @@ export function worktreeCommand(
     if (!name) return { success: false, message: 'Usage: ct worktree remove <name> [--force]' };
     const result = removeWorktree(projectRoot, { name, force: options.force === true });
     return result.ok
-      ? { success: true, message: `Removed worktree ${name} (${result.removed})` }
+      ? { success: true, message: `Removed worktree ${name} (${result.removed})`, data: { removed: result.removed } }
       : { success: false, message: result.error };
   }
 

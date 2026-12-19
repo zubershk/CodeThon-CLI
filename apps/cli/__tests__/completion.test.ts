@@ -51,6 +51,12 @@ describe('completion scripts', () => {
     expect(result.message).toContain('complete -F');
   });
 
+  it('completionCommand carries structured data for --output json', () => {
+    const result = completionCommand('zsh');
+    expect(result.data).toMatchObject({ shell: 'zsh' });
+    expect(String(result.data?.script)).toContain('compdef');
+  });
+
   it('accepts the pwsh alias for powershell', () => {
     const result = completionCommand('pwsh');
     expect(result.success).toBe(true);
