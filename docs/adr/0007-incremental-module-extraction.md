@@ -1,6 +1,6 @@
 # ADR 0007: Incremental extraction from god files
 
-- Status: Accepted (incremental; no slice landed yet)
+- Status: Accepted (incremental; slices 1a–3 landed, see Outcomes)
 - Date: 2026-12-19
 
 ## Context
@@ -34,6 +34,18 @@ Planned slices, in order of boundary cleanliness (revised as each lands):
 ## Consequences
 
 Positive: smaller review surface per change, fewer conflicts, each extracted module becomes independently testable.
+
+## Outcomes (kept current as slices land)
+
+| Slice                            | Status         | Result                                                                                                                                                                                                  |
+| -------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1a. Background-subagent registry | Landed (#251)  | `cil/background-registry.ts` (165 lines, generic over the child handle); `job-loop.ts` 2,180 → 2,069                                                                                                    |
+| 2. Prompt templates              | Landed (#252)  | `cil/prompts.ts`; `job-loop.ts` 2,069 → 2,038                                                                                                                                                           |
+| 3. Tool catalog                  | Landed (#254)  | `cil/tool-definitions.ts` (262 lines); `tools.ts` 2,088 → 1,834                                                                                                                                         |
+| Context assembly                 | Deferred       | `compactContext` mutates `this.conversation` and reads a dozen loop fields: extracting it needs a large options bag and risks changing async behavior. Revisit only with a rewritten test architecture. |
+| Tool table by domain             | Partially done | Definitions are extracted (#254); handler regrouping stays in `tools.ts` because handlers are methods sharing `ToolExecutor` state.                                                                     |
+
+Remaining god files from the audit (`repl.ts` 1,640, `acp-server.ts` 1,095, `index.ts` 877) follow the same rules when their turn comes.
 
 Costs/risks: a slice can subtly change initialization order or shared-state timing in async orchestration; that is why slices are behavior-preserving with unchanged tests, and why the first (supervisor) slice is the riskiest and gets the most scrutiny.
 
