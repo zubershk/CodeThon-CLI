@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { worktreeCommand } from '../src/commands/worktree';
-import { createWorktree, listWorktrees, removeWorktree } from '../src/utils/worktrees';
+import { createWorktree, listWorktrees, removeWorktree, samePath } from '../src/utils/worktrees';
 
 /**
  * `ct worktree` CLI (#new): the worktree operations the agent already has
@@ -46,7 +46,8 @@ describe('shared worktree ops (#new)', () => {
   it('listWorktrees includes the main worktree', () => {
     const list = listWorktrees(repo);
     expect(list).not.toBeNull();
-    expect(list!.some((w) => path.resolve(w.path) === path.resolve(repo))).toBe(true);
+    // Git reports real paths (/private/var on macOS, long names on Windows).
+    expect(list!.some((w) => samePath(w.path, repo))).toBe(true);
   }, 60_000);
 
   it('createWorktree creates a sibling worktree on a new branch; duplicates fail', () => {
