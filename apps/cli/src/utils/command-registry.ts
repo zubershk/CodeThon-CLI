@@ -425,6 +425,13 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
         category: 'Operate',
       },
       {
+        name: 'mcp',
+        usage: 'mcp [list|test] [server]',
+        slash: '/mcp',
+        description: 'List configured MCP servers or probe their tools.',
+        category: 'Operate',
+      },
+      {
         name: 'agent',
         usage: 'agent',
         slash: '/agent',

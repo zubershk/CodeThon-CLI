@@ -36,6 +36,7 @@ const {
   reviewCommand,
   clearCommand,
   completionCommand,
+  mcpCommand,
   diffCommand,
   analyticsCommand,
   analyzeCommand,
@@ -514,6 +515,20 @@ program
         process.once('SIGTERM', stop);
       });
       return { success: true, message: 'server stopped' };
+    }),
+  );
+
+program
+  .command('mcp')
+  .description('List configured MCP servers or probe their tools')
+  .argument('[action]', 'list | test')
+  .argument('[server]', 'server name (test only; default: all)')
+  .action((action?: string, server?: string) =>
+    runHandler(async () => {
+      const result = await mcpCommand(action, server);
+      if (result.success) console.log(result.message);
+      else process.stderr.write(`${result.message}\n`);
+      return result;
     }),
   );
 
