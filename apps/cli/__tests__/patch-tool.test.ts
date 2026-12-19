@@ -162,6 +162,62 @@ describe('patch tool (#197)', () => {
     expect(fs.existsSync(path.join(project, 'gone.ts'))).toBe(true);
   });
 
+  it('Move to renames a file with its edits applied', async () => {
+    write('old.ts', 'const a = 1;\nconst b = 2;\n');
+    const patch = [
+      '*** Begin Patch',
+      '*** Update File: old.ts',
+      '*** Move to: renamed.ts',
+      '@@',
+      '-const b = 2;',
+      '+const b = 3;',
+      '*** End Patch',
+      '',
+    ].join('\n');
+    const result = await executor().execute({ id: 'm1', tool: 'patch', args: { patchText: patch } });
+    expect(result.error).toBeUndefined();
+    expect(fs.existsSync(path.join(project, 'old.ts'))).toBe(false);
+    expect(read('renamed.ts')).toBe('const a = 1;\nconst b = 3;\n');
+  });
+
+  it('Move to alone is a pure rename (no hunks required)', async () => {
+    write('plain.ts', 'export const x = 1;\n');
+    const patch = '*** Begin Patch\n*** Update File: plain.ts\n*** Move to: moved.ts\n*** End Patch\n';
+    const result = await executor().execute({ id: 'm2', tool: 'patch', args: { patchText: patch } });
+    expect(result.error).toBeUndefined();
+    expect(fs.existsSync(path.join(project, 'plain.ts'))).toBe(false);
+    expect(read('moved.ts')).toBe('export const x = 1;\n');
+  });
+
+  it('Move to an existing target aborts the whole patch', async () => {
+    write('src.ts', 'one\n');
+    write('taken.ts', 'two\n');
+    const patch = [
+      '*** Begin Patch',
+      '*** Add File: added.ts',
+      '+x',
+      '*** Update File: src.ts',
+      '*** Move to: taken.ts',
+      '*** End Patch',
+      '',
+    ].join('\n');
+    const result = await executor().execute({ id: 'm3', tool: 'patch', args: { patchText: patch } });
+    expect(result.error).toMatch(/already exists/i);
+    expect(fs.existsSync(path.join(project, 'added.ts'))).toBe(false);
+    expect(read('src.ts')).toBe('one\n');
+    expect(read('taken.ts')).toBe('two\n');
+  });
+
+  it('Move to shows up in the dry-run plan', async () => {
+    write('dry.ts', 'x\n');
+    const patch = '*** Begin Patch\n*** Update File: dry.ts\n*** Move to: dry2.ts\n*** End Patch\n';
+    const result = await executor({ dryRun: true }).execute({ id: 'm4', tool: 'patch', args: { patchText: patch } });
+    expect(result.error).toBeUndefined();
+    expect(result.output).toContain('dry2.ts');
+    expect(fs.existsSync(path.join(project, 'dry.ts'))).toBe(true);
+    expect(fs.existsSync(path.join(project, 'dry2.ts'))).toBe(false);
+  });
+
   it('denied approval rejects the whole patch untouched', async () => {
     write('old.ts', 'const a = 1;\nconst b = 2;\nconst c = 3;\n');
     write('gone.ts', 'bye\n');

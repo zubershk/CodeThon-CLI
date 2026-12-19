@@ -445,7 +445,7 @@ const TOOL_METADATA: Record<string, { label: string; permission: ToolPermission;
 /** One file operation from a parsed patch (#197). */
 export type PatchOperation =
   | { type: 'add'; path: string; content: string }
-  | { type: 'update'; path: string; hunks: Array<{ oldText: string; newText: string }> }
+  | { type: 'update'; path: string; hunks: Array<{ oldText: string; newText: string }>; moveTo?: string }
   | { type: 'delete'; path: string };
 
 /**
@@ -493,13 +493,22 @@ export function parsePatch(patchText: string): PatchOperation[] {
       ops.push({ type: 'delete', path: filePath });
     } else {
       const hunks: Array<{ oldText: string; newText: string }> = [];
+      let moveTo: string | undefined;
       let oldLines: string[] | null = null;
       let newLines: string[] | null = null;
       const flushHunk = (): void => {
         if (oldLines) hunks.push({ oldText: oldLines.join('\n'), newText: (newLines ?? []).join('\n') });
       };
-      while (idx < lines.length && !lines[idx].startsWith('*** ')) {
+      while (idx < lines.length) {
         const line = lines[idx];
+        // Move directive belongs to this section (it starts with ***).
+        if (line.startsWith('*** Move to:')) {
+          moveTo = line.slice('*** Move to:'.length).trim();
+          if (!moveTo) throw new Error(`Update File for ${filePath}: empty Move to target`);
+          idx++;
+          continue;
+        }
+        if (line.startsWith('*** ')) break;
         if (line.startsWith('@@')) {
           flushHunk();
           oldLines = [];
@@ -523,8 +532,8 @@ export function parsePatch(patchText: string): PatchOperation[] {
         idx++;
       }
       flushHunk();
-      if (hunks.length === 0) throw new Error(`Update File for ${filePath} has no hunks`);
-      ops.push({ type: 'update', path: filePath, hunks });
+      if (hunks.length === 0 && !moveTo) throw new Error(`Update File for ${filePath} has no hunks`);
+      ops.push({ type: 'update', path: filePath, hunks, ...(moveTo ? { moveTo } : {}) });
     }
   }
   if (ops.length === 0) throw new Error('malformed patch: no file operations');
@@ -1239,6 +1248,8 @@ export class ToolExecutor {
       filePath: string;
       proposed?: string;
       current?: string;
+      /** Resolved rename target for Update File + Move to. */
+      movePath?: string;
     }
     const planned: Planned[] = [];
     const seenPaths = new Set<string>();
@@ -1285,7 +1296,18 @@ export class ToolExecutor {
           }
           proposed = proposed.replace(oldText, newText);
         }
-        planned.push({ op, filePath, proposed, current });
+        let movePath: string | undefined;
+        if (op.moveTo) {
+          movePath = this.resolvePath(op.moveTo);
+          if (movePath === filePath) {
+            movePath = undefined; // move onto itself: treat as a plain update
+          } else if (fs.existsSync(movePath) || seenPaths.has(movePath)) {
+            return { id: call.id, tool: call.tool, output: '', error: `Move target already exists: ${op.moveTo}` };
+          } else {
+            seenPaths.add(movePath);
+          }
+        }
+        planned.push({ op, filePath, proposed, current, movePath });
       }
     }
 
@@ -1307,7 +1329,12 @@ export class ToolExecutor {
     }
 
     const describeOps = planned
-      .map((p) => `${p.op.type === 'add' ? '+' : p.op.type === 'delete' ? '-' : '~'}${p.op.path}`)
+      .map((p) => {
+        const marker = p.op.type === 'add' ? '+' : p.op.type === 'delete' ? '-' : '~';
+        const moveTo = p.op.type === 'update' ? p.op.moveTo : undefined;
+        const move = p.movePath ? `→${moveTo}` : '';
+        return `${marker}${p.op.path}${move}`;
+      })
       .join(' ');
 
     if (this.dryRun) {
@@ -1346,19 +1373,27 @@ export class ToolExecutor {
         summaries.push(`-${plannedOp.op.path} (deleted)`);
       } else {
         if (plannedOp.current !== undefined) this.fileHistory.set(plannedOp.filePath, plannedOp.current);
-        const dir = path.dirname(plannedOp.filePath);
+        const writePath = plannedOp.movePath ?? plannedOp.filePath;
+        const dir = path.dirname(writePath);
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(plannedOp.filePath, plannedOp.proposed ?? '', 'utf-8');
-        summaries.push(
-          plannedOp.op.type === 'add' ? `+${plannedOp.op.path} (created)` : `~${plannedOp.op.path} (edited)`,
-        );
+        fs.writeFileSync(writePath, plannedOp.proposed ?? '', 'utf-8');
+        if (plannedOp.movePath) {
+          fs.rmSync(plannedOp.filePath);
+          const moveTo = plannedOp.op.type === 'update' ? plannedOp.op.moveTo : undefined;
+          summaries.push(`~${plannedOp.op.path} → ${moveTo} (moved)`);
+        } else {
+          summaries.push(
+            plannedOp.op.type === 'add' ? `+${plannedOp.op.path} (created)` : `~${plannedOp.op.path} (edited)`,
+          );
+        }
       }
     }
     let suffix = '';
     for (const plannedOp of planned) {
       if (plannedOp.op.type !== 'delete') {
-        suffix += await this.formatNote(plannedOp.filePath);
-        suffix += await this.diagnosticsNote(plannedOp.filePath);
+        const notePath = plannedOp.movePath ?? plannedOp.filePath;
+        suffix += await this.formatNote(notePath);
+        suffix += await this.diagnosticsNote(notePath);
       }
     }
     return { id: call.id, tool: call.tool, output: `Patched: ${summaries.join(', ')}${suffix}` };
