@@ -88,7 +88,7 @@ afterEach(() => {
   }
 });
 
-async function runPrintExecute(askMode: boolean) {
+async function runPrintExecute(askMode: boolean, maxIterations?: number) {
   const stdoutChunks: string[] = [];
   const stderrChunks: string[] = [];
   const originalStderrWrite = process.stderr.write.bind(process.stderr);
@@ -101,6 +101,7 @@ async function runPrintExecute(askMode: boolean) {
   try {
     const result = await executeCommand(GOAL, askMode, false, true, undefined, {
       printMode: true,
+      maxIterations,
       writeStdout: (text) => {
         stdoutChunks.push(text);
       },
@@ -138,7 +139,10 @@ describe('--print execute (#106)', () => {
 
   it('--ask in print mode denies writes fail-closed with a clear stderr message', async () => {
     mockState.turns = successTurns();
-    const { stdout, stderr } = await runPrintExecute(true);
+    // The denied write can never satisfy completion verification, so the
+    // loop would run its whole budget (slow on loaded CI runners). The
+    // fail-closed behavior happens on the first iteration; cap it.
+    const { stdout, stderr } = await runPrintExecute(true, 3);
 
     expect(fs.existsSync(path.join(testDir, 'out.txt'))).toBe(false);
     expect(stderr).toContain('approval denied in --print mode');

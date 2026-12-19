@@ -36,28 +36,42 @@ function expectNoPlaintextSecret(secret: string): void {
   }
 }
 
+// These tests exercise the REAL OS backend: on Windows each operation can
+// spawn PowerShell (DPAPI) with its own multi-second budget, and CI runners
+// are slow/loaded. The default 5s test timeout is too tight for that
+// (observed timing out on vitest 5's runner); the logic itself is fast.
+const REAL_BACKEND_TIMEOUT = 30_000;
+
 describe('credential storage', () => {
-  it('round-trips through store/load without leaving plaintext credentials on disk', async () => {
-    await storeSecret(TEST_KEY, 'sk-test-roundtrip-1234567890');
-    expectNoPlaintextSecret('sk-test-roundtrip-1234567890');
+  it(
+    'round-trips through store/load without leaving plaintext credentials on disk',
+    async () => {
+      await storeSecret(TEST_KEY, 'sk-test-roundtrip-1234567890');
+      expectNoPlaintextSecret('sk-test-roundtrip-1234567890');
 
-    await expect(loadSecret(TEST_KEY)).resolves.toBe('sk-test-roundtrip-1234567890');
+      await expect(loadSecret(TEST_KEY)).resolves.toBe('sk-test-roundtrip-1234567890');
 
-    await removeSecret(TEST_KEY);
-    await expect(loadSecret(TEST_KEY)).resolves.toBeNull();
-  });
+      await removeSecret(TEST_KEY);
+      await expect(loadSecret(TEST_KEY)).resolves.toBeNull();
+    },
+    REAL_BACKEND_TIMEOUT,
+  );
 
-  it('migrates legacy plaintext credentials without losing them', async () => {
-    fs.writeFileSync(credFile(), JSON.stringify({ [TEST_KEY]: 'sk-legacy-1234567890' }), 'utf-8');
+  it(
+    'migrates legacy plaintext credentials without losing them',
+    async () => {
+      fs.writeFileSync(credFile(), JSON.stringify({ [TEST_KEY]: 'sk-legacy-1234567890' }), 'utf-8');
 
-    await expect(loadSecret(TEST_KEY)).resolves.toBe('sk-legacy-1234567890');
+      await expect(loadSecret(TEST_KEY)).resolves.toBe('sk-legacy-1234567890');
 
-    // Explicit re-store migrates regardless of OS backend availability:
-    // OS keychain on success, encrypted file fallback otherwise.
-    await storeSecret(TEST_KEY, 'sk-legacy-1234567890');
-    expectNoPlaintextSecret('sk-legacy-1234567890');
-    await expect(loadSecret(TEST_KEY)).resolves.toBe('sk-legacy-1234567890');
+      // Explicit re-store migrates regardless of OS backend availability:
+      // OS keychain on success, encrypted file fallback otherwise.
+      await storeSecret(TEST_KEY, 'sk-legacy-1234567890');
+      expectNoPlaintextSecret('sk-legacy-1234567890');
+      await expect(loadSecret(TEST_KEY)).resolves.toBe('sk-legacy-1234567890');
 
-    await removeSecret(TEST_KEY);
-  });
+      await removeSecret(TEST_KEY);
+    },
+    REAL_BACKEND_TIMEOUT,
+  );
 });
