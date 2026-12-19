@@ -136,6 +136,10 @@ describe('--print execute (#106)', () => {
     expect(stderr).toContain('Completion Receipt');
   });
 
+  // Full-budget integration flow: the denied write can never satisfy the
+  // completion verification, so the loop runs its 40-iteration budget.
+  // Under vitest 5's module runner each iteration costs ~3-4x vitest 1's,
+  // pushing the flow past the default 5s test timeout.
   it('--ask in print mode denies writes fail-closed with a clear stderr message', async () => {
     mockState.turns = successTurns();
     const { stdout, stderr } = await runPrintExecute(true);
@@ -144,7 +148,7 @@ describe('--print execute (#106)', () => {
     expect(stderr).toContain('approval denied in --print mode');
     expect(stdout).toContain('Execution incomplete');
     expect(stdout).not.toContain('Live Activity');
-  });
+  }, 20_000);
 });
 
 describe('PrintModeApprovalPort (#106)', () => {

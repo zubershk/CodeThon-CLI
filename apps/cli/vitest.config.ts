@@ -23,12 +23,11 @@ export default defineConfig({
         }
       },
     },
+    // vitest 4+ removed poolOptions: singleFork is now maxWorkers: 1
+    // (isolation stays at its default so each file gets a fresh module
+    // graph, matching the old singleFork semantics).
     pool: 'forks',
-    poolOptions: {
-      forks: {
-        singleFork: true,
-      },
-    },
+    maxWorkers: 1,
     coverage: {
       provider: 'v8',
       reporter: ['text-summary', 'json-summary'],
