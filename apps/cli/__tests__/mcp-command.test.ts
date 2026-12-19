@@ -61,6 +61,12 @@ describe('ct mcp (#new)', () => {
     expect(result.data).toMatchObject({ servers: ['echo'] });
   });
 
+  it('the empty-config hint names the real config path, not a hardcoded home', async () => {
+    const result = await mcpCommand('list', undefined, { homeDir: home });
+    expect(result.message).toContain(path.join(home, 'mcp.json'));
+    expect(result.message).not.toContain('~/.codethon');
+  });
+
   it('test probes a named server through the injected connector', async () => {
     writeConfig({ echo: { command: 'node', args: ['server.js'] } });
     const probed: string[] = [];

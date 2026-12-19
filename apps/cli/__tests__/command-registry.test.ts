@@ -36,6 +36,20 @@ describe('command registry completeness', () => {
     expect(usages).toContain('auth remove [provider]');
     expect(usages).toContain('auth logout');
   });
+
+  it('suggests close typos, best match first', () => {
+    const names = (query: string) => findScopedCommandSuggestions(query, 'cli').map((e) => e.name);
+    expect(names('excecute')).toContain('execute');
+    expect(names('docktor')).toContain('doctor');
+    expect(names('excecute')[0]).toBe('execute');
+  });
+
+  it('suggests nothing for unrelated input (no subsequence noise)', () => {
+    // "bogus" shares scattered letters with onboard/build/debug; that is
+    // not a typo and must not produce "Did you mean" noise.
+    expect(findScopedCommandSuggestions('bogus', 'cli')).toEqual([]);
+    expect(findScopedCommandSuggestions('zzzzzz', 'cli')).toEqual([]);
+  });
 });
 
 describe('positionalArgs / firstPositionalArg', () => {

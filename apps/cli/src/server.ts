@@ -17,8 +17,23 @@ function readBody(req: http.IncomingMessage): Promise<string> {
   });
 }
 
-function sendEvent(res: http.ServerResponse, obj: any) {
+function sendEvent(res: http.ServerResponse, obj: unknown) {
   res.write(`data: ${JSON.stringify(obj)}\n\n`);
+}
+
+/**
+ * Parse a request body as a JSON object. Returns null for invalid JSON or
+ * non-object payloads (arrays, primitives) so routes answer one 400 shape.
+ */
+async function readJsonObject(req: http.IncomingMessage): Promise<Record<string, unknown> | null> {
+  try {
+    const parsed: unknown = JSON.parse(await readBody(req));
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown) {
@@ -100,12 +115,9 @@ export function createServer() {
     if (url.pathname === '/execute') {
       let goal = url.searchParams.get('goal') ?? null;
       if (req.method === 'POST') {
-        try {
-          const body = JSON.parse(await readBody(req));
-          if (typeof body.goal === 'string') goal = body.goal;
-        } catch {
-          /* ignore bad JSON; goal stays as-is */
-        }
+        // Bad JSON is ignored here: the missing-goal 400 below still applies.
+        const body = await readJsonObject(req);
+        if (body && typeof body.goal === 'string') goal = body.goal;
       }
       if (!goal) {
         res.writeHead(400, { 'Content-Type': 'text/plain' });
@@ -136,14 +148,12 @@ export function createServer() {
           return;
         }
         if (req.method === 'POST') {
-          let body: any = {};
-          try {
-            body = JSON.parse(await readBody(req));
-          } catch {
+          const body = await readJsonObject(req);
+          if (!body) {
             sendJson(res, 400, { ok: false, error: 'invalid JSON body' });
             return;
           }
-          if (typeof body?.prompt !== 'string' || !body.prompt.trim()) {
+          if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
             sendJson(res, 400, { ok: false, error: 'prompt is required' });
             return;
           }
@@ -151,7 +161,7 @@ export function createServer() {
             name: typeof body.name === 'string' ? body.name : '',
             prompt: body.prompt,
             dependsOn: Array.isArray(body.dependsOn)
-              ? body.dependsOn.filter((d: unknown) => typeof d === 'string')
+              ? body.dependsOn.filter((d): d is string => typeof d === 'string')
               : undefined,
             agent: typeof body.agent === 'string' ? body.agent : undefined,
             maxIterations: typeof body.maxIterations === 'number' ? body.maxIterations : undefined,
@@ -176,14 +186,12 @@ export function createServer() {
         return;
       }
       if (segments[2] === 'message' && req.method === 'POST') {
-        let body: any = {};
-        try {
-          body = JSON.parse(await readBody(req));
-        } catch {
+        const body = await readJsonObject(req);
+        if (!body) {
           sendJson(res, 400, { ok: false, error: 'invalid JSON body' });
           return;
         }
-        const message = typeof body?.message === 'string' ? body.message : '';
+        const message = typeof body.message === 'string' ? body.message : '';
         if (!message.trim()) {
           sendJson(res, 400, { ok: false, error: 'message is required' });
           return;
@@ -200,14 +208,12 @@ export function createServer() {
         return;
       }
       if (req.method === 'POST') {
-        let body: any = {};
-        try {
-          body = JSON.parse(await readBody(req));
-        } catch {
+        const body = await readJsonObject(req);
+        if (!body) {
           sendJson(res, 400, { ok: false, error: 'invalid JSON body' });
           return;
         }
-        const set = orchestrator.blackboardSet(String(body?.key ?? ''), String(body?.value ?? ''));
+        const set = orchestrator.blackboardSet(String(body.key ?? ''), String(body.value ?? ''));
         sendJson(res, set.ok ? 200 : 400, set);
         return;
       }

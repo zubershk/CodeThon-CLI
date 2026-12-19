@@ -78,6 +78,7 @@ import { applyConfiguredTheme } from './ui/theme';
 import fs from 'fs';
 import path from 'path';
 import { CODETHON_VERSION } from './utils/version';
+import { registerOperateCommands } from './cli/operate-commands';
 
 // Lazy prompt/config loading (startup performance): inquirer (via prompt)
 // and conf (via config) cost hundreds of ms to initialize; --version,
@@ -141,6 +142,11 @@ shutdown.onShutdown(async () => {
 });
 
 const program = new Command();
+// A missing required argument otherwise prints only
+// "error: missing required argument 'file'" with no usage line.
+// Must be set before subcommands are created (commander copies it to
+// each subcommand at creation time).
+program.showHelpAfterError('(add --help for additional information)');
 
 program
   .name('ct')
@@ -500,88 +506,12 @@ program
   .description('Run diagnostics — checks Node, config, auth, network, project')
   .action(() => runHandler(() => doctorCommand()));
 
-program
-  .command('serve')
-  .description('Start the local HTTP API server (SSE /execute stream; JS client: createClient)')
-  .option('--port <port>', 'port to listen on (default: 4319)', '4319')
-  .action((opts: { port: string }) =>
-    runHandler(async () => {
-      const { startServer } = await import('./server');
-      const port = Number.parseInt(opts.port, 10);
-      const handle = await startServer(Number.isFinite(port) ? port : 4319);
-      console.log(`CodeThon API listening on http://127.0.0.1:${handle.port} (Ctrl+C to stop)`);
-      await new Promise<void>((resolve) => {
-        const stop = () => handle.close().then(() => resolve());
-        process.once('SIGINT', stop);
-        process.once('SIGTERM', stop);
-      });
-      return { success: true, message: 'server stopped' };
-    }),
-  );
-
-program
-  .command('mcp')
-  .description('Manage MCP servers: list, test, add, remove')
-  .argument('[action]', 'list | test | add | remove')
-  .argument('[name]', 'server name (test/add/remove)')
-  .option(
-    '--env <pair>',
-    'KEY=VALUE environment variable for the server (add; repeatable)',
-    (value: string, previous: string[]) => [...previous, value],
-    [] as string[],
-  )
-  .option('--permission <permission>', 'allow | ask | deny (add; default: ask)')
-  .argument('[commandAndArgs...]', 'server command + args after -- (add)')
-  .action(
-    (action?: string, name?: string, commandAndArgs: string[] = [], opts?: { env: string[]; permission?: string }) =>
-      runHandler(async () => {
-        const result = await mcpCommand(action, name, {
-          add:
-            action === 'add'
-              ? {
-                  command: commandAndArgs[0],
-                  args: commandAndArgs.slice(1),
-                  envPairs: opts?.env,
-                  permission: opts?.permission,
-                }
-              : undefined,
-        });
-        if (result.success) console.log(result.message);
-        else process.stderr.write(`${result.message}\n`);
-        return result;
-      }),
-  );
-
-program
-  .command('worktree')
-  .description('Manage git worktrees for this project')
-  .argument('[action]', 'list | create | remove')
-  .argument('[name]', 'worktree/branch name')
-  .option('--force', 'remove even with local modifications')
-  .option('--from <ref>', 'base ref (branch/tag/commit) for the new branch (create)')
-  .action((action?: string, name?: string, opts?: { force?: boolean; from?: string }) =>
-    runHandler(async () => {
-      const result = await worktreeCommand(action, name, { force: opts?.force, from: opts?.from });
-      if (result.success) console.log(result.message);
-      else process.stderr.write(`${result.message}\n`);
-      return result;
-    }),
-  );
-
-program
-  .command('completion')
-  .description('Print shell completion scripts (bash, zsh, powershell)')
-  .argument('[shell]', 'bash | zsh | powershell')
-  .action((shell?: string) =>
-    runHandler(async () => {
-      // Lazy command proxies return promises: await before reading the result.
-      const result = await completionCommand(shell);
-      // The script IS the output: print it raw so it can be eval'd/piped.
-      if (result.success) process.stdout.write(`${result.message}\n`);
-      else process.stderr.write(`${result.message}\n`);
-      return result;
-    }),
-  );
+registerOperateCommands(program, {
+  runHandler,
+  mcpCommand,
+  worktreeCommand,
+  completionCommand,
+});
 
 program
   .command('explain')
@@ -923,12 +853,16 @@ program.exitOverride();
         `Unknown command: ${chalk.hex('#f7fff9').bold(firstArg)}${process.argv.slice(3).length > 0 ? ' ' + process.argv.slice(3).join(' ') : ''}`,
       );
       console.log('');
-      logger.info(chalk.hex('#899691')('Did you mean:'));
       const suggestions = findScopedCommandSuggestions(firstArg, 'cli').slice(0, 5);
-      for (const s of suggestions) {
-        logger.info(`  ${chalk.hex('#74d7ff')(formatCliUsage(s))} ${chalk.hex('#899691')(s.description)}`);
-      }
-      if (suggestions.length === 0) {
+      if (suggestions.length > 0) {
+        logger.info(chalk.hex('#899691')('Did you mean:'));
+        for (const s of suggestions) {
+          logger.info(`  ${chalk.hex('#74d7ff')(formatCliUsage(s))} ${chalk.hex('#899691')(s.description)}`);
+        }
+      } else {
+        // Nothing close: offer real entry points instead of pretending
+        // these are matches for the typo.
+        logger.info(chalk.hex('#899691')('Try one of these:'));
         logger.info(`  ${chalk.hex('#74d7ff')('ct help')}`);
         logger.info(`  ${chalk.hex('#74d7ff')('ct auth add')}`);
         logger.info(`  ${chalk.hex('#74d7ff')('ct init')}`);
