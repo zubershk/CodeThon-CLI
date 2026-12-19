@@ -475,7 +475,7 @@ Agents share a run-scoped **blackboard** and can exchange messages: `agent_messa
 
 ### Worktree tools
 
-`worktree_create {name}` creates a git worktree on a new (or existing) branch at a sibling path `<project>-<name>`; `worktree_list {}` lists them (`path`, `head`, `branch`); `worktree_remove {name|path, force?}` removes one (the main worktree and dirty worktrees without `force` are refused). Names are validated (no separators or traversal).
+`worktree_create {name}` creates a git worktree on a new (or existing) branch at a sibling path `<project>-<name>`; `worktree_list {}` lists them (`path`, `head`, `branch`); `worktree_remove {name|path, force?}` removes one (the main worktree and dirty worktrees without `force` are refused). Names are validated (no separators or traversal). From the shell: `ct worktree [list|create|remove] [name] [--force]` runs the same operations.
 
 ### HTTP API + JS SDK (`ct serve`)
 

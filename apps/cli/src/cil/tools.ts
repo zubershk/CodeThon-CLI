@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { spawn, spawnSync, type ChildProcess } from 'child_process';
+import { spawn, type ChildProcess } from 'child_process';
 import { createContext, runInContext } from 'node:vm';
 import { randomUUID } from 'crypto';
 import { sanitizeEnv } from '../utils/env';
@@ -11,6 +11,7 @@ import { formatFileAfterEdit, type FormatterConfig } from '../utils/formatters';
 import { diagnosticsAuto, formatIssueSummary, loadDiagnosticsSection, runDiagnostics } from '../utils/diagnostics';
 import { getFormatterConfig } from '../utils/config';
 import type { AgentOrchestrator } from './agent-orchestrator';
+import { createWorktree, listWorktrees, removeWorktree } from '../utils/worktrees';
 
 /** LLM-supplied command timeouts are untrusted input: default 30s, clamp to [1s, 300s]. */
 export function clampCommandTimeout(value: unknown): number {
@@ -530,72 +531,10 @@ export function parsePatch(patchText: string): PatchOperation[] {
   return ops;
 }
 
-/**
- * Canonical absolute path for worktree comparisons (#199): git reports
- * real paths (/private/var on macOS, long names vs 8.3 shorts on
- * Windows) while callers pass unresolved ones — path.resolve alone
- * misses both. Falls back to resolve for nonexistent paths (pure
- * parser tests use synthetic /tmp paths).
- */
-export function canonicalPath(p: string): string {
-  try {
-    return fs.realpathSync(p);
-  } catch {
-    // Nonexistent path (synthetic parser input, refusal paths): keep as-is
-    // rather than letting win32 resolve() invent a drive prefix.
-    return p;
-  }
-}
-
-/**
- * Path equivalence for worktree matching (#199): inode identity first
- * (immune to symlink / 8.3-short-name / case differences between git's
- * reported paths and caller-supplied ones), then resolved-string
- * comparison (case-insensitive on win32 only).
- */
-export function samePath(a: string, b: string): boolean {
-  try {
-    const sa = fs.statSync(a);
-    const sb = fs.statSync(b);
-    if (sa.dev === sb.dev && sa.ino !== 0 && sa.ino === sb.ino) return true;
-  } catch {
-    /* fall through to string comparison */
-  }
-  const ra = path.resolve(a);
-  const rb = path.resolve(b);
-  return process.platform === 'win32' ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
-}
-
-/** One parsed `git worktree list --porcelain` entry (#199). */
-export interface WorktreeInfo {
-  path: string;
-  head?: string;
-  branch?: string;
-}
-
-/** Parse `git worktree list --porcelain` output (#199). Pure. */
-export function parseWorktreeList(porcelain: string): WorktreeInfo[] {
-  const out: WorktreeInfo[] = [];
-  let current: WorktreeInfo | null = null;
-  for (const line of porcelain.split('\n')) {
-    if (line.startsWith('worktree ')) {
-      current = { path: canonicalPath(line.slice('worktree '.length).trim()) };
-      out.push(current);
-    } else if (current && line.startsWith('HEAD ')) {
-      current.head = line.slice('HEAD '.length).trim();
-    } else if (current && line.startsWith('branch ')) {
-      current.branch = line.slice('branch '.length).trim().replace('refs/heads/', '');
-    } else if (line === '') {
-      current = null;
-    }
-  }
-  return out;
-}
-
-/** Worktree/branch names: safe single path segment, no traversal (#199). */
-export function isValidWorktreeName(name: string): boolean {
-  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name);
-}
+// Worktree path helpers live in utils/worktrees (shared with the
+// `ct worktree` CLI); re-exported here for existing importers.
+export { canonicalPath, isValidWorktreeName, parseWorktreeList, samePath } from '../utils/worktrees';
+export type { WorktreeInfo } from '../utils/worktrees';
 
 /** Subagent delegation request (#123), handled by the injected runner. */
 export interface TaskRequest {
@@ -1425,67 +1364,25 @@ export class ToolExecutor {
     return { id: call.id, tool: call.tool, output: `Patched: ${summaries.join(', ')}${suffix}` };
   }
 
-  /** Internal git invocation for worktree management (#199). */
-  private gitWorktreeRun(args: string[]): { code: number; stdout: string; stderr: string } {
-    const result = spawnSync('git', args, {
-      cwd: this.projectRoot,
-      encoding: 'utf-8',
-      timeout: 60_000,
-      env: sanitizeEnv(),
-      windowsHide: true,
-    });
-    return {
-      code: result.status ?? 1,
-      stdout: result.stdout ?? '',
-      stderr: result.stderr ?? (result.error ? result.error.message : ''),
-    };
-  }
-
-  private listWorktrees(): WorktreeInfo[] | null {
-    const result = this.gitWorktreeRun(['worktree', 'list', '--porcelain']);
-    if (result.code !== 0) return null;
-    return parseWorktreeList(result.stdout);
-  }
-
-  /** Sibling-path convention: <project>-<name> next to the project root. */
-  private worktreePathFor(name: string): string {
-    return path.join(path.dirname(this.projectRoot), `${path.basename(this.projectRoot)}-${name}`);
-  }
-
   private async worktreeCreate(call: ToolCall): Promise<ToolResult> {
     const name = this.stringArg(call, ['name']) ?? '';
-    if (!isValidWorktreeName(name)) {
-      return {
-        id: call.id,
-        tool: call.tool,
-        output: '',
-        error: `invalid worktree name "${name}": use letters, digits, ._- (no separators, no leading dash)`,
-      };
-    }
-    const wtPath = this.worktreePathFor(name);
-    if (fs.existsSync(wtPath)) {
-      return { id: call.id, tool: call.tool, output: '', error: `worktree path already exists: ${wtPath}` };
-    }
-    const branchExists = this.gitWorktreeRun(['rev-parse', '--verify', '--quiet', `refs/heads/${name}`]).code === 0;
-    const args = branchExists ? ['worktree', 'add', wtPath, name] : ['worktree', 'add', '-b', name, wtPath];
-    const result = this.gitWorktreeRun(args);
-    if (result.code !== 0) {
-      return {
-        id: call.id,
-        tool: call.tool,
-        output: '',
-        error: `git worktree add failed: ${result.stderr.trim() || result.stdout.trim()}`,
-      };
-    }
-    return {
-      id: call.id,
-      tool: call.tool,
-      output: JSON.stringify({ success: true, name, path: wtPath, branch: name }),
-    };
+    const result = createWorktree(this.projectRoot, name);
+    return result.ok
+      ? {
+          id: call.id,
+          tool: call.tool,
+          output: JSON.stringify({
+            success: true,
+            name: result.name,
+            path: result.path,
+            branch: result.branch,
+          }),
+        }
+      : { id: call.id, tool: call.tool, output: '', error: result.error };
   }
 
   private async worktreeList(call: ToolCall): Promise<ToolResult> {
-    const worktrees = this.listWorktrees();
+    const worktrees = listWorktrees(this.projectRoot);
     if (!worktrees) {
       return { id: call.id, tool: call.tool, output: '', error: 'git worktree list failed (not a git repository?)' };
     }
@@ -1496,41 +1393,14 @@ export class ToolExecutor {
     const name = this.stringArg(call, ['name']) ?? '';
     const explicitPath = this.stringArg(call, ['path']) ?? '';
     const force = call.args?.force === true;
-    const worktrees = this.listWorktrees();
-    if (!worktrees) {
-      return { id: call.id, tool: call.tool, output: '', error: 'git worktree list failed (not a git repository?)' };
-    }
-    let targetPath = explicitPath;
-    if (!targetPath && name) {
-      const base = path.basename(this.projectRoot);
-      const found =
-        worktrees.find((w) => w.branch === name) ?? worktrees.find((w) => path.basename(w.path) === `${base}-${name}`);
-      if (found) targetPath = found.path;
-    }
-    if (!targetPath) {
-      return { id: call.id, tool: call.tool, output: '', error: `unknown worktree: ${name || explicitPath}` };
-    }
-    const mainWorktree = worktrees[0];
-    if (samePath(targetPath, this.projectRoot) || (mainWorktree && samePath(targetPath, mainWorktree.path))) {
-      return { id: call.id, tool: call.tool, output: '', error: 'cannot remove the main worktree' };
-    }
-    const args = ['worktree', 'remove'];
-    if (force) args.push('--force');
-    args.push(targetPath);
-    const result = this.gitWorktreeRun(args);
-    if (result.code !== 0) {
-      return {
-        id: call.id,
-        tool: call.tool,
-        output: '',
-        error: `git worktree remove failed: ${result.stderr.trim() || result.stdout.trim()}`,
-      };
-    }
-    return {
-      id: call.id,
-      tool: call.tool,
-      output: JSON.stringify({ success: true, removed: targetPath }),
-    };
+    const result = removeWorktree(this.projectRoot, {
+      name: name || undefined,
+      path: explicitPath || undefined,
+      force,
+    });
+    return result.ok
+      ? { id: call.id, tool: call.tool, output: JSON.stringify({ success: true, removed: result.removed }) }
+      : { id: call.id, tool: call.tool, output: '', error: result.error };
   }
 
   /**
