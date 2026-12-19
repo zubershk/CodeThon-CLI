@@ -183,7 +183,7 @@ export async function authListCommand(): Promise<CommandResult> {
     'Provider Overview',
     providerReady
       ? 'Your AI connection is ready. You can switch models or jump back into planning and execution.'
-      : 'A provider is selected, but credentials are still missing.',
+      : 'No credentials for the active provider yet. Add one or switch provider.',
     providerReady ? 'ready' : 'setup',
     providerReady ? 'AI ready' : 'Setup needed',
   );
