@@ -34,6 +34,12 @@ export interface ExecuteCommandOptions {
   executionContext?: string;
   /** Active agent preset (#198): read-only presets constrain the loop executor. */
   agentPreset?: AgentPreset;
+  /**
+   * Cap on loop iterations (default 40). For embedding and tests: flows that
+   * can never satisfy completion verification would otherwise burn the full
+   * budget, making them slow and timeout-prone.
+   */
+  maxIterations?: number;
 }
 
 interface ExecuteResumeContext {
@@ -177,8 +183,8 @@ async function executeLineMode(
   },
   modelOverride?: { provider: string; modelId: string },
   agentPreset?: AgentPreset,
+  maxIterations = 40,
 ): Promise<CommandResult> {
-  const maxIterations = 40;
   const runtime = new AgentRuntime({ cwd: process.cwd(), command: 'execute', goal });
   // --print (#106): approvals fail closed regardless of TTY, still
   // journaled as first-class events through the runtime.
@@ -426,5 +432,6 @@ export async function executeCommand(
     options?.writeStdout,
     options?.modelOverride,
     options?.agentPreset,
+    options?.maxIterations,
   );
 }

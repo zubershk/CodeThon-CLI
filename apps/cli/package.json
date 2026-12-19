@@ -51,15 +51,16 @@
     "uuid": "^14.0.0"
   },
   "devDependencies": {
-    "@types/node": "^20.14.0",
+    "@types/node": "^22.12.0",
     "@types/uuid": "^10.0.0",
-    "@vitest/coverage-v8": "^1.6.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "node-pty": "^1.1.0",
     "oxlint": "^1.97.0",
     "prettier": "^3.10.2",
     "tsup": "^8.5.1",
     "typescript": "^5.4.0",
-    "vitest": "^1.6.0"
+    "vite": "^7.0.0",
+    "vitest": "^5.1.2"
   },
   "keywords": [
     "cli",
