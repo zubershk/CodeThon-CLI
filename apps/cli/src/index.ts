@@ -142,6 +142,11 @@ shutdown.onShutdown(async () => {
 });
 
 const program = new Command();
+// A missing required argument otherwise prints only
+// "error: missing required argument 'file'" with no usage line.
+// Must be set before subcommands are created (commander copies it to
+// each subcommand at creation time).
+program.showHelpAfterError('(add --help for additional information)');
 
 program
   .name('ct')
