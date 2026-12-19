@@ -282,9 +282,13 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
       'Report a background subagent by sessionId: {sessionId, status: running|completed|failed, evidence when done}. Omit sessionId to list all background subagents. Pass cancel:true with a sessionId to abort that child (without a sessionId, cancels all running).',
     parameters: {
       sessionId: { type: 'string', description: 'Background subagent sessionId from a task {background:true} result' },
+      agent: {
+        type: 'string',
+        description: 'Supervisor agent name (from task {name}): report it, or cancel it with cancel:true',
+      },
       cancel: {
         type: 'boolean',
-        description: 'Abort the named child (or all running children when sessionId is omitted)',
+        description: 'Abort the named child/agent (or all running children when sessionId is omitted)',
       },
     },
   },
@@ -566,6 +570,8 @@ export interface TaskRequest {
 export interface TaskStatusRequest {
   sessionId?: string;
   cancel?: boolean;
+  /** Supervisor agent name (#new): with cancel, cancels it; otherwise reports it. */
+  agent?: string;
 }
 
 export type TaskStatusRunner = (req: TaskStatusRequest) => Promise<Record<string, unknown>>;
@@ -1683,9 +1689,10 @@ export class ToolExecutor {
       };
     }
     const sessionId = this.stringArg(call, ['sessionId']) ?? undefined;
+    const agent = this.stringArg(call, ['agent']) ?? undefined;
     const cancel = call.args?.cancel === true;
     try {
-      const result = await this.taskStatusRunner({ sessionId, cancel });
+      const result = await this.taskStatusRunner({ sessionId, cancel, agent });
       let output = JSON.stringify(result);
       if (output.length > 20_000) output = `${output.slice(0, 20_000)}…[truncated]`;
       return { id: call.id, tool: call.tool, output };

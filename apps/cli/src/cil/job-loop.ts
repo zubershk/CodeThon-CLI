@@ -606,9 +606,19 @@ export class JobLoop {
     const taskStatusRunner =
       this.subagentDepth === 0 && !options.disableSubagents
         ? async (req: TaskStatusRequest) => {
+            // Supervisor agents (#219/#new): cancel by name and report state.
+            let cancelResult: unknown;
+            if (req.agent && req.cancel) {
+              cancelResult = this.orchestrator?.cancel(req.agent) ?? {
+                ok: false,
+                error: 'orchestration unavailable',
+              };
+            }
             const status = await this.taskStatus(req);
+            if (req.agent) status.agent = this.orchestrator?.get(req.agent) ?? null;
+            if (cancelResult) status.cancelResult = cancelResult;
             // Listing includes supervisor agents (#219).
-            if (!req.sessionId && this.orchestrator) status.agents = this.orchestrator.list();
+            if (!req.sessionId && !req.agent && this.orchestrator) status.agents = this.orchestrator.list();
             return status;
           }
         : undefined;
@@ -938,6 +948,9 @@ export class JobLoop {
           if (!child) return false;
           child.enqueueSteering(text);
           return true;
+        },
+        cancel: (name) => {
+          this.orchestratorChildren.get(name)?.cancel('Cancelled by supervisor.');
         },
         onEvent: (event) => {
           if (event.kind === 'completed') {
