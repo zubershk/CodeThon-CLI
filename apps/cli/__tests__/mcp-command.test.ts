@@ -58,6 +58,7 @@ describe('ct mcp (#new)', () => {
     const result = await mcpCommand('list', undefined, { homeDir: home });
     expect(result.success).toBe(true);
     expect(result.message).toContain('echo');
+    expect(result.data).toMatchObject({ servers: ['echo'] });
   });
 
   it('test probes a named server through the injected connector', async () => {
@@ -73,6 +74,7 @@ describe('ct mcp (#new)', () => {
     expect(probed).toEqual(['echo']);
     expect(result.success).toBe(true);
     expect(result.message).toContain('mcp_echo_echo');
+    expect(result.data).toMatchObject({ tested: ['echo'], tools: ['mcp_echo_echo'] });
   });
 
   it('test with no name probes every configured server', async () => {

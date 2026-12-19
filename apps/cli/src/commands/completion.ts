@@ -180,5 +180,6 @@ export function completionCommand(shell?: string): CommandResult {
       message: `Unsupported shell "${shell}". Supported: ${SUPPORTED_SHELLS.join(', ')}`,
     };
   }
-  return { success: true, message: completionScript(resolved as SupportedShell) };
+  const script = completionScript(resolved as SupportedShell);
+  return { success: true, message: script, data: { shell: resolved, script } };
 }

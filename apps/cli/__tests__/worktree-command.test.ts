@@ -83,10 +83,13 @@ describe('shared worktree ops (#new)', () => {
 });
 
 describe('ct worktree command (#new)', () => {
-  it('list prints every worktree path', () => {
+  it('list prints every worktree path and carries structured data', () => {
     const result = worktreeCommand('list', undefined, { root: repo });
     expect(result.success).toBe(true);
     expect(result.message).toContain('repo');
+    const worktrees = result.data?.worktrees as Array<{ path: string }>;
+    expect(Array.isArray(worktrees)).toBe(true);
+    expect(worktrees.some((w) => samePath(w.path, repo))).toBe(true);
   });
 
   it('create and remove print their outcome', () => {
