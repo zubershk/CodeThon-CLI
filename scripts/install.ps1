@@ -22,7 +22,7 @@ function Get-AssetName {
 function Fail-WithFallback {
   param([string]$Message)
   Write-Host "error: $Message" -ForegroundColor Red
-  Write-Host "Fallback: npm install -g codethon-cli (requires Node.js 20+)"
+  Write-Host "Fallback: npm install -g codethon-cli (requires Node.js 22+)"
   exit 1
 }
 

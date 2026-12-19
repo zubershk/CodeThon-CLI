@@ -21,7 +21,7 @@ asset_name() {
 
 fail() {
   echo "error: $1" >&2
-  echo "Fallback: npm install -g codethon-cli (requires Node.js 20+)" >&2
+  echo "Fallback: npm install -g codethon-cli (requires Node.js 22+)" >&2
   exit 1
 }
 

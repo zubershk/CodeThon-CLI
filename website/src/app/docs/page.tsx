@@ -266,7 +266,7 @@ ct`}</code></pre>
             <p>
               CodeThon CLI is an open-source AI coding agent for the terminal, built for
               developers, hackathon teams, and maintainers who want a local-first workflow
-              instead of a browser-only coding chat. It runs on Node.js 20+ and keeps
+              instead of a browser-only coding chat. It runs on Node.js 22+ and keeps
               configuration and sessions outside your project source.
             </p>
             <div className="docs-grid">
@@ -495,7 +495,7 @@ curl -X POST http://127.0.0.1:4319/agents \\
               (<code>scripts/install.sh</code>, <code>scripts/install.ps1</code>).
             </p>
             <div className="docs-grid">
-              <div className="docs-row"><code>npm</code><span>Primary channel: codethon-cli, Node.js 20+.</span></div>
+              <div className="docs-row"><code>npm</code><span>Primary channel: codethon-cli, Node.js 22+.</span></div>
               <div className="docs-row"><code>ct-windows-x64.exe</code><span>Standalone SEA binary (Windows).</span></div>
               <div className="docs-row"><code>ct-linux-x64</code><span>Standalone SEA binary (Linux).</span></div>
               <div className="docs-row"><code>ct-darwin-arm64</code><span>Standalone SEA binary (macOS).</span></div>
