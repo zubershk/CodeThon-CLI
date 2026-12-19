@@ -11,6 +11,7 @@ import { sanitizeEnv } from '../utils/env';
 import { SessionStore, summarizeStoreHealth, type StoreHealth } from '../sessions/session-store';
 import { getModelInfo, resolveModelInfo, splitModelVariant } from '../llm/model-registry';
 import type { ProviderType } from '../llm/providers/index';
+import { loadMcpServers, type McpServerConfig } from '../mcp/mcp-config';
 
 interface DoctorCheck {
   name: string;
@@ -89,6 +90,50 @@ function checkNode(): DoctorCheck {
     status: 'fail',
     message: `${v} (need 18+)`,
     fix: 'Install Node.js 18+ from https://nodejs.org',
+  };
+}
+
+/**
+ * Is the command runnable? Absolute paths must exist; bare names are
+ * looked up on PATH (PATHEXT-aware on Windows). Never executes anything.
+ */
+export function commandExists(command: string): boolean {
+  if (!command.trim()) return false;
+  if (path.isAbsolute(command)) return fs.existsSync(command);
+  const extensions =
+    process.platform === 'win32' ? (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean) : [''];
+  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (!dir) continue;
+    for (const ext of extensions) {
+      if (fs.existsSync(path.join(dir, command + ext))) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * MCP server health (#new): reports configured servers and unreachable
+ * commands (without spawning them). Deep probing is `ct mcp test`.
+ */
+export function checkMcpServers(servers: McpServerConfig[] = loadMcpServers()): DoctorCheck {
+  if (servers.length === 0) {
+    return { name: 'MCP servers', status: 'pass', message: 'None configured (optional)' };
+  }
+  const unreachable = servers.filter((server) => !commandExists(server.command));
+  if (unreachable.length > 0) {
+    return {
+      name: 'MCP servers',
+      status: 'warn',
+      message: `${servers.length} configured; unreachable command(s): ${unreachable
+        .map((server) => `${server.name} (${server.command})`)
+        .join(', ')}`,
+      fix: 'Fix ~/.codethon/mcp.json or run ct mcp test',
+    };
+  }
+  return {
+    name: 'MCP servers',
+    status: 'pass',
+    message: `${servers.length} configured (${servers.map((server) => server.name).join(', ')})`,
   };
 }
 
@@ -338,6 +383,7 @@ export async function doctorCommand(): Promise<CommandResult> {
   checks.push(checkGit());
   checks.push(checkConfig());
   checks.push(checkSecretBackend());
+  checks.push(checkMcpServers());
   checks.push(checkNetwork());
   checks.push(...checkProject());
 
