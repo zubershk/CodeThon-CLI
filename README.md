@@ -213,7 +213,9 @@ can scroll back through. While a run is active:
 | type a line, then `Enter` | Queue steering — applied at the next agent step |
 | `y` + `Enter` | Approve a pending `--ask` prompt (anything else rejects) |
 
-In the REPL editor: `Ctrl+K` opens the command palette, `Ctrl+D` exits,
+In the REPL editor: `Ctrl+K` opens the command palette, `Ctrl+R` searches
+history backwards (type to filter, `Ctrl+R` again for older matches, `Enter`
+runs, `Esc` restores what you were typing), `Ctrl+D` exits,
 `Shift+Enter` inserts a newline, `↑`/`↓` recall persistent command history,
 and `Ctrl+W`/`Alt+B`/`Alt+F`/`Alt+D`/`Ctrl+U` edit by word.
 

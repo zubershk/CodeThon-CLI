@@ -286,6 +286,12 @@ function statusPill(label: string, kind: 'ready' | 'warn' | 'idle' | 'hot' = 'id
 
 const editor = createEditorState();
 const pasteAccumulator = new PasteAccumulator();
+import { createReverseSearchState, searchBackward } from './repl-history-search';
+
+let reverseSearchState = createReverseSearchState();
+/** Text being edited when Ctrl+R was pressed, restored on cancel. */
+let reverseSearchDraft = '';
+
 let historyStore: ReplHistoryStore = createReplHistoryStore();
 let prevCursorRow = 0;
 let history: string[] = [];
@@ -798,7 +804,10 @@ function renderInput(): void {
   const inputBoxWidth = boxWidth(122);
   const inputInnerWidth = inputBoxWidth - 4;
   // Active agent (#198) rides in the prompt prefix: "CodeThon [plan] >".
-  const activePromptStr = activeAgentName ? `${promptStr.replace(/ $/, '')} [${activeAgentName}] ` : promptStr;
+  // During Ctrl+R search the classic indicator leads: (reverse-i-search)`q':.
+  const searchIndicator = reverseSearchState.active ? `(reverse-i-search)\`${reverseSearchState.query}': ` : '';
+  const activePromptStr =
+    searchIndicator + (activeAgentName ? `${promptStr.replace(/ $/, '')} [${activeAgentName}] ` : promptStr);
   const activePromptWidth = stripAnsi(activePromptStr).length;
   const layout = buildPromptLayout(editor.text, editor.cursor, inputInnerWidth, activePromptWidth);
   const inputLines = layout.lines;
@@ -1249,6 +1258,7 @@ async function handleAuth(args: string[]): Promise<void> {
 
 async function submit(): Promise<void> {
   if (commandInFlight) return;
+  reverseSearchState = createReverseSearchState();
 
   const input = editor.text;
 
@@ -1341,6 +1351,53 @@ export function handleKeypress(str: string, key: any): void {
     scrollOffset = 0;
     prevCursorRow = 0;
     process.stdout.write('^C\n');
+    renderInput();
+    return;
+  }
+
+  // Ctrl+R: reverse history search (classic shell reflex; not remappable).
+  if (key.ctrl && key.name === 'r') {
+    if (!reverseSearchState.active) {
+      reverseSearchDraft = editor.text;
+      reverseSearchState = { active: true, query: '', matchIndex: searchBackward(history, '') };
+    } else {
+      // Another Ctrl+R walks to the next older match; at the oldest match
+      // it stays there (no wraparound, like classic readline).
+      const older = searchBackward(history, reverseSearchState.query, reverseSearchState.matchIndex ?? history.length);
+      if (older !== null) reverseSearchState.matchIndex = older;
+    }
+    if (reverseSearchState.matchIndex !== null) {
+      replaceEditorText(editor, history[reverseSearchState.matchIndex]);
+    }
+    renderInput();
+    return;
+  }
+  if (reverseSearchState.active) {
+    if (key.name === 'escape') {
+      reverseSearchState = createReverseSearchState();
+      replaceEditorText(editor, reverseSearchDraft);
+      renderInput();
+      return;
+    }
+    if (key.name === 'return' || key.name === 'enter') {
+      reverseSearchState = createReverseSearchState();
+      void submit();
+      return;
+    }
+    if (key.name === 'backspace') {
+      reverseSearchState.query = reverseSearchState.query.slice(0, -1);
+    } else if (str && !key.ctrl && !key.meta) {
+      reverseSearchState.query += str;
+    } else {
+      // Any other key ends the search, keeping the match in the editor.
+      reverseSearchState = createReverseSearchState();
+      renderInput();
+      return;
+    }
+    reverseSearchState.matchIndex = searchBackward(history, reverseSearchState.query);
+    if (reverseSearchState.matchIndex !== null) {
+      replaceEditorText(editor, history[reverseSearchState.matchIndex]);
+    }
     renderInput();
     return;
   }
