@@ -1,7 +1,9 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['src/index.ts'],
+  // Two entries: the CLI binary and the importable JS SDK client
+  // (codethon-cli/client), which the READMEs document.
+  entry: ['src/index.ts', 'src/client.ts'],
   format: ['esm'],
   outDir: 'dist',
   clean: true,
