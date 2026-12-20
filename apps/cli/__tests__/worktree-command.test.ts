@@ -118,8 +118,8 @@ describe('shared worktree ops (#new)', () => {
 });
 
 describe('ct worktree command (#new)', () => {
-  it('list prints every worktree path and carries structured data', () => {
-    const result = worktreeCommand('list', undefined, { root: repo });
+  it('list prints every worktree path and carries structured data', async () => {
+    const result = await worktreeCommand('list', undefined, { root: repo });
     expect(result.success).toBe(true);
     expect(result.message).toContain('repo');
     const worktrees = result.data?.worktrees as Array<{ path: string }>;
@@ -127,34 +127,52 @@ describe('ct worktree command (#new)', () => {
     expect(worktrees.some((w) => samePath(w.path, repo))).toBe(true);
   });
 
-  it('create and remove print their outcome', () => {
-    const created = worktreeCommand('create', 'w2', { root: repo });
+  it('create and remove print their outcome', async () => {
+    const created = await worktreeCommand('create', 'w2', { root: repo });
     expect(created.success).toBe(true);
     expect(created.message).toContain('w2');
-    const removed = worktreeCommand('remove', 'w2', { root: repo });
+    const removed = await worktreeCommand('remove', 'w2', { root: repo });
     expect(removed.success).toBe(true);
     expect(removed.message).toContain('w2');
   }, 60_000);
 
-  it('create --from branches from the base and reports it in message and data', () => {
+  it('create --from branches from the base and reports it in message and data', async () => {
     git(['checkout', '-b', 'feature-cli']);
     fs.writeFileSync(path.join(repo, 'cli.txt'), 'cli\n', 'utf-8');
     git(['add', '.']);
     git(['commit', '-m', 'cli']);
     git(['checkout', 'main']);
-    const result = worktreeCommand('create', 'w5', { root: repo, from: 'feature-cli' });
+    const result = await worktreeCommand('create', 'w5', { root: repo, from: 'feature-cli' });
     expect(result.success).toBe(true);
     expect(result.message).toContain('feature-cli');
     expect(result.data).toMatchObject({ name: 'w5', branch: 'w5', from: 'feature-cli' });
     expect(fs.existsSync(path.join(tmp, 'repo-w5', 'cli.txt'))).toBe(true);
-    worktreeCommand('remove', 'w5', { root: repo });
+    await worktreeCommand('remove', 'w5', { root: repo });
   }, 60_000);
 
-  it('unknown actions and invalid names are usage errors', () => {
-    const bogus = worktreeCommand('bogus', undefined, { root: repo });
+  it('remove without a name asks the picker (main worktree excluded) and removes the choice', async () => {
+    const created = await worktreeCommand('create', 'w6', { root: repo });
+    expect(created.success).toBe(true);
+    let offered: string[] = [];
+    const removed = await worktreeCommand('remove', undefined, {
+      root: repo,
+      select: async (_message, choices) => {
+        offered = choices.map((c) => c.value);
+        return choices.find((c) => c.value.includes('repo-w6'))?.value;
+      },
+    });
+    expect(removed.success).toBe(true);
+    expect(removed.message).toContain('w6');
+    expect(offered.some((p) => p.includes('repo-w6'))).toBe(true);
+    expect(offered.some((p) => samePath(p, repo))).toBe(false);
+    expect(fs.existsSync(path.join(tmp, 'repo-w6'))).toBe(false);
+  }, 60_000);
+
+  it('unknown actions and invalid names are usage errors', async () => {
+    const bogus = await worktreeCommand('bogus', undefined, { root: repo });
     expect(bogus.success).toBe(false);
     expect(bogus.message).toMatch(/list|create|remove/);
-    const invalid = worktreeCommand('create', '../evil', { root: repo });
+    const invalid = await worktreeCommand('create', '../evil', { root: repo });
     expect(invalid.success).toBe(false);
     expect(invalid.message).toMatch(/invalid/i);
   });
