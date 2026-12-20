@@ -82,6 +82,7 @@ import { registerOperateCommands } from './cli/operate-commands';
 import { registerAuthCommands } from './cli/auth-commands';
 import { registerInspectCommands } from './cli/inspect-commands';
 import { registerCoreCommands } from './cli/core-commands';
+import { setTerminalTitle } from './ui/terminal-title';
 
 // Lazy prompt/config loading (startup performance): inquirer (via prompt)
 // and conf (via config) cost hundreds of ms to initialize; --version,
@@ -221,6 +222,9 @@ function runHandler<T extends { success: boolean; message: string }>(
   const isPrint = hasPrintFlag(process.argv.slice(2)) && !isJson;
   const commandName = options?.commandName || currentCommandLabel();
   const startedAt = Date.now();
+  // Tab/title bar shows what is running (TTY only, escape-safe).
+  const titleLabel = commandName.replace(/^ct\s*/, '');
+  setTerminalTitle(titleLabel ? `ct · ${titleLabel}` : 'ct');
   const execute = async (): Promise<T> => {
     await migrateLegacyOnce();
     if (options?.requiresAI) {
@@ -246,9 +250,12 @@ function runHandler<T extends { success: boolean; message: string }>(
         if (result.success) logger.success(outcome);
         else logger.error(outcome);
       }
+      // Title reflects the outcome in every output mode (TTY only).
+      setTerminalTitle(`${result.success ? '◆' : '■'} ${titleLabel || 'ct'} · ${result.success ? 'done' : 'failed'}`);
       if (!result.success) process.exitCode = 1;
     })
     .catch((error) => {
+      setTerminalTitle(`■ ${titleLabel || 'ct'} · failed`);
       const message = error instanceof Error ? error.message : 'Unknown error';
       if (isJson) {
         process.stderr.write(`■ ${message}\n`);
