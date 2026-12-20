@@ -106,6 +106,9 @@ jobs:
           [ "$code" -ne 0 ]
           [ ! -s stdout.txt ]
           "$CT" sessions >/dev/null
+          # The JS SDK subpath documented in the README must be importable
+          # from the installed package, not just present in the repo.
+          node -e "import('codethon-cli/client').then((m) => { if (typeof m.createClient !== 'function') process.exit(1); })"
           echo "install smoke OK"
 
   coverage:
