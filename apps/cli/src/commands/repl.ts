@@ -286,7 +286,10 @@ function statusPill(label: string, kind: 'ready' | 'warn' | 'idle' | 'hot' = 'id
 
 const editor = createEditorState();
 const pasteAccumulator = new PasteAccumulator();
+import fs from 'fs';
+import path from 'path';
 import { createReverseSearchState, searchBackward } from './repl-history-search';
+import { completePath, type PathEntry } from './repl-path-completion';
 
 let reverseSearchState = createReverseSearchState();
 /** Text being edited when Ctrl+R was pressed, restored on cancel. */
@@ -705,6 +708,28 @@ function applySuggestion(picked: { cmd: string; insert?: string }, runWhenComple
   }
 
   renderInput();
+}
+
+/**
+ * Tab in argument position: complete the last word from the filesystem.
+ * Returns the replacement word, or null when there is nothing to add.
+ */
+function completeLastPathWord(partial: string): string | null {
+  // Slash-commands own the leading '/': never treat them as paths.
+  if (!partial || partial.startsWith('/')) return null;
+  const slash = Math.max(partial.lastIndexOf('/'), partial.lastIndexOf('\\'));
+  const dir = slash >= 0 ? partial.slice(0, slash + 1) : '.';
+  let entries: PathEntry[];
+  try {
+    entries = fs
+      .readdirSync(path.resolve(dir), { withFileTypes: true })
+      .slice(0, 2000)
+      .map((entry) => ({ name: entry.name, isDir: entry.isDirectory() }));
+  } catch {
+    return null;
+  }
+  const { completed } = completePath(partial, entries);
+  return completed && completed !== partial ? completed : null;
 }
 
 function printActiveCommand(input: string): void {
@@ -1551,6 +1576,15 @@ export function handleKeypress(str: string, key: any): void {
         replaceEditorText(editor, prefix + matches[0] + ' ');
         suppressNextEmptySubmit = false;
         renderInput();
+      } else {
+        // No unique command: complete the word as a file path.
+        const completed = completeLastPathWord(lastWord);
+        if (completed) {
+          const prefix = editor.text.slice(0, editor.text.length - lastWord.length);
+          replaceEditorText(editor, prefix + completed);
+          suppressNextEmptySubmit = false;
+          renderInput();
+        }
       }
     }
     return;
