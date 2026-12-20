@@ -210,10 +210,37 @@ describe('ct mcp (#new)', () => {
     expect(result.message).toContain('echo');
   });
 
-  it('remove without a name is a usage error', async () => {
+  it('remove without a name is a usage error when nothing can be picked', async () => {
+    writeConfig({ echo: { command: 'node' } });
     const result = await mcpCommand('remove', undefined, { homeDir: home });
     expect(result.success).toBe(false);
     expect(result.message).toMatch(/ct mcp remove/);
+  });
+
+  it('remove without a name asks the picker and removes the chosen server', async () => {
+    writeConfig({ echo: { command: 'node' }, fs: { command: 'npx' } });
+    const offered: string[] = [];
+    const result = await mcpCommand('remove', undefined, {
+      homeDir: home,
+      select: async (_message, choices) => {
+        offered.push(...choices.map((c) => c.value));
+        return 'fs';
+      },
+    });
+    expect(result.success).toBe(true);
+    expect(result.data).toMatchObject({ removed: 'fs' });
+    expect(offered.sort()).toEqual(['echo', 'fs']);
+    const saved = JSON.parse(fs.readFileSync(path.join(home, 'mcp.json'), 'utf-8'));
+    expect(Object.keys(saved.mcpServers)).toEqual(['echo']);
+  });
+
+  it('a cancelled picker leaves the config untouched', async () => {
+    writeConfig({ echo: { command: 'node' } });
+    const result = await mcpCommand('remove', undefined, { homeDir: home, select: async () => undefined });
+    expect(result.success).toBe(false);
+    expect(result.message).toMatch(/cancel/i);
+    const saved = JSON.parse(fs.readFileSync(path.join(home, 'mcp.json'), 'utf-8'));
+    expect(Object.keys(saved.mcpServers)).toEqual(['echo']);
   });
 
   it('unknown action is a usage error', async () => {

@@ -3,6 +3,7 @@ import type { CommandResult } from '@codethon/shared-types';
 import { loadMcpServers, mcpConfigPath, type McpServerConfig } from '../mcp/mcp-config';
 import { McpToolManager } from '../mcp/mcp-manager';
 import { getCodeThonHome } from '../utils/home';
+import { resolvePicker, type Picker } from '../utils/picker';
 
 /**
  * `ct mcp list|test|add|remove` (#new): inspect, probe, and edit the
@@ -26,6 +27,8 @@ export interface McpCommandOptions {
   connect?: (servers: McpServerConfig[]) => Promise<{ tools: string[]; warnings: string[] }>;
   /** `add` inputs, validated by mcpCommand (env pairs stay raw KEY=VALUE). */
   add?: { command?: string; args?: string[]; envPairs?: string[]; permission?: string };
+  /** `remove` without a name: pick interactively (tests inject; TTY defaults). */
+  select?: Picker;
 }
 
 const PERMISSIONS: readonly string[] = ['allow', 'ask', 'deny'];
@@ -162,19 +165,30 @@ export async function mcpCommand(
   }
 
   if (normalized === 'remove') {
-    if (!name) return { success: false, message: 'Usage: ct mcp remove <name>' };
+    let target = name;
+    if (!target) {
+      // No name: pick from the configured servers (interactive terminals only).
+      const picker = resolvePicker(options.select);
+      if (servers.length === 0) return { success: false, message: 'No MCP servers configured to remove.' };
+      if (!picker) return { success: false, message: 'Usage: ct mcp remove <name>' };
+      target = await picker(
+        'Remove which MCP server?',
+        servers.map((server) => ({ name: server.name, value: server.name })),
+      );
+      if (!target) return { success: false, message: 'Cancelled.' };
+    }
     const existing = readConfigForWrite(getHome(options));
     if (!existing.ok) return { success: false, message: existing.error };
-    if (!existing.servers[name]) {
+    if (!existing.servers[target]) {
       const names = Object.keys(existing.servers);
       return {
         success: false,
-        message: `Unknown MCP server "${name}". Configured: ${names.join(', ') || '(none)'}`,
+        message: `Unknown MCP server "${target}". Configured: ${names.join(', ') || '(none)'}`,
       };
     }
-    delete existing.servers[name];
+    delete existing.servers[target];
     writeConfig(getHome(options), { ...existing.doc, mcpServers: existing.servers });
-    return { success: true, message: `Removed MCP server "${name}".`, data: { removed: name } };
+    return { success: true, message: `Removed MCP server "${target}".`, data: { removed: target } };
   }
 
   return {

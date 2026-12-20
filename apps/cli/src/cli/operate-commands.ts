@@ -14,7 +14,11 @@ type Handler = <T extends { success: boolean; message: string }>(fn: () => Promi
 export interface OperateCommandsDeps {
   runHandler: Handler;
   mcpCommand: (action?: string, name?: string, options?: McpCommandOptions) => Promise<CommandResult>;
-  worktreeCommand: (action?: string, name?: string, options?: { force?: boolean; from?: string }) => CommandResult;
+  worktreeCommand: (
+    action?: string,
+    name?: string,
+    options?: { force?: boolean; from?: string },
+  ) => Promise<CommandResult>;
   completionCommand: (shell?: string) => CommandResult;
 }
 
