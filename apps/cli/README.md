@@ -82,6 +82,9 @@ this page intentionally does not duplicate it):
 
 **https://github.com/zubershk/CodeThon-CLI#readme**
 
+A guided end-to-end course covering every command and feature is in
+[`docs/USER-GUIDE.md`](https://github.com/zubershk/CodeThon-CLI/blob/main/docs/USER-GUIDE.md).
+
 It includes: use cases, the terminal UI, interactive mode and common
 workflows, execute controls (cancel/steering/approvals), the full commands
 reference, providers and the `ct model sync` catalog, the safety model,
