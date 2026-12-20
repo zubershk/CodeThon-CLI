@@ -2,6 +2,7 @@ import chalk from 'chalk';
 import { renderAgentOutput, resultSummary as renderSummary } from './render';
 import { stripAnsi, truncateText } from '../ui/terminal-text';
 import { theme, themeDisplayName, themedStyle } from '../ui/theme';
+import { GLYPHS } from '../ui/glyphs';
 
 export type LogLevel = 'debug' | 'info' | 'success' | 'warn' | 'error' | 'highlight' | 'muted';
 
@@ -20,27 +21,28 @@ const oled = {
   dim: themedStyle('textDim'),
 };
 
+// One canonical marker per level (ui/glyphs.ts): the prefix IS the status.
 const PREFIXES: Record<LogLevel, string> = {
   get debug() {
-    return oled.dim('│');
+    return oled.dim(GLYPHS.muted);
   },
   get info() {
-    return oled.cyan('▶');
+    return oled.cyan(GLYPHS.info);
   },
   get success() {
-    return oled.green('◆');
+    return oled.green(GLYPHS.success);
   },
   get warn() {
-    return oled.amber('▲');
+    return oled.amber(GLYPHS.warning);
   },
   get error() {
-    return oled.red('■');
+    return oled.red(GLYPHS.error);
   },
   get highlight() {
-    return oled.lime('●');
+    return oled.lime(GLYPHS.active);
   },
   get muted() {
-    return oled.dim('│');
+    return oled.dim(GLYPHS.muted);
   },
 };
 
