@@ -411,6 +411,13 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
       },
       { name: 'clear', usage: 'clear', slash: '/clear', description: 'Clear the terminal.', category: 'Operate' },
       {
+        name: 'acp',
+        usage: 'acp',
+        slash: '/acp',
+        description: 'Run as an Agent Client Protocol agent over stdio (for editor clients).',
+        category: 'Operate',
+      },
+      {
         name: 'serve',
         usage: 'serve',
         slash: '/serve',
