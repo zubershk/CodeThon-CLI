@@ -38,4 +38,3 @@ export type { TokenUsageRecord, CostSummary } from './cost-tracker';
 
 export { estimateTokens, estimateCost, formatTokenCount } from './token-counter';
 
-export { LLMCache, projectContextCache, llmResponseCache } from './cache';
