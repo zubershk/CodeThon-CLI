@@ -23,9 +23,7 @@ describe('provider endpoints (#272)', () => {
   });
 
   it('keeps the anthropic endpoint shape even with a custom base URL', () => {
-    expect(getProviderProbeUrl('anthropic', 'https://proxy.example')).toBe(
-      'https://api.anthropic.com/v1/messages',
-    );
+    expect(getProviderProbeUrl('anthropic', 'https://proxy.example')).toBe('https://api.anthropic.com/v1/messages');
   });
 
   it('builds bearer headers, plus anthropic extras', () => {

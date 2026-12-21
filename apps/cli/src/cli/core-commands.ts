@@ -90,7 +90,10 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
   program
     .command('model')
     .description('Switch the AI model powering CodeThon agents (ct model sync refreshes the external catalog)')
-    .argument('[action]', 'action: sync to refresh the external model catalog cache, list to show the provider API model IDs')
+    .argument(
+      '[action]',
+      'action: sync to refresh the external model catalog cache, list to show the provider API model IDs',
+    )
     .option('--force', 'with sync: fetch even when the catalog cache is fresh')
     .option('--all', 'with list: include non-chat models')
     .option('--refresh', 'with list: fetch from the provider API instead of the cache')

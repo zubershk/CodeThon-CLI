@@ -22,7 +22,9 @@ function jsonResponse(body: unknown, status = 200): ModelsFetchResponse {
   return { status, headers: { get: () => null }, text: async () => JSON.stringify(body) };
 }
 
-function fetchQueue(...responses: ModelsFetchResponse[]): ModelsFetchFn & { calls: { url: string; headers: Record<string, string> }[] } {
+function fetchQueue(
+  ...responses: ModelsFetchResponse[]
+): ModelsFetchFn & { calls: { url: string; headers: Record<string, string> }[] } {
   const calls: { url: string; headers: Record<string, string> }[] = [];
   const fn = (async (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => {
     calls.push({ url, headers: init.headers });
@@ -82,19 +84,34 @@ describe('parseModelsPayload (#273)', () => {
 
 describe('chat model filtering (#273)', () => {
   it('flags known non-chat families', () => {
-    for (const id of ['text-embedding-3-large', 'whisper-1', 'tts-1', 'dall-e-3', 'omni-moderation-latest', 'rerank-v3']) {
+    for (const id of [
+      'text-embedding-3-large',
+      'whisper-1',
+      'tts-1',
+      'dall-e-3',
+      'omni-moderation-latest',
+      'rerank-v3',
+    ]) {
       expect(isChatModelId(id)).toBe(false);
     }
   });
 
   it('keeps normal chat models, including names containing partial words', () => {
-    for (const id of ['gpt-4o', 'deepseek-ai/deepseek-v4-flash', 'meta/llama-3.1-70b-instruct', 'nvidia/llama-3.3-nemotron-super-49b-v1']) {
+    for (const id of [
+      'gpt-4o',
+      'deepseek-ai/deepseek-v4-flash',
+      'meta/llama-3.1-70b-instruct',
+      'nvidia/llama-3.3-nemotron-super-49b-v1',
+    ]) {
       expect(isChatModelId(id)).toBe(true);
     }
   });
 
   it('filters unless includeAll', () => {
-    const models = [{ id: 'gpt-4o', name: 'gpt-4o' }, { id: 'tts-1', name: 'tts-1' }];
+    const models = [
+      { id: 'gpt-4o', name: 'gpt-4o' },
+      { id: 'tts-1', name: 'tts-1' },
+    ];
     expect(filterChatModels(models).map((m) => m.id)).toEqual(['gpt-4o']);
     expect(filterChatModels(models, true)).toHaveLength(2);
   });
@@ -136,7 +153,11 @@ describe('fetchProviderModels (#273)', () => {
   });
 
   it('fails on invalid JSON', async () => {
-    const fetchFn: ModelsFetchFn = async () => ({ status: 200, headers: { get: () => null }, text: async () => '<html>' });
+    const fetchFn: ModelsFetchFn = async () => ({
+      status: 200,
+      headers: { get: () => null },
+      text: async () => '<html>',
+    });
     const result = await fetchProviderModels({ provider: 'openai', apiKey: 'k', fetchFn });
     expect(result.ok).toBe(false);
     expect(result.error).toContain('invalid JSON');
@@ -189,7 +210,13 @@ describe('refreshProviderModels (#273)', () => {
       throw new Error('should not fetch');
     };
     writeProviderModelsCache(
-      { version: 1, provider: 'openai', baseURL: '', fetchedAt: new Date().toISOString(), models: [{ id: 'cached', name: 'cached' }] },
+      {
+        version: 1,
+        provider: 'openai',
+        baseURL: '',
+        fetchedAt: new Date().toISOString(),
+        models: [{ id: 'cached', name: 'cached' }],
+      },
       home,
     );
     const result = await refreshProviderModels({ provider: 'openai', apiKey: 'k', fetchFn, homeDir: home });
@@ -199,11 +226,23 @@ describe('refreshProviderModels (#273)', () => {
 
   it('fetches and writes when forced', async () => {
     writeProviderModelsCache(
-      { version: 1, provider: 'openai', baseURL: '', fetchedAt: new Date().toISOString(), models: [{ id: 'old', name: 'old' }] },
+      {
+        version: 1,
+        provider: 'openai',
+        baseURL: '',
+        fetchedAt: new Date().toISOString(),
+        models: [{ id: 'old', name: 'old' }],
+      },
       home,
     );
     const fetchFn = fetchQueue(jsonResponse({ data: [{ id: 'fresh-model' }] }));
-    const result = await refreshProviderModels({ provider: 'openai', apiKey: 'k', fetchFn, homeDir: home, force: true });
+    const result = await refreshProviderModels({
+      provider: 'openai',
+      apiKey: 'k',
+      fetchFn,
+      homeDir: home,
+      force: true,
+    });
     expect(result.fromCache).toBe(false);
     expect(result.models.map((m) => m.id)).toEqual(['fresh-model']);
     expect(readProviderModelsCache('openai', home)?.models[0].id).toBe('fresh-model');
@@ -228,11 +267,23 @@ describe('refreshProviderModels (#273)', () => {
 
   it('falls back to the cached list when the fetch fails', async () => {
     writeProviderModelsCache(
-      { version: 1, provider: 'openai', baseURL: '', fetchedAt: new Date(0).toISOString(), models: [{ id: 'cached', name: 'cached' }] },
+      {
+        version: 1,
+        provider: 'openai',
+        baseURL: '',
+        fetchedAt: new Date(0).toISOString(),
+        models: [{ id: 'cached', name: 'cached' }],
+      },
       home,
     );
     const fetchFn = fetchQueue(jsonResponse({}, 500));
-    const result = await refreshProviderModels({ provider: 'openai', apiKey: 'k', fetchFn, homeDir: home, force: true });
+    const result = await refreshProviderModels({
+      provider: 'openai',
+      apiKey: 'k',
+      fetchFn,
+      homeDir: home,
+      force: true,
+    });
     expect(result.ok).toBe(false);
     expect(result.fromCache).toBe(true);
     expect(result.models.map((m) => m.id)).toEqual(['cached']);

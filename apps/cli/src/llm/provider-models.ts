@@ -84,7 +84,11 @@ export function parseModelsPayload(payload: unknown): LiveModel[] {
   if (Array.isArray(payload)) {
     payload.forEach(pushEntry);
   } else if (isRecord(payload)) {
-    const list = Array.isArray(payload.data) ? payload.data : Array.isArray(payload.models) ? payload.models : undefined;
+    const list = Array.isArray(payload.data)
+      ? payload.data
+      : Array.isArray(payload.models)
+        ? payload.models
+        : undefined;
     list?.forEach(pushEntry);
   }
   return out;
@@ -212,10 +216,7 @@ export function readProviderModelsCache(
 }
 
 /** Atomic write (tmp + rename). */
-export function writeProviderModelsCache(
-  cache: ProviderModelsCache,
-  homeDir: string = getCodeThonHome(),
-): void {
+export function writeProviderModelsCache(cache: ProviderModelsCache, homeDir: string = getCodeThonHome()): void {
   const file = providerModelsCachePath(cache.provider, homeDir);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}`;
@@ -249,9 +250,7 @@ export interface RefreshProviderModelsResult {
  * a failed fetch degrades to the cached list (ok: false + error, but
  * models still populated when a stale cache exists).
  */
-export async function refreshProviderModels(
-  opts: RefreshProviderModelsOptions,
-): Promise<RefreshProviderModelsResult> {
+export async function refreshProviderModels(opts: RefreshProviderModelsOptions): Promise<RefreshProviderModelsResult> {
   const homeDir = opts.homeDir ?? getCodeThonHome();
   const ttlMs = opts.ttlMs ?? PROVIDER_MODELS_TTL_MS;
   const now = opts.now ?? Date.now();

@@ -5,7 +5,12 @@ import { logger } from '../utils';
 import { getLLMConfig, setLLMConfig } from '../utils/config';
 import { PROVIDER_SETUP } from '../utils/api-error';
 import { printActionHints, printHero } from '../utils/experience';
-import { formatContextWindow, getProviderDisplayName, hasProviderCredential, PROVIDER_ORDER } from '../utils/provider-catalog';
+import {
+  formatContextWindow,
+  getProviderDisplayName,
+  hasProviderCredential,
+  PROVIDER_ORDER,
+} from '../utils/provider-catalog';
 import { promptConfirm, promptSelect } from '../utils/prompt';
 import { getModelInfo, resolveModelInfo } from '../llm/model-registry';
 import { loadCatalogModels, syncModelCatalog } from '../llm/model-catalog';
@@ -87,7 +92,10 @@ export function listPickerModels(opts: { includeAll?: boolean } = {}): PickerMod
   const all = [...registry, ...catalog, ...live];
   if (opts.includeAll || liveCaches.size === 0) return all;
   return all.filter(
-    (m) => m.source === 'live' || !liveCaches.has(m.provider) || liveCaches.get(m.provider)!.models.some((l) => l.id === m.id),
+    (m) =>
+      m.source === 'live' ||
+      !liveCaches.has(m.provider) ||
+      liveCaches.get(m.provider)!.models.some((l) => l.id === m.id),
   );
 }
 
@@ -183,7 +191,9 @@ export async function modelListCommand(opts: { all?: boolean; refresh?: boolean 
   };
 }
 
-export async function modelCommand(opts: { sync?: boolean; force?: boolean; all?: boolean } = {}): Promise<CommandResult> {
+export async function modelCommand(
+  opts: { sync?: boolean; force?: boolean; all?: boolean } = {},
+): Promise<CommandResult> {
   if (opts.sync) return modelSyncCommand(opts.force ?? false);
   printHero(
     'Choose a Model',
