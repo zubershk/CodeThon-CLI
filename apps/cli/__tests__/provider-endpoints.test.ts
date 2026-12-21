@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  getProviderProbeUrl,
-  PROVIDER_PROBE_URLS,
-  providerProbeHeaders,
-} from '../src/utils/provider-endpoints';
+import { getProviderProbeUrl, PROVIDER_PROBE_URLS, providerProbeHeaders } from '../src/utils/provider-endpoints';
 
 describe('provider endpoints (#272)', () => {
   it('returns the public endpoint per provider', () => {
@@ -22,9 +18,7 @@ describe('provider endpoints (#272)', () => {
   });
 
   it('keeps the anthropic endpoint shape even with a custom base URL', () => {
-    expect(getProviderProbeUrl('anthropic', 'https://proxy.example')).toBe(
-      'https://api.anthropic.com/v1/messages',
-    );
+    expect(getProviderProbeUrl('anthropic', 'https://proxy.example')).toBe('https://api.anthropic.com/v1/messages');
   });
 
   it('builds bearer headers, plus anthropic extras', () => {
