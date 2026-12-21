@@ -158,6 +158,15 @@ export async function modelSyncCommand(force = false): Promise<CommandResult> {
 }
 
 /**
+ * Warning shown by `ct model list` when the provider has no
+ * credential (#279): a public model listing is not a working setup.
+ */
+export function modelListCredentialNote(provider: string, hasKey: boolean): string | undefined {
+  if (hasKey || provider === 'ollama' || provider === 'local-server') return undefined;
+  return `No API key configured for ${getProviderDisplayName(provider)} - run ct auth add before executing with these models.`;
+}
+
+/**
  * `ct model list` (#273): non-interactive live model list for the
  * active provider - fetches when the cache is stale or `--refresh`
  * is passed, prints the cached list when offline.
@@ -183,6 +192,8 @@ export async function modelListCommand(opts: { all?: boolean; refresh?: boolean 
   logger.labelValue('Models', String(models.length));
   logger.labelValue('Source', result.fromCache ? 'cache' : 'live API');
   if (result.fetchedAt) logger.labelValue('Fetched', result.fetchedAt);
+  const note = modelListCredentialNote(provider, hasProviderCredential(provider) || Boolean(config.apiKey));
+  if (note) logger.warn(note);
   if (!opts.all) logger.info(`  ${chalk.hex('#899691')('(non-chat models hidden; --all shows them)')}`);
   return {
     success: true,
