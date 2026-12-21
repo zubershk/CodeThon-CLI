@@ -29,7 +29,7 @@ describe('MODEL_REGISTRY', () => {
     expect(getDefaultModelId('anthropic')).toBe('claude-sonnet-4-20250514');
     expect(getDefaultModelId('groq')).toBe('llama-3.3-70b-versatile');
     expect(getDefaultModelId('deepseek')).toBe('deepseek-chat');
-    expect(getDefaultModelId('nvidia')).toBe('deepseek-ai/deepseek-v4-flash');
+    expect(getDefaultModelId('nvidia')).toBe('z-ai/glm-5.3-flash');
     expect(getDefaultModelId('ollama')).toBe('llama3.2');
   });
 
@@ -51,7 +51,7 @@ describe('MODEL_REGISTRY', () => {
     expect(AVAILABLE_MODELS).toHaveLength(MODEL_REGISTRY.length);
     const gpt4o = AVAILABLE_MODELS.find((m) => m.id === 'gpt-4o');
     expect(gpt4o?.pricing).toBe('$2.5/$10');
-    expect(AVAILABLE_MODELS.find((m) => m.id === 'deepseek-ai/deepseek-v4-flash')?.pricing).toBe('Free');
+    expect(AVAILABLE_MODELS.find((m) => m.id === 'z-ai/glm-5.3-flash')?.pricing).toBe('Free');
   });
 });
 
