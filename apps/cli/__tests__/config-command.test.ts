@@ -133,30 +133,58 @@ describe('ct config set (#289)', () => {
     expect(result.success).toBe(false);
     expect(fs.existsSync(path.join(home, 'codethon.jsonc'))).toBe(false);
   });
+
+  it('reports the effective value after writing', () => {
+    const result = configSetCommand('theme', 'nord', { homeDir: home, cwd: project });
+    expect(result.success).toBe(true);
+    expect(result.data?.effective).toBe('nord');
+  });
+
+  it('warns when a nearer layer shadows the written value', () => {
+    writeJson(path.join(project, '.codethon', 'codethon.jsonc'), { theme: 'dracula' });
+    const result = configSetCommand('theme', 'nord', { homeDir: home, cwd: project });
+    expect(result.success).toBe(true);
+    expect(result.data?.effective).toBe('dracula');
+  });
 });
 
 describe('ct config validate (#289)', () => {
   it('passes for valid files', () => {
     writeJson(path.join(home, 'codethon.jsonc'), { theme: 'dracula', compaction: { bufferPercent: 10 } });
-    expect(configValidateCommand({ homeDir: home, cwd: project }).success).toBe(true);
+    expect(configValidateCommand({ homeDir: home, cwd: project, validateProvider: () => ({ ok: true }) }).success).toBe(
+      true,
+    );
   });
 
   it('reports malformed JSONC and schema violations', () => {
     fs.writeFileSync(path.join(home, 'codethon.jsonc'), '{not jsonc');
-    const malformed = configValidateCommand({ homeDir: home, cwd: project });
+    const malformed = configValidateCommand({ homeDir: home, cwd: project, validateProvider: () => ({ ok: true }) });
     expect(malformed.success).toBe(false);
 
     fs.writeFileSync(path.join(home, 'codethon.jsonc'), JSON.stringify({ compaction: { bufferPercent: 99 } }));
-    const invalid = configValidateCommand({ homeDir: home, cwd: project });
+    const invalid = configValidateCommand({ homeDir: home, cwd: project, validateProvider: () => ({ ok: true }) });
     expect(invalid.success).toBe(false);
     const problems = invalid.data?.problems as string[];
     expect(problems[0]).toContain('between 5 and 50');
+  });
+
+  it('reports provider config problems too', () => {
+    const result = configValidateCommand({
+      homeDir: home,
+      cwd: project,
+      validateProvider: () => ({ ok: false, message: 'No API key for nvidia.' }),
+    });
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('No API key');
   });
 });
 
 describe('config dispatcher (#289)', () => {
   it('routes subcommands and rejects unknown ones', async () => {
-    expect((await configCommand(['validate'], { homeDir: home, cwd: project })).success).toBe(true);
+    expect(
+      (await configCommand(['validate'], { homeDir: home, cwd: project, validateProvider: () => ({ ok: true }) }))
+        .success,
+    ).toBe(true);
     expect((await configCommand(['set', 'theme'], { homeDir: home, cwd: project })).success).toBe(false);
     expect((await configCommand(['bogus'], { homeDir: home, cwd: project })).success).toBe(false);
   });
