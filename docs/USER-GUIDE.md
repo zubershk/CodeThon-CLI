@@ -149,6 +149,22 @@ Current keys:
 - `keybinds` — remap REPL editor chords (see section 4)
 - `diagnostics` — checker definitions for the diagnostics tool
 - `theme` — `oled-dark` (default), `contrast`, or `mono`
+- `permissions` — per-tool `allow`/`ask`/`deny` rules evaluated before saved approvals (see section 13)
+
+### Inspecting and editing config from the shell
+
+`ct config` reads and writes the layered file without a wizard:
+
+| Command | Effect |
+|---|---|
+| `ct config get [key]` | print the merged effective config (or one dotted key) |
+| `ct config get --sources` | also list the files that were merged, lowest to highest priority |
+| `ct config set <key> <value>` | write the value to the global file; `--project` writes `.codethon/codethon.jsonc` instead |
+| `ct config validate` | parse every layer and check known keys |
+
+Values parse as JSON when possible (`10` becomes a number, `allow` stays a string). `set`
+refuses to rewrite a file that contains comments unless you pass `--force`, because the
+rewrite is plain JSON.
 
 ## 4. The interactive workspace
 
@@ -425,6 +441,23 @@ prepended as context, the rest becomes the prompt.
 Answering `always` at an approval prompt persists an allow rule for the project.
 `ct approvals` lists them, `ct approvals revoke <rule-id>` removes one. Deny rules
 always beat allows; print mode ignores rules and always denies.
+
+Declarative permission rules can also live in `codethon.jsonc` (no prompt needed):
+
+```jsonc
+{
+  "permissions": {
+    "run_command": { "npm test": "allow", "*": "ask" },
+    "write_file": "deny",
+    "read_file": "allow"
+  }
+}
+```
+
+The array form works too: `[{ "tool": "run_command", "pattern": "git push*", "decision": "ask" }]`.
+For one request the order is: declarative `deny` > `allow` > `ask`, then saved approval
+rules (deny beats allow), then the interactive prompt. An explicit `ask` always prompts,
+even when a saved allow exists.
 
 ### Custom provider endpoints
 
