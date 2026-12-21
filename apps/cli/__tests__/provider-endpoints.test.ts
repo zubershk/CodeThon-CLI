@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
 import {
   getModelsListUrl,
   getProviderProbeUrl,
+  probeProviderKey,
   PROVIDER_PROBE_URLS,
   providerProbeHeaders,
 } from '../src/utils/provider-endpoints';
@@ -49,5 +50,56 @@ describe('provider endpoints (#272)', () => {
     expect(getModelsListUrl('openai', 'https://proxy.example/v1/')).toBe('https://proxy.example/v1/models');
     expect(getModelsListUrl('ollama', 'http://box:11434')).toBe('http://box:11434/api/tags');
     expect(getModelsListUrl('somecloud')).toBeUndefined();
+  });
+});
+
+describe('probeProviderKey (#302)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reports ok on 200 and sends the auth headers', async () => {
+    const calls: { url: string; headers: Record<string, string> }[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: { headers: Record<string, string> }) => {
+      calls.push({ url, headers: init.headers });
+      return { ok: true, status: 200 };
+    });
+    expect(await probeProviderKey('groq', 'k')).toEqual({ ok: true, status: 200 });
+    expect(calls[0].url).toBe('https://api.groq.com/openai/v1/models');
+    expect(calls[0].headers.Authorization).toBe('Bearer k');
+  });
+
+  it('honors a custom base URL', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      urls.push(url);
+      return { ok: true, status: 200 };
+    });
+    await probeProviderKey('nvidia', 'k', 'https://proxy.example/v1');
+    expect(urls[0]).toBe('https://proxy.example/v1/models');
+  });
+
+  it('maps 401/403 and 429 to clear errors', async () => {
+    vi.stubGlobal('fetch', async () => ({ ok: false, status: 401 }));
+    expect((await probeProviderKey('openai', 'k')).error).toContain('rejected');
+    vi.stubGlobal('fetch', async () => ({ ok: false, status: 429 }));
+    expect((await probeProviderKey('openai', 'k')).error).toContain('Rate limited');
+  });
+
+  it('maps other statuses and network errors', async () => {
+    vi.stubGlobal('fetch', async () => ({ ok: false, status: 500 }));
+    expect((await probeProviderKey('openai', 'k')).error).toContain('500');
+    vi.stubGlobal('fetch', async () => {
+      throw new Error('boom');
+    });
+    expect((await probeProviderKey('openai', 'k')).error).toContain('boom');
+    vi.stubGlobal('fetch', async () => {
+      const err = new Error('aborted');
+      err.name = 'AbortError';
+      throw err;
+    });
+    expect((await probeProviderKey('openai', 'k')).error).toContain('timed out');
+  });
+
+  it('skips unknown providers instead of failing', async () => {
+    expect(await probeProviderKey('somecloud', 'k')).toEqual({ ok: true });
   });
 });
