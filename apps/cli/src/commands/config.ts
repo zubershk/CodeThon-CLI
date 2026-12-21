@@ -4,6 +4,7 @@ import type { CommandResult } from '@codethon/shared-types';
 import { logger } from '../utils';
 import { findLayeredConfigFiles, loadLayeredConfig, parseJsonc, stripJsonc } from '../utils/layered-config';
 import { getCodeThonHome } from '../utils/home';
+import { validateProviderConfig } from '../utils/config';
 import { writeFileAtomic } from '../utils/file-utils';
 
 /**
@@ -30,6 +31,8 @@ export interface ConfigCommandOptions {
   /** Test seams. */
   homeDir?: string;
   cwd?: string;
+  /** validate: provider/credential check (defaults to the real LLM config check). */
+  validateProvider?: () => { ok: true } | { ok: false; message: string };
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -154,7 +157,17 @@ export function configSetCommand(key: string, raw: string, opts: ConfigCommandOp
   fs.mkdirSync(path.dirname(file), { recursive: true });
   writeFileAtomic(file, JSON.stringify(existing, null, 2) + '\n');
   logger.success(`Set ${key} = ${JSON.stringify(value)} in ${file}`);
-  return { success: true, message: `Set ${key}`, data: { key, value, file } };
+
+  // Report the merged value: a nearer layer may shadow what we wrote.
+  const effective = dottedGet(loadLayeredConfig({ cwd, homeDir }).config, key);
+  if (JSON.stringify(effective) !== JSON.stringify(value)) {
+    logger.warn(
+      `Effective value is still ${JSON.stringify(effective)} - a higher-priority config layer overrides ${key}.`,
+    );
+  } else {
+    logger.info(`Effective value: ${JSON.stringify(effective)}`);
+  }
+  return { success: true, message: `Set ${key}`, data: { key, value, file, effective } };
 }
 
 export function configValidateCommand(opts: ConfigCommandOptions = {}): CommandResult {
@@ -192,6 +205,16 @@ export function configValidateCommand(opts: ConfigCommandOptions = {}): CommandR
     for (const p of problems) logger.error(`  ${p}`);
     return { success: false, message: `${problems.length} config problem(s)`, data: { problems } };
   }
+
+  // Provider/credential state lives in the Conf-backed store, not the
+  // layered files, but `validate` should cover everything configurable.
+  const checkProvider = opts.validateProvider ?? validateProviderConfig;
+  const provider = checkProvider();
+  if (!provider.ok) {
+    logger.error(`  ${provider.message}`);
+    return { success: false, message: provider.message, data: { problems: [provider.message] } };
+  }
+
   logger.success(
     files.length > 0
       ? `Layered configuration is valid (${files.length} file(s)).`
