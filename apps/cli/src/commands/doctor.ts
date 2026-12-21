@@ -6,6 +6,7 @@ import type { CommandResult } from '@codethon/shared-types';
 import { logger } from '../utils';
 import { getLLMConfig } from '../utils/config';
 import { PROVIDER_SETUP } from '../utils/api-error';
+import { getProviderProbeUrl, providerProbeHeaders } from '../utils/provider-endpoints';
 import { printActionHints, printHero } from '../utils/experience';
 import { sanitizeEnv } from '../utils/env';
 import { SessionStore, summarizeStoreHealth, type StoreHealth } from '../sessions/session-store';
@@ -213,29 +214,13 @@ async function checkAuth(): Promise<DoctorCheck> {
     return { name: `${config.provider} key valid`, status: 'fail', message: 'Not set', fix: 'Run ct auth add' };
   }
 
-  const urls: Record<string, string> = {
-    openai: 'https://api.openai.com/v1/models',
-    anthropic: 'https://api.anthropic.com/v1/messages',
-    groq: 'https://api.groq.com/openai/v1/models',
-    nvidia: 'https://integrate.api.nvidia.com/v1/models',
-    deepseek: 'https://api.deepseek.com/v1/models',
-    together: 'https://api.together.ai/v1/models',
-  };
-
   // Custom endpoint (#121): probe the configured baseURL, not the
   // provider's public API. Anthropic keeps its SDK endpoint shape.
-  const url =
-    config.baseURL && config.provider !== 'anthropic'
-      ? `${config.baseURL.replace(/\/+$/, '')}/models`
-      : urls[config.provider];
+  const url = getProviderProbeUrl(config.provider, config.baseURL);
   if (!url) return { name: `${config.provider} key valid`, status: 'warn', message: 'No test endpoint' };
 
   try {
-    const headers: Record<string, string> = { Authorization: `Bearer ${apiKey}` };
-    if (config.provider === 'anthropic') {
-      headers['x-api-key'] = apiKey;
-      headers['anthropic-version'] = '2023-06-01';
-    }
+    const headers = providerProbeHeaders(config.provider, apiKey);
     const res = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
     if (res.ok) return { name: `${config.provider} key valid`, status: 'pass', message: 'Authenticated' };
     if (res.status === 401 || res.status === 403) {
