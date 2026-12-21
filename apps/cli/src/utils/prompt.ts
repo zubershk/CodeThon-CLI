@@ -1,4 +1,5 @@
 import readline from 'readline';
+import { execFileSync } from 'child_process';
 import chalk from 'chalk';
 import { sliceByDisplayWidth, stringWidth } from '../ui/terminal-text';
 
@@ -688,6 +689,46 @@ async function readKeyMultiSelect(message: string, choices: SimpleChoice<string>
   });
 }
 
+/**
+ * Strip bracketed-paste markers and ANSI escape sequences from raw
+ * terminal input (#294), so pasted secrets arrive clean in raw mode.
+ * Line terminators are preserved - the input loop relies on them.
+ */
+export function sanitizePastedInput(text: string): string {
+  return text
+    .replace(/\x1b\[200~/g, '')
+    .replace(/\x1b\[201~/g, '')
+    .replace(/\x1b\[[0-9;]*[A-Za-z@]/g, '');
+}
+
+/** First non-empty clipboard line, trimmed (a pasted key is one line). */
+export function firstClipboardLine(text: string): string {
+  const line = text.split(/\r?\n/).find((l) => l.trim().length > 0) ?? '';
+  return line.trim();
+}
+
+/**
+ * Read the system clipboard (#294), used when a terminal delivers
+ * Ctrl+V as the raw \x16 key instead of pasting itself. Best effort:
+ * returns '' when no clipboard tool is available.
+ */
+export function readClipboardText(): string {
+  try {
+    const out =
+      process.platform === 'win32'
+        ? execFileSync('powershell', ['-NoProfile', '-Command', 'Get-Clipboard -Raw'], {
+            encoding: 'utf-8',
+            timeout: 3000,
+          })
+        : process.platform === 'darwin'
+          ? execFileSync('pbpaste', [], { encoding: 'utf-8', timeout: 3000 })
+          : execFileSync('xclip', ['-selection', 'clipboard', '-o'], { encoding: 'utf-8', timeout: 3000 });
+    return firstClipboardLine(String(out));
+  } catch {
+    return '';
+  }
+}
+
 async function readHiddenLine(question: string): Promise<string> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     return readLine(question);
@@ -720,14 +761,7 @@ async function readHiddenLine(question: string): Promise<string> {
     };
 
     const onData = (chunk: Buffer | string) => {
-      let text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-
-      // Strip ANSI escape sequences and bracketed paste markers so
-      // pasted keys (especially from Windows terminals) don't corrupt
-      // the input with escape codes.
-      text = text.replace(/\x1b\[[0-9;]*[A-Za-z@]/g, '');
-      text = text.replace(/\x1b\[200~/g, '');
-      text = text.replace(/\x1b\[201~/g, '');
+      const text = sanitizePastedInput(typeof chunk === 'string' ? chunk : chunk.toString('utf8'));
 
       for (const char of text) {
         if (char === '\u0003') {
@@ -746,6 +780,16 @@ async function readHiddenLine(question: string): Promise<string> {
           if (value.length > 0) {
             value = value.slice(0, -1);
             stdout.write('\b \b');
+          }
+          continue;
+        }
+        if (char === '\u0016') {
+          // Ctrl+V in a terminal that does not paste itself (#294).
+          for (const pasted of sanitizePastedInput(readClipboardText())) {
+            if (pasted >= ' ') {
+              value += pasted;
+              stdout.write('*');
+            }
           }
           continue;
         }
@@ -768,6 +812,9 @@ async function readHiddenLine(question: string): Promise<string> {
     }
 
     stdin.resume();
+    if (process.platform === 'win32') {
+      stdout.write(chalk.hex('#899691')('  (paste with right-click or Ctrl+V)\n'));
+    }
     stdout.write(question);
     stdin.on('data', onData);
   });
