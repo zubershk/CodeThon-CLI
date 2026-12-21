@@ -5,6 +5,7 @@ import chalk from 'chalk';
 
 import { lazy } from './utils/lazy';
 import { loadDotenv } from './utils/dotenv';
+import { runFirstRunSetup } from './utils/first-run-setup';
 
 type CommandsModule = typeof import('./commands');
 
@@ -415,8 +416,15 @@ program.exitOverride();
     }
 
     if (!providerCheck.ok && process.stdout.isTTY && process.stdin.isTTY) {
-      const setupResult = await onboardCommand(false);
-      if (!setupResult.success) {
+      const setupOutcome = await runFirstRunSetup(() => onboardCommand(false));
+      if (setupOutcome === 'cancelled') {
+        // Cancelling a setup prompt (Ctrl+C / closed stdin) is a clean
+        // exit, not an unhandled rejection with a stack trace (#292).
+        console.log('');
+        logger.info('Setup cancelled. Run ct auth add when you are ready, or set the provider key env var.');
+        return;
+      }
+      if (setupOutcome === 'incomplete') {
         console.log('');
         logger.warn('Continuing into the REPL with setup still incomplete.');
       }
