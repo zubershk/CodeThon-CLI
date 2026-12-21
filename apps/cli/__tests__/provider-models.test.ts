@@ -12,6 +12,7 @@ import {
   PROVIDER_MODELS_TTL_MS,
   readProviderModelsCache,
   refreshProviderModels,
+  unservedModelNote,
   writeProviderModelsCache,
   type ModelsFetchFn,
   type ModelsFetchResponse,
@@ -288,5 +289,22 @@ describe('refreshProviderModels (#273)', () => {
     expect(result.fromCache).toBe(true);
     expect(result.models.map((m) => m.id)).toEqual(['cached']);
     expect(result.error).toContain('HTTP 500');
+  });
+});
+
+describe('unservedModelNote (#296)', () => {
+  const served = [{ id: 'gpt-4o', name: 'gpt-4o' }];
+  it('stays quiet when the configured model is served', () => {
+    expect(unservedModelNote('gpt-4o', served)).toBeUndefined();
+  });
+  it('ignores the variant suffix', () => {
+    expect(unservedModelNote('gpt-4o#high', served)).toBeUndefined();
+  });
+  it('warns when the configured model is not reported', () => {
+    expect(unservedModelNote('retired-model', served)).toContain('not reported');
+  });
+  it('never warns without a configured model or a live list', () => {
+    expect(unservedModelNote(undefined, served)).toBeUndefined();
+    expect(unservedModelNote('gpt-4o', [])).toBeUndefined();
   });
 });

@@ -53,6 +53,19 @@ export function filterChatModels(models: LiveModel[], includeAll = false): LiveM
   return includeAll ? models : models.filter((m) => isChatModelId(m.id));
 }
 
+/**
+ * Warning when the configured model is not among the IDs the provider
+ * reports (#296): catches registry/API drift instead of failing at
+ * request time. Variant suffixes (`model#high`) are ignored; an empty
+ * list (no live data) never warns.
+ */
+export function unservedModelNote(configuredModelId: string | undefined, models: LiveModel[]): string | undefined {
+  if (!configuredModelId || models.length === 0) return undefined;
+  const bare = configuredModelId.split('#')[0];
+  if (models.some((m) => m.id === bare)) return undefined;
+  return `Configured model "${bare}" is not reported by the provider API - run ct model to pick a served one.`;
+}
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }

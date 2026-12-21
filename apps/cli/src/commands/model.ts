@@ -14,7 +14,12 @@ import {
 import { promptConfirm, promptSelect } from '../utils/prompt';
 import { getModelInfo, resolveModelInfo } from '../llm/model-registry';
 import { loadCatalogModels, syncModelCatalog } from '../llm/model-catalog';
-import { filterChatModels, readProviderModelsCache, refreshProviderModels } from '../llm/provider-models';
+import {
+  filterChatModels,
+  readProviderModelsCache,
+  refreshProviderModels,
+  unservedModelNote,
+} from '../llm/provider-models';
 
 const PROVIDER_LABELS: Record<string, string> = {
   openai: 'OpenAI',
@@ -189,6 +194,8 @@ export async function modelListCommand(opts: { all?: boolean; refresh?: boolean 
   }
   if (result.error) logger.warn(`Live fetch failed (${result.error}) - showing the cached list.`);
   for (const m of models) logger.info(`  ${m.id}`);
+  const unserved = unservedModelNote(config.model, result.models);
+  if (unserved) logger.warn(unserved);
   logger.labelValue('Models', String(models.length));
   logger.labelValue('Source', result.fromCache ? 'cache' : 'live API');
   if (result.fetchedAt) logger.labelValue('Fetched', result.fetchedAt);

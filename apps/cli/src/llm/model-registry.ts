@@ -217,12 +217,12 @@ export const MODEL_REGISTRY: ModelInfo[] = [
     pricing: { input: 0.1, output: 0.1 },
     supportsTools: true,
   },
-  // NVIDIA
+  // NVIDIA (IDs must exist in the provider's live /v1/models list)
   {
     provider: 'nvidia',
-    modelId: 'deepseek-ai/deepseek-v4-flash',
-    displayName: 'DeepSeek V4 Flash',
-    contextWindow: 131072,
+    modelId: 'z-ai/glm-5.3-flash',
+    displayName: 'GLM 5.3 Flash',
+    contextWindow: 128000,
     maxOutputTokens: 8192,
     pricing: { input: 0, output: 0 },
     supportsTools: true,
@@ -231,8 +231,8 @@ export const MODEL_REGISTRY: ModelInfo[] = [
   },
   {
     provider: 'nvidia',
-    modelId: 'nvidia/llama-3.3-nemotron-super-49b-v1',
-    displayName: 'Nemotron Super 49B',
+    modelId: 'moonshotai/kimi-k3.1-pro',
+    displayName: 'Kimi K3.1 Pro',
     contextWindow: 128000,
     maxOutputTokens: 8192,
     pricing: { input: 0, output: 0 },
@@ -240,10 +240,10 @@ export const MODEL_REGISTRY: ModelInfo[] = [
   },
   {
     provider: 'nvidia',
-    modelId: 'meta/llama-3.1-70b-instruct',
-    displayName: 'Llama 3.1 70B',
+    modelId: 'qwen/qwen4-35b-a3b',
+    displayName: 'Qwen4 35B A3B',
     contextWindow: 128000,
-    maxOutputTokens: 4096,
+    maxOutputTokens: 8192,
     pricing: { input: 0, output: 0 },
     supportsTools: true,
   },
