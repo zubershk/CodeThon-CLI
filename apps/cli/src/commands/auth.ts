@@ -2,7 +2,7 @@ import chalk from 'chalk';
 import type { CommandResult, ModelInfo, ProviderType } from '@codethon/shared-types';
 import { getLLMConfig, setLLMConfig } from '../utils/config';
 import { PROVIDER_SETUP } from '../utils/api-error';
-import { getProviderProbeUrl, providerProbeHeaders } from '../utils/provider-endpoints';
+import { probeProviderKey } from '../utils/provider-endpoints';
 import { filterChatModels, refreshProviderModels } from '../llm/provider-models';
 import { resolveModelInfo } from '../llm/model-registry';
 import { logger } from '../utils';
@@ -29,20 +29,8 @@ async function validateApiKey(provider: string, apiKey: string): Promise<string 
 
   if (!apiKey || apiKey.trim().length < 8) return 'API key too short.';
 
-  const url = getProviderProbeUrl(provider, getLLMConfig().baseURL);
-  if (!url) return null;
-
-  try {
-    const headers = providerProbeHeaders(provider, apiKey);
-    const res = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
-    if (res.ok) return null;
-    if (res.status === 401 || res.status === 403) return 'API key rejected (401/403).';
-    if (res.status === 429) return 'Rate limited. Check quota and try again.';
-    return `API responded with status ${res.status}.`;
-  } catch (e: any) {
-    if (e.name === 'AbortError') return 'Connection timed out.';
-    return `Error: ${e.message}`;
-  }
+  const result = await probeProviderKey(provider, apiKey, getLLMConfig().baseURL);
+  return result.ok ? null : (result.error ?? 'API key check failed.');
 }
 
 /**
