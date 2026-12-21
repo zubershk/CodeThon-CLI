@@ -3,7 +3,7 @@ import type { CommandResult, ProviderType } from '@codethon/shared-types';
 import { logger } from '../utils';
 import { setLLMConfig, getLLMConfig } from '../utils/config';
 import { PROVIDER_SETUP } from '../utils/api-error';
-import { getProviderProbeUrl, providerProbeHeaders } from '../utils/provider-endpoints';
+import { probeProviderKey } from '../utils/provider-endpoints';
 import { printActionHints, printHero } from '../utils/experience';
 import { formatContextWindow, getProviderProfile, PROVIDER_ORDER } from '../utils/provider-catalog';
 import { listModels } from '../llm/model-registry';
@@ -35,29 +35,8 @@ async function validateApiKey(provider: string, apiKey: string): Promise<string 
     return 'API key looks too short. Please check and try again.';
   }
 
-  const url = getProviderProbeUrl(provider, getLLMConfig().baseURL);
-  if (!url) return null; // skip validation for unknown providers
-
-  try {
-    const headers = providerProbeHeaders(provider, apiKey);
-
-    const res = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
-    if (res.ok) {
-      return null; // valid
-    }
-    if (res.status === 401 || res.status === 403) {
-      return 'API key rejected (401/403). Please check your key and try again.';
-    }
-    if (res.status === 429) {
-      return 'Rate limited. Wait a moment and try again, or check your quota.';
-    }
-    return `API returned status ${res.status}. Please verify your key.`;
-  } catch (e: any) {
-    if (e.name === 'AbortError') {
-      return 'Connection timed out. Check your internet or the provider URL.';
-    }
-    return `Connection error: ${e.message}`;
-  }
+  const result = await probeProviderKey(provider, apiKey, getLLMConfig().baseURL);
+  return result.ok ? null : (result.error ?? 'API key check failed.');
 }
 
 export async function onboardCommand(reset?: boolean): Promise<CommandResult> {
