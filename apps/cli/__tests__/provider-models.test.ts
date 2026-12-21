@@ -193,6 +193,13 @@ describe('provider models cache (#273)', () => {
     expect(readProviderModelsCache('nvidia', home)).toBeUndefined();
   });
 
+  it('reads as absent when the base URL differs (#298)', () => {
+    writeProviderModelsCache({ ...cache(), baseURL: 'https://a.example/v1' }, home);
+    expect(readProviderModelsCache('nvidia', home, 'https://b.example/v1')).toBeUndefined();
+    expect(readProviderModelsCache('nvidia', home, 'https://a.example/v1')?.models).toHaveLength(1);
+    expect(readProviderModelsCache('nvidia', home)).toBeDefined();
+  });
+
   it('computes cache age with an infinity fallback', () => {
     const now = Date.now();
     expect(providerModelsCacheAgeMs(cache(new Date(now - 1000).toISOString()), now)).toBeGreaterThanOrEqual(1000);
