@@ -2,6 +2,7 @@ import chalk from 'chalk';
 import type { CommandResult } from '@codethon/shared-types';
 import { getLLMConfig, setLLMConfig } from '../utils/config';
 import { PROVIDER_SETUP } from '../utils/api-error';
+import { getProviderProbeUrl, providerProbeHeaders } from '../utils/provider-endpoints';
 import { logger } from '../utils';
 import { printActionHints, printHero } from '../utils/experience';
 import {
@@ -26,23 +27,11 @@ async function validateApiKey(provider: string, apiKey: string): Promise<string 
 
   if (!apiKey || apiKey.trim().length < 8) return 'API key too short.';
 
-  const urls: Record<string, string> = {
-    openai: 'https://api.openai.com/v1/models',
-    anthropic: 'https://api.anthropic.com/v1/messages',
-    groq: 'https://api.groq.com/openai/v1/models',
-    nvidia: 'https://integrate.api.nvidia.com/v1/models',
-    deepseek: 'https://api.deepseek.com/v1/models',
-    together: 'https://api.together.ai/v1/models',
-  };
-  const url = urls[provider];
+  const url = getProviderProbeUrl(provider, getLLMConfig().baseURL);
   if (!url) return null;
 
   try {
-    const headers: Record<string, string> = { Authorization: `Bearer ${apiKey}` };
-    if (provider === 'anthropic') {
-      headers['x-api-key'] = apiKey;
-      headers['anthropic-version'] = '2023-06-01';
-    }
+    const headers = providerProbeHeaders(provider, apiKey);
     const res = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
     if (res.ok) return null;
     if (res.status === 401 || res.status === 403) return 'API key rejected (401/403).';
