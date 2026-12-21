@@ -16,6 +16,7 @@ import {
 } from '../src/llm/model-catalog';
 import { getDefaultModelId, getModelInfo, listModels, resolveModelInfo } from '../src/llm/model-registry';
 import { listPickerModels } from '../src/commands/model';
+import { PROVIDER_MODELS_TTL_MS, writeProviderModelsCache } from '../src/llm/provider-models';
 import { checkConfig } from '../src/commands/doctor';
 import { getLLMConfig, setLLMConfig } from '../src/utils/config';
 
@@ -290,6 +291,74 @@ describe('merged listing + resolution (#166)', () => {
     expect(picker.filter((m) => m.id === 'gpt-4o')).toHaveLength(1);
     expect(picker.find((m) => m.id === 'gpt-4o')?.source).toBe('registry');
   }, 20_000);
+
+  it('a fresh live cache filters registry models and adds served ones (#298)', () => {
+    writeProviderModelsCache(
+      {
+        version: 1,
+        provider: 'openai',
+        baseURL: '',
+        fetchedAt: new Date().toISOString(),
+        models: [
+          { id: 'gpt-4o', name: 'GPT-4o' },
+          { id: 'gpt-6-new', name: 'GPT 6 New' },
+        ],
+      },
+      home,
+    );
+    const picker = listPickerModels();
+    expect(picker.find((m) => m.provider === 'openai' && m.id === 'gpt-4o')).toBeDefined();
+    expect(picker.find((m) => m.provider === 'openai' && m.id === 'gpt-4.1')).toBeUndefined();
+    expect(picker.find((m) => m.id === 'gpt-6-new')?.source).toBe('live');
+  });
+
+  it('an expired live cache is not authoritative (#298)', () => {
+    writeProviderModelsCache(
+      {
+        version: 1,
+        provider: 'openai',
+        baseURL: '',
+        fetchedAt: new Date(Date.now() - PROVIDER_MODELS_TTL_MS - 1000).toISOString(),
+        models: [{ id: 'gpt-4o', name: 'GPT-4o' }],
+      },
+      home,
+    );
+    const picker = listPickerModels();
+    expect(picker.find((m) => m.provider === 'openai' && m.id === 'gpt-4.1')).toBeDefined();
+    expect(picker.find((m) => m.id === 'gpt-6-new')).toBeUndefined();
+  });
+
+  it('the active provider cache must match the configured base URL (#298)', () => {
+    const previous = getLLMConfig();
+    try {
+      setLLMConfig({ provider: 'openai' as never, model: 'gpt-4o', baseURL: 'https://a.example/v1' });
+      writeProviderModelsCache(
+        {
+          version: 1,
+          provider: 'openai',
+          baseURL: 'https://b.example/v1',
+          fetchedAt: new Date().toISOString(),
+          models: [{ id: 'gpt-4o', name: 'GPT-4o' }],
+        },
+        home,
+      );
+      expect(listPickerModels().find((m) => m.provider === 'openai' && m.id === 'gpt-4.1')).toBeDefined();
+
+      writeProviderModelsCache(
+        {
+          version: 1,
+          provider: 'openai',
+          baseURL: 'https://a.example/v1',
+          fetchedAt: new Date().toISOString(),
+          models: [{ id: 'gpt-4o', name: 'GPT-4o' }],
+        },
+        home,
+      );
+      expect(listPickerModels().find((m) => m.provider === 'openai' && m.id === 'gpt-4.1')).toBeUndefined();
+    } finally {
+      setLLMConfig(previous);
+    }
+  });
 
   it('doctor annotates catalog-sourced active model', async () => {
     await seedHome();
