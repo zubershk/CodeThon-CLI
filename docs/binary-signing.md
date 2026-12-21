@@ -25,6 +25,8 @@ Repository variable: `SEA_SIGNING_ENABLED=true` — flip **only after** a manual
 
 ## Verification (after flipping)
 
+The build script already runs `codesign --verify`, `stapler validate`, and `spctl --assess --type execute` (Gatekeeper) on macOS, and `signtool verify /pa` on Windows, before the smoke + hashing steps. The commands below remain for manual re-verification of downloaded artifacts:
+
 ```powershell
 signtool verify /pa /v ct-windows-x64.exe   # Windows
 ```
