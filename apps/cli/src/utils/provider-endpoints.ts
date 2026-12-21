@@ -39,3 +39,17 @@ export function providerProbeHeaders(provider: string, apiKey: string): Record<s
   }
   return headers;
 }
+
+/**
+ * Endpoint that lists the models a provider serves (#273), used by
+ * live model discovery. Differs from the auth probe for Anthropic
+ * (a `/v1/models` list exists) and the local runtimes (Ollama's
+ * native `/api/tags`, LM Studio's OpenAI-compatible `/v1/models`).
+ */
+export function getModelsListUrl(provider: string, baseURL?: string): string | undefined {
+  const custom = baseURL?.trim().replace(/\/+$/, '');
+  if (provider === 'ollama') return `${custom || 'http://localhost:11434'}/api/tags`;
+  if (provider === 'local-server') return `${custom || 'http://localhost:1234/v1'}/models`;
+  if (provider === 'anthropic') return `${custom || 'https://api.anthropic.com'}/v1/models`;
+  return getProviderProbeUrl(provider, custom);
+}

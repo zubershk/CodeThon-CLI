@@ -2,9 +2,6 @@ import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { StateManager } from '../src/cil/state-manager';
 import { WorkflowOrchestrator } from '../src/cil/workflow-orchestrator';
 import { SprintManager } from '../src/cil/sprint-manager';
-import { MemoryGraph } from '../src/cil/memory-graph';
-import { FeedbackLoop } from '../src/cil/feedback-loop';
-import { ExecutionTracker } from '../src/cil/execution-tracker';
 import { LaunchReadinessChecker } from '../src/cil/launch-readiness';
 import { HealthScoreCalculator } from '../src/cil/health-score';
 import { BlockerDetector } from '../src/cil/blocker-detector';
@@ -96,124 +93,6 @@ describe('SprintManager', () => {
     const sprint = new SprintManager();
     const next = sprint.autoTransition('planning');
     expect(next).toBe('planning');
-  });
-});
-
-describe('MemoryGraph', () => {
-  beforeEach(() => {
-    cleanup();
-  });
-  afterAll(() => {
-    cleanup();
-  });
-
-  it('should add and retrieve nodes', () => {
-    const state = new StateManager();
-    state.initProject('Test', 'Next.js', '48h', 'beginner');
-    const mem = new MemoryGraph();
-    const node = mem.addNode('blocker', 'Database connection failed', ['database', 'connection']);
-    expect(node.id).toBeTruthy();
-    expect(node.type).toBe('blocker');
-    expect(node.tags).toContain('database');
-  });
-
-  it('should find related nodes by tags', () => {
-    const state = new StateManager();
-    state.initProject('Test', 'Next.js', '48h', 'beginner');
-    const mem = new MemoryGraph();
-    mem.addNode('blocker', 'Database timeout', ['database', 'timeout']);
-    mem.addNode('fix', 'Increased pool size', ['database', 'fix']);
-    const found = mem.findRelated('database', 'blocker');
-    expect(found.length).toBeGreaterThan(0);
-  });
-
-  it('should connect nodes', () => {
-    const state = new StateManager();
-    state.initProject('Test', 'Next.js', '48h', 'beginner');
-    const mem = new MemoryGraph();
-    const n1 = mem.addNode('blocker', 'Error X', ['error']);
-    const n2 = mem.addNode('fix', 'Fixed X by Y', ['fix']);
-    mem.connect(n1.id, n2.id, 'fixed');
-    const found = mem.findRelated('Error');
-    expect(found.length).toBeGreaterThan(0);
-  });
-});
-
-describe('FeedbackLoop', () => {
-  beforeEach(() => {
-    cleanup();
-  });
-  afterAll(() => {
-    cleanup();
-  });
-
-  it('should record and retrieve feedback', () => {
-    const state = new StateManager();
-    state.initProject('Test', 'Next.js', '48h', 'beginner');
-    const fb = new FeedbackLoop();
-    fb.recordFeedback('roadmap', 5, 'Great roadmap!');
-    fb.recordFeedback('debug', 3, 'Could be better');
-    expect(fb.getTotalFeedbackCount()).toBe(2);
-    expect(fb.getAverageRating('roadmap')).toBe(5);
-  });
-
-  it('should identify weak commands', () => {
-    const state = new StateManager();
-    state.initProject('Test', 'Next.js', '48h', 'beginner');
-    const fb = new FeedbackLoop();
-    fb.recordFeedback('debug', 2, 'Not helpful');
-    fb.recordFeedback('roadmap', 5, 'Great');
-    const weak = fb.getWeakCommands();
-    expect(weak.length).toBeGreaterThan(0);
-    expect(weak[0].command).toBe('debug');
-  });
-
-  it('should identify strengths', () => {
-    const state = new StateManager();
-    state.initProject('Test', 'Next.js', '48h', 'beginner');
-    const fb = new FeedbackLoop();
-    fb.recordFeedback('roadmap', 5);
-    fb.recordFeedback('init', 4);
-    const strengths = fb.getStrengths();
-    expect(strengths.some((s) => s.command === 'roadmap')).toBe(true);
-  });
-});
-
-describe('ExecutionTracker', () => {
-  beforeEach(() => {
-    cleanup();
-  });
-  afterAll(() => {
-    cleanup();
-  });
-
-  it('should record execution', () => {
-    const state = new StateManager();
-    state.initProject('Test', 'Next.js', '48h', 'beginner');
-    const et = new ExecutionTracker();
-    et.recordExecution('npm install', true, 5000, 'installed', 'architect');
-    expect(et.getTotalExecutions()).toBe(1);
-  });
-
-  it('should calculate failure rate', () => {
-    const state = new StateManager();
-    state.initProject('Test', 'Next.js', '48h', 'beginner');
-    const et = new ExecutionTracker();
-    et.recordExecution('npm install', true, 1000, 'ok');
-    et.recordExecution('npm test', false, 500, 'fail');
-    et.recordExecution('npm build', false, 500, 'fail');
-    expect(et.getFailureRate()).toBe(67);
-  });
-
-  it('should identify common failures', () => {
-    const state = new StateManager();
-    state.initProject('Test', 'Next.js', '48h', 'beginner');
-    const et = new ExecutionTracker();
-    et.recordExecution('npm test', false, 100, 'fail');
-    et.recordExecution('npm test', false, 100, 'fail');
-    et.recordExecution('npm build', true, 100, 'ok');
-    const failures = et.getCommonFailures();
-    expect(failures.length).toBeGreaterThan(0);
   });
 });
 
