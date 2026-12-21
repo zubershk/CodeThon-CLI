@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 
 import { Command } from 'commander';
-import dotenv from 'dotenv';
 import chalk from 'chalk';
 
 import { lazy } from './utils/lazy';
+import { loadDotenv } from './utils/dotenv';
 
 type CommandsModule = typeof import('./commands');
 
@@ -76,8 +76,6 @@ import { hasPrintFlag, parseOutputFlag, withHumanOutputToStderr } from './utils/
 import { resolveDisplayMode } from './ui/display-mode';
 import { applyConfiguredTheme } from './ui/theme';
 
-import fs from 'fs';
-import path from 'path';
 import { CODETHON_VERSION } from './utils/version';
 import { registerOperateCommands } from './cli/operate-commands';
 import { registerAuthCommands } from './cli/auth-commands';
@@ -90,16 +88,6 @@ import { setTerminalTitle } from './ui/terminal-title';
 // --help and startup must not pay for them. Only real command runs do.
 const loadPrompt = (): Promise<typeof import('./utils/prompt')> => import('./utils/prompt');
 const loadConfig = (): Promise<typeof import('./utils/config')> => import('./utils/config');
-function loadDotenv(startDir: string): void {
-  const candidate = path.join(startDir, '.env');
-  if (fs.existsSync(candidate)) {
-    dotenv.config({ path: path.resolve(candidate), override: true });
-  }
-  const localCandidate = path.join(startDir, '.env.local');
-  if (fs.existsSync(localCandidate)) {
-    dotenv.config({ path: path.resolve(localCandidate), override: true });
-  }
-}
 loadDotenv(process.cwd());
 // Theme palette (#163): layered-config `theme` key, with CODETHON_THEME
 // winning on read. Applied once here so every surface (splash, REPL,
