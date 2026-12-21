@@ -86,9 +86,16 @@ describe('install scripts (#185)', () => {
     expect(r.status).toBe(0);
   });
 
-  it.skipIf(process.platform !== 'win32')('install.ps1 parses as PowerShell', () => {
-    const script = `$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('${ps1Path.replace(/'/g, "''")}', [ref]$null, [ref]$errors); if ($errors -and $errors.Count -gt 0) { $errors | ForEach-Object { $_.Message }; exit 1 }`;
-    const r = spawnSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf-8' });
-    expect(r.status).toBe(0);
-  });
+  it.skipIf(process.platform !== 'win32')(
+    'install.ps1 parses as PowerShell',
+    () => {
+      const script = `$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('${ps1Path.replace(/'/g, "''")}', [ref]$null, [ref]$errors); if ($errors -and $errors.Count -gt 0) { $errors | ForEach-Object { $_.Message }; exit 1 }`;
+      // Spawning PowerShell regularly exceeds the 5s default on loaded
+      // Windows runners (#305); the spawn timeout gives a clear error
+      // instead of hanging the worker.
+      const r = spawnSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf-8', timeout: 45_000 });
+      expect(r.status).toBe(0);
+    },
+    60_000,
+  );
 });
