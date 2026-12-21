@@ -41,7 +41,7 @@ function getStore(): Conf<ConfigSchema> {
       defaults: {
         llm: {
           provider: 'nvidia' as unknown as ProviderType,
-          model: 'deepseek-ai/deepseek-v4-flash',
+          model: 'z-ai/glm-5.3-flash',
           temperature: 0.3,
           maxTokens: 4096,
         },

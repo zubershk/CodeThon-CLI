@@ -53,6 +53,19 @@ export function filterChatModels(models: LiveModel[], includeAll = false): LiveM
   return includeAll ? models : models.filter((m) => isChatModelId(m.id));
 }
 
+/**
+ * Warning when the configured model is not among the IDs the provider
+ * reports (#296): catches registry/API drift instead of failing at
+ * request time. Variant suffixes (`model#high`) are ignored; an empty
+ * list (no live data) never warns.
+ */
+export function unservedModelNote(configuredModelId: string | undefined, models: LiveModel[]): string | undefined {
+  if (!configuredModelId || models.length === 0) return undefined;
+  const bare = configuredModelId.split('#')[0];
+  if (models.some((m) => m.id === bare)) return undefined;
+  return `Configured model "${bare}" is not reported by the provider API - run ct model to pick a served one.`;
+}
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
@@ -189,10 +202,11 @@ export function providerModelsCachePath(provider: ProviderType, homeDir: string 
   return path.join(homeDir, 'catalog', `provider-models-${provider}.json`);
 }
 
-/** Read + validate the cache; corrupt/version-mismatched files read as absent (never throws). */
+/** Read + validate the cache; corrupt/version-mismatched files read as absent (never throws). With `expectedBaseURL` set, a cache fetched from another endpoint also reads as absent (#298). */
 export function readProviderModelsCache(
   provider: ProviderType,
   homeDir: string = getCodeThonHome(),
+  expectedBaseURL?: string,
 ): ProviderModelsCache | undefined {
   let parsed: unknown;
   try {
@@ -203,13 +217,15 @@ export function readProviderModelsCache(
   if (!isRecord(parsed) || parsed.version !== PROVIDER_MODELS_CACHE_VERSION || !Array.isArray(parsed.models)) {
     return undefined;
   }
+  const baseURL = typeof parsed.baseURL === 'string' ? parsed.baseURL : '';
+  if (expectedBaseURL !== undefined && baseURL !== expectedBaseURL) return undefined;
   const models = parsed.models
     .filter((m): m is Record<string, unknown> => isRecord(m) && typeof m.id === 'string')
     .map((m) => ({ id: m.id as string, name: typeof m.name === 'string' ? (m.name as string) : (m.id as string) }));
   return {
     version: PROVIDER_MODELS_CACHE_VERSION,
     provider,
-    baseURL: typeof parsed.baseURL === 'string' ? parsed.baseURL : '',
+    baseURL,
     fetchedAt: typeof parsed.fetchedAt === 'string' ? parsed.fetchedAt : '',
     models,
   };
@@ -254,7 +270,8 @@ export async function refreshProviderModels(opts: RefreshProviderModelsOptions):
   const homeDir = opts.homeDir ?? getCodeThonHome();
   const ttlMs = opts.ttlMs ?? PROVIDER_MODELS_TTL_MS;
   const now = opts.now ?? Date.now();
-  const cached = readProviderModelsCache(opts.provider, homeDir);
+  // Endpoint-aware read (#298): never reuse another base URL's list.
+  const cached = readProviderModelsCache(opts.provider, homeDir, opts.baseURL ?? '');
 
   if (!opts.force && cached && providerModelsCacheAgeMs(cached, now) < ttlMs) {
     return { ok: true, models: cached.models, fromCache: true, fetchedAt: cached.fetchedAt };
