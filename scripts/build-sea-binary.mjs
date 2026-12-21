@@ -268,6 +268,10 @@ async function main() {
         );
         execFileSync('xcrun', ['stapler', 'staple', exe], { stdio: 'inherit' });
         execFileSync('xcrun', ['stapler', 'validate', exe], { stdio: 'inherit' });
+        // Gatekeeper acceptance is part of the #192 acceptance criteria
+        // (spctl/signtool verification passes); stapler only proves the
+        // ticket exists, spctl proves the OS would run the binary.
+        execFileSync('spctl', ['--assess', '--type', 'execute', '--verbose=2', exe], { stdio: 'inherit' });
         console.log('notarized + stapled (macOS)');
       }
     }
