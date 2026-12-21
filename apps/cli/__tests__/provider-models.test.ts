@@ -12,6 +12,7 @@ import {
   PROVIDER_MODELS_TTL_MS,
   readProviderModelsCache,
   refreshProviderModels,
+  unservedModelNote,
   writeProviderModelsCache,
   type ModelsFetchFn,
   type ModelsFetchResponse,
@@ -192,6 +193,13 @@ describe('provider models cache (#273)', () => {
     expect(readProviderModelsCache('nvidia', home)).toBeUndefined();
   });
 
+  it('reads as absent when the base URL differs (#298)', () => {
+    writeProviderModelsCache({ ...cache(), baseURL: 'https://a.example/v1' }, home);
+    expect(readProviderModelsCache('nvidia', home, 'https://b.example/v1')).toBeUndefined();
+    expect(readProviderModelsCache('nvidia', home, 'https://a.example/v1')?.models).toHaveLength(1);
+    expect(readProviderModelsCache('nvidia', home)).toBeDefined();
+  });
+
   it('computes cache age with an infinity fallback', () => {
     const now = Date.now();
     expect(providerModelsCacheAgeMs(cache(new Date(now - 1000).toISOString()), now)).toBeGreaterThanOrEqual(1000);
@@ -288,5 +296,22 @@ describe('refreshProviderModels (#273)', () => {
     expect(result.fromCache).toBe(true);
     expect(result.models.map((m) => m.id)).toEqual(['cached']);
     expect(result.error).toContain('HTTP 500');
+  });
+});
+
+describe('unservedModelNote (#296)', () => {
+  const served = [{ id: 'gpt-4o', name: 'gpt-4o' }];
+  it('stays quiet when the configured model is served', () => {
+    expect(unservedModelNote('gpt-4o', served)).toBeUndefined();
+  });
+  it('ignores the variant suffix', () => {
+    expect(unservedModelNote('gpt-4o#high', served)).toBeUndefined();
+  });
+  it('warns when the configured model is not reported', () => {
+    expect(unservedModelNote('retired-model', served)).toContain('not reported');
+  });
+  it('never warns without a configured model or a live list', () => {
+    expect(unservedModelNote(undefined, served)).toBeUndefined();
+    expect(unservedModelNote('gpt-4o', [])).toBeUndefined();
   });
 });
