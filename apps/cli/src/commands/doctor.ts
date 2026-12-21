@@ -7,6 +7,7 @@ import { logger } from '../utils';
 import { getLLMConfig } from '../utils/config';
 import { PROVIDER_SETUP } from '../utils/api-error';
 import { getProviderProbeUrl, providerProbeHeaders } from '../utils/provider-endpoints';
+import { parseModelsPayload } from '../llm/provider-models';
 import { printActionHints, printHero } from '../utils/experience';
 import { sanitizeEnv } from '../utils/env';
 import { SessionStore, summarizeStoreHealth, type StoreHealth } from '../sessions/session-store';
@@ -222,7 +223,20 @@ async function checkAuth(): Promise<DoctorCheck> {
   try {
     const headers = providerProbeHeaders(config.provider, apiKey);
     const res = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
-    if (res.ok) return { name: `${config.provider} key valid`, status: 'pass', message: 'Authenticated' };
+    if (res.ok) {
+      // Live discovery preview (#273): count what the API reports.
+      let count = 0;
+      try {
+        count = parseModelsPayload(await res.json()).length;
+      } catch {
+        /* non-list endpoints (anthropic messages) or empty body */
+      }
+      return {
+        name: `${config.provider} key valid`,
+        status: 'pass',
+        message: count > 0 ? `Authenticated · ${count} models` : 'Authenticated',
+      };
+    }
     if (res.status === 401 || res.status === 403) {
       return { name: `${config.provider} key valid`, status: 'fail', message: 'Invalid key', fix: 'Run ct auth add' };
     }

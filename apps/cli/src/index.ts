@@ -21,6 +21,7 @@ const lazyCommands = new Proxy({} as CommandsModule, {
 const {
   initCommand,
   modelCommand,
+  modelListCommand,
   planCommand,
   roadmapCommand,
   architectCommand,
@@ -297,6 +298,7 @@ registerCoreCommands(program, {
   runHandler,
   initCommand,
   modelCommand,
+  modelListCommand,
   roadmapCommand,
   architectCommand,
   planCommand,

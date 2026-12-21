@@ -19,6 +19,7 @@ export interface CoreCommandsDeps extends Pick<
   Commands,
   | 'initCommand'
   | 'modelCommand'
+  | 'modelListCommand'
   | 'roadmapCommand'
   | 'architectCommand'
   | 'planCommand'
@@ -53,6 +54,7 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
     runHandler,
     initCommand,
     modelCommand,
+    modelListCommand,
     roadmapCommand,
     architectCommand,
     planCommand,
@@ -88,10 +90,19 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
   program
     .command('model')
     .description('Switch the AI model powering CodeThon agents (ct model sync refreshes the external catalog)')
-    .argument('[action]', 'action: sync to refresh the external model catalog cache')
+    .argument(
+      '[action]',
+      'action: sync to refresh the external model catalog cache, list to show the provider API model IDs',
+    )
     .option('--force', 'with sync: fetch even when the catalog cache is fresh')
-    .action((action?: string, opts?: { force?: boolean }) =>
-      runHandler(() => modelCommand(action === 'sync' ? { sync: true, force: opts?.force ?? false } : {})),
+    .option('--all', 'with list: include non-chat models')
+    .option('--refresh', 'with list: fetch from the provider API instead of the cache')
+    .action((action?: string, opts?: { force?: boolean; all?: boolean; refresh?: boolean }) =>
+      runHandler(() => {
+        if (action === 'sync') return modelCommand({ sync: true, force: opts?.force ?? false });
+        if (action === 'list') return modelListCommand({ all: opts?.all ?? false, refresh: opts?.refresh ?? false });
+        return modelCommand({ all: opts?.all ?? false });
+      }),
     );
 
   program
