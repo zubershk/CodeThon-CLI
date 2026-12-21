@@ -37,4 +37,3 @@ export { CostTracker } from './cost-tracker';
 export type { TokenUsageRecord, CostSummary } from './cost-tracker';
 
 export { estimateTokens, estimateCost, formatTokenCount } from './token-counter';
-
