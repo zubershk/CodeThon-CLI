@@ -53,3 +53,43 @@ export function getModelsListUrl(provider: string, baseURL?: string): string | u
   if (provider === 'anthropic') return `${custom || 'https://api.anthropic.com'}/v1/models`;
   return getProviderProbeUrl(provider, custom);
 }
+
+export interface ProviderProbeResult {
+  ok: boolean;
+  status?: number;
+  error?: string;
+}
+
+/**
+ * Probe a provider key once (#302): shared by `ct auth add`, `ct auth
+ * test`, and `ct onboard` so validation URLs, headers, and status
+ * handling cannot drift apart. Never throws.
+ */
+export async function probeProviderKey(
+  provider: string,
+  apiKey: string,
+  baseURL?: string,
+): Promise<ProviderProbeResult> {
+  const url = getProviderProbeUrl(provider, baseURL);
+  if (!url) return { ok: true }; // unknown provider: nothing to probe
+  try {
+    const res = await fetch(url, {
+      headers: providerProbeHeaders(provider, apiKey),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) return { ok: true, status: res.status };
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, status: res.status, error: 'API key rejected (401/403).' };
+    }
+    if (res.status === 429) {
+      return { ok: false, status: res.status, error: 'Rate limited. Check quota and try again.' };
+    }
+    return { ok: false, status: res.status, error: `API responded with status ${res.status}.` };
+  } catch (e) {
+    const err = e as Error;
+    return {
+      ok: false,
+      error: err.name === 'AbortError' ? 'Connection timed out.' : `Connection error: ${err.message}`,
+    };
+  }
+}
