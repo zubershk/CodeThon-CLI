@@ -14,7 +14,15 @@ import {
 import { promptConfirm, promptSelect } from '../utils/prompt';
 import { getModelInfo, resolveModelInfo } from '../llm/model-registry';
 import { loadCatalogModels, syncModelCatalog } from '../llm/model-catalog';
-import { filterChatModels, readProviderModelsCache, refreshProviderModels } from '../llm/provider-models';
+import {
+  filterChatModels,
+  PROVIDER_MODELS_TTL_MS,
+  providerModelsCacheAgeMs,
+  readProviderModelsCache,
+  refreshProviderModels,
+  unservedModelNote,
+  type ProviderModelsCache,
+} from '../llm/provider-models';
 
 const PROVIDER_LABELS: Record<string, string> = {
   openai: 'OpenAI',
@@ -65,10 +73,19 @@ export function listPickerModels(opts: { includeAll?: boolean } = {}): PickerMod
   }
 
   // Live provider lists (#273): the API's own IDs, cached on disk.
-  const liveCaches = new Map<ProviderType, ReturnType<typeof readProviderModelsCache>>();
+  // Only fresh caches are authoritative, and the active provider's
+  // cache must match the configured base URL (#298).
+  const llmConfig = getLLMConfig();
+  const liveCaches = new Map<ProviderType, ProviderModelsCache>();
   for (const provider of PROVIDER_ORDER) {
-    const cache = readProviderModelsCache(provider);
-    if (cache && cache.models.length > 0) liveCaches.set(provider, cache);
+    const cache = readProviderModelsCache(
+      provider,
+      undefined,
+      provider === llmConfig.provider ? (llmConfig.baseURL ?? '') : undefined,
+    );
+    if (!cache || cache.models.length === 0) continue;
+    if (providerModelsCacheAgeMs(cache) >= PROVIDER_MODELS_TTL_MS) continue;
+    liveCaches.set(provider, cache);
   }
   const existing = new Set([...registry, ...catalog].map((m) => `${m.provider}:${m.id}`));
   const live: PickerModel[] = [];
@@ -189,6 +206,8 @@ export async function modelListCommand(opts: { all?: boolean; refresh?: boolean 
   }
   if (result.error) logger.warn(`Live fetch failed (${result.error}) - showing the cached list.`);
   for (const m of models) logger.info(`  ${m.id}`);
+  const unserved = unservedModelNote(config.model, result.models);
+  if (unserved) logger.warn(unserved);
   logger.labelValue('Models', String(models.length));
   logger.labelValue('Source', result.fromCache ? 'cache' : 'live API');
   if (result.fetchedAt) logger.labelValue('Fetched', result.fetchedAt);

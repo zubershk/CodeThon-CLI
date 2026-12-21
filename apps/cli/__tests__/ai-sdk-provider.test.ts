@@ -29,7 +29,7 @@ describe('createProvider defaults', () => {
     ['groq', 'llama-3.3-70b-versatile'],
     ['deepseek', 'deepseek-chat'],
     ['together', 'meta-llama/Llama-3.3-70B-Instruct-Turbo'],
-    ['nvidia', 'deepseek-ai/deepseek-v4-flash'],
+    ['nvidia', 'z-ai/glm-5.3-flash'],
     ['ollama', 'llama3.2'],
   ];
 
