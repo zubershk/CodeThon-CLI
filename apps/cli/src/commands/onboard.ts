@@ -1,16 +1,12 @@
 import chalk from 'chalk';
-import type { CommandResult } from '@codethon/shared-types';
+import type { CommandResult, ProviderType } from '@codethon/shared-types';
 import { logger } from '../utils';
 import { setLLMConfig, getLLMConfig } from '../utils/config';
 import { PROVIDER_SETUP } from '../utils/api-error';
 import { getProviderProbeUrl, providerProbeHeaders } from '../utils/provider-endpoints';
 import { printActionHints, printHero } from '../utils/experience';
-import {
-  formatContextWindow,
-  getModelsForProvider,
-  getProviderProfile,
-  PROVIDER_ORDER,
-} from '../utils/provider-catalog';
+import { formatContextWindow, getProviderProfile, PROVIDER_ORDER } from '../utils/provider-catalog';
+import { listModels } from '../llm/model-registry';
 import { promptConfirm, promptInput, promptSelect } from '../utils/prompt';
 
 interface ProviderChoice {
@@ -154,15 +150,19 @@ export async function onboardCommand(reset?: boolean): Promise<CommandResult> {
     logger.success('  Authentication successful');
   }
 
-  // Step 3: Choose model
-  const models = getModelsForProvider(provider).map((model) => ({
-    id: model.id,
-    name: model.name,
-    provider: model.provider,
-    contextWindow: model.contextWindow,
-    maxOutput: model.maxOutput,
-    pricing: model.pricing,
-    recommended: model.recommended,
+  // Step 3: Choose model (registry + synced external catalog)
+  const models = listModels(provider as ProviderType).map((info) => ({
+    id: info.modelId,
+    name: info.displayName,
+    provider: info.provider,
+    contextWindow: info.contextWindow,
+    maxOutput: info.maxOutputTokens,
+    pricing: !info.pricing
+      ? 'Check pricing'
+      : info.pricing.input === 0 && info.pricing.output === 0
+        ? 'Free'
+        : `$${info.pricing.input}/$${info.pricing.output}`,
+    recommended: !!info.recommended,
   }));
   console.log('');
   const modelChoices = models.map((m) => {
