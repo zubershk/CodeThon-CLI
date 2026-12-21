@@ -3,6 +3,7 @@ import type { CommandResult } from '@codethon/shared-types';
 import { logger } from '../utils';
 import { setLLMConfig, getLLMConfig } from '../utils/config';
 import { PROVIDER_SETUP } from '../utils/api-error';
+import { getProviderProbeUrl, providerProbeHeaders } from '../utils/provider-endpoints';
 import { printActionHints, printHero } from '../utils/experience';
 import {
   formatContextWindow,
@@ -38,26 +39,11 @@ async function validateApiKey(provider: string, apiKey: string): Promise<string 
     return 'API key looks too short. Please check and try again.';
   }
 
-  const baseURLs: Record<string, string> = {
-    openai: 'https://api.openai.com/v1/models',
-    anthropic: 'https://api.anthropic.com/v1/messages',
-    groq: 'https://api.groq.com/openai/v1/models',
-    nvidia: 'https://integrate.api.nvidia.com/v1/models',
-    deepseek: 'https://api.deepseek.com/v1/models',
-    together: 'https://api.together.ai/v1/models',
-  };
-
-  const url = baseURLs[provider];
+  const url = getProviderProbeUrl(provider, getLLMConfig().baseURL);
   if (!url) return null; // skip validation for unknown providers
 
   try {
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${apiKey}`,
-    };
-    if (provider === 'anthropic') {
-      headers['x-api-key'] = apiKey;
-      headers['anthropic-version'] = '2023-06-01';
-    }
+    const headers = providerProbeHeaders(provider, apiKey);
 
     const res = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
     if (res.ok) {
