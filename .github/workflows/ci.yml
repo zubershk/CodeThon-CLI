@@ -142,12 +142,45 @@ jobs:
         working-directory: website
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Keep the required check reporting, but only install/build when
+      # website files actually changed (#313): diff against the PR base,
+      # or the pushed-from commit on main. No comparable base => build.
+      - name: Detect website changes
+        id: changed
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          range=""
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_REF" ]; then
+            range="origin/${BASE_REF}...HEAD"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            range="${BEFORE_SHA}..HEAD"
+          fi
+          if [ -z "$range" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "No comparable base; building the website."
+          elif git diff --quiet "$range" -- website; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No website changes in $range; skipping install/build."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Website changes detected in $range."
+          fi
       - uses: actions/setup-node@v4
+        if: steps.changed.outputs.changed == 'true'
         with:
           node-version: ${{ matrix.node }}
           cache: npm
           cache-dependency-path: website/package-lock.json
       - name: Install (website lockfile)
+        if: steps.changed.outputs.changed == 'true'
         run: npm ci --no-audit --no-fund
       - name: Build (Next.js production build)
+        if: steps.changed.outputs.changed == 'true'
         run: npm run build
