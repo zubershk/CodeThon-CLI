@@ -20,6 +20,7 @@ export interface CoreCommandsDeps extends Pick<
   | 'initCommand'
   | 'modelCommand'
   | 'modelListCommand'
+  | 'configCommand'
   | 'roadmapCommand'
   | 'architectCommand'
   | 'planCommand'
@@ -55,6 +56,7 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
     initCommand,
     modelCommand,
     modelListCommand,
+    configCommand,
     roadmapCommand,
     architectCommand,
     planCommand,
@@ -103,6 +105,24 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
         if (action === 'list') return modelListCommand({ all: opts?.all ?? false, refresh: opts?.refresh ?? false });
         return modelCommand({ all: opts?.all ?? false });
       }),
+    );
+
+  program
+    .command('config')
+    .description('Inspect or update layered configuration (codethon.jsonc)')
+    .argument('[action]', 'get [key] | set <key> <value> | validate')
+    .argument('[args...]', 'arguments for the action')
+    .option('--project', 'set: write the project file (.codethon/codethon.jsonc) instead of the global one')
+    .option('--force', 'set: allow rewriting a JSONC file that contains comments')
+    .option('--sources', 'get: list the config files that were merged')
+    .action(
+      (action: string | undefined, args: string[], opts?: { project?: boolean; force?: boolean; sources?: boolean }) =>
+        runHandler(() =>
+          configCommand(
+            [action, ...(args || [])].filter((w): w is string => typeof w === 'string' && w.length > 0),
+            { project: opts?.project, force: opts?.force, sources: opts?.sources },
+          ),
+        ),
     );
 
   program
