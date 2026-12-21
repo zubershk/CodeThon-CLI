@@ -2,13 +2,14 @@ import chalk from 'chalk';
 import type { CommandResult, ModelInfo, ProviderType } from '@codethon/shared-types';
 import { AVAILABLE_MODELS } from '@codethon/shared-types';
 import { logger } from '../utils';
-import { setLLMConfig } from '../utils/config';
+import { getLLMConfig, setLLMConfig } from '../utils/config';
 import { PROVIDER_SETUP } from '../utils/api-error';
 import { printActionHints, printHero } from '../utils/experience';
-import { formatContextWindow, getProviderDisplayName, hasProviderCredential } from '../utils/provider-catalog';
+import { formatContextWindow, getProviderDisplayName, hasProviderCredential, PROVIDER_ORDER } from '../utils/provider-catalog';
 import { promptConfirm, promptSelect } from '../utils/prompt';
 import { getModelInfo, resolveModelInfo } from '../llm/model-registry';
 import { loadCatalogModels, syncModelCatalog } from '../llm/model-catalog';
+import { filterChatModels, readProviderModelsCache, refreshProviderModels } from '../llm/provider-models';
 
 const PROVIDER_LABELS: Record<string, string> = {
   openai: 'OpenAI',
@@ -21,14 +22,25 @@ const PROVIDER_LABELS: Record<string, string> = {
   'local-server': 'LM Studio (Local)',
 };
 
-type PickerModel = ModelInfo & { source: 'registry' | 'catalog' };
+type PickerSource = 'registry' | 'catalog' | 'live';
+type PickerModel = ModelInfo & { source: PickerSource };
+
+function pricingLabel(info: { pricing?: { input: number; output: number } }): string {
+  return !info.pricing
+    ? 'Check pricing'
+    : info.pricing.input === 0 && info.pricing.output === 0
+      ? 'Free'
+      : `$${info.pricing.input}/$${info.pricing.output}`;
+}
 
 /**
- * Picker listing (#166): curated AVAILABLE_MODELS first, then
- * catalog-only models from the synced external cache (annotated
- * source:'catalog'). Curated entries win provider+id conflicts.
+ * Picker listing (#166, #273): curated AVAILABLE_MODELS first, then
+ * catalog-only models from the synced external cache, then live
+ * models reported by the provider API (source:'live'). When a live
+ * list exists for a provider, entries it did not report are hidden
+ * unless `includeAll` - the API is the authority on what works.
  */
-export function listPickerModels(): PickerModel[] {
+export function listPickerModels(opts: { includeAll?: boolean } = {}): PickerModel[] {
   const registry: PickerModel[] = AVAILABLE_MODELS.map((m) => ({ ...m, source: 'registry' as const }));
   const covered = new Set(AVAILABLE_MODELS.map((m) => `${m.provider}:${m.id}`));
   const catalog: PickerModel[] = [];
@@ -41,16 +53,42 @@ export function listPickerModels(): PickerModel[] {
       provider: c.provider,
       contextWindow: info.contextWindow,
       maxOutput: info.maxOutputTokens,
-      pricing: !info.pricing
-        ? 'Check pricing'
-        : info.pricing.input === 0 && info.pricing.output === 0
-          ? 'Free'
-          : `$${info.pricing.input}/$${info.pricing.output}`,
+      pricing: pricingLabel(info),
       recommended: false,
       source: 'catalog',
     });
   }
-  return [...registry, ...catalog];
+
+  // Live provider lists (#273): the API's own IDs, cached on disk.
+  const liveCaches = new Map<ProviderType, ReturnType<typeof readProviderModelsCache>>();
+  for (const provider of PROVIDER_ORDER) {
+    const cache = readProviderModelsCache(provider);
+    if (cache && cache.models.length > 0) liveCaches.set(provider, cache);
+  }
+  const existing = new Set([...registry, ...catalog].map((m) => `${m.provider}:${m.id}`));
+  const live: PickerModel[] = [];
+  for (const [provider, cache] of liveCaches) {
+    for (const entry of cache!.models) {
+      if (existing.has(`${provider}:${entry.id}`)) continue;
+      const info = resolveModelInfo(provider, entry.id);
+      live.push({
+        id: entry.id,
+        name: entry.name || info.displayName,
+        provider,
+        contextWindow: info.contextWindow,
+        maxOutput: info.maxOutputTokens,
+        pricing: pricingLabel(info),
+        recommended: !!info.recommended,
+        source: 'live',
+      });
+    }
+  }
+
+  const all = [...registry, ...catalog, ...live];
+  if (opts.includeAll || liveCaches.size === 0) return all;
+  return all.filter(
+    (m) => m.source === 'live' || !liveCaches.has(m.provider) || liveCaches.get(m.provider)!.models.some((l) => l.id === m.id),
+  );
 }
 
 function formatModelEntry(m: PickerModel): string {
@@ -62,7 +100,12 @@ function formatModelEntry(m: PickerModel): string {
         : `${m.contextWindow}`;
   const badge = m.recommended ? chalk.bgHex('#82f7a6').hex('#00110b')(' BEST ') : '';
   const price = m.pricing === 'Free' ? chalk.hex('#82f7a6')('Free') : chalk.hex('#899691')(m.pricing);
-  const catalogBadge = m.source === 'catalog' ? chalk.hex('#899691')(' catalog') : '';
+  const catalogBadge =
+    m.source === 'live'
+      ? chalk.hex('#82f7a6')(' live')
+      : m.source === 'catalog'
+        ? chalk.hex('#899691')(' catalog')
+        : '';
   return `${chalk.hex('#f7fff9').bold(m.name)}  ${chalk.hex('#899691')(`${ctxLabel} ctx`)}  ${price}${catalogBadge} ${badge}`;
 }
 
@@ -106,7 +149,41 @@ export async function modelSyncCommand(force = false): Promise<CommandResult> {
   };
 }
 
-export async function modelCommand(opts: { sync?: boolean; force?: boolean } = {}): Promise<CommandResult> {
+/**
+ * `ct model list` (#273): non-interactive live model list for the
+ * active provider - fetches when the cache is stale or `--refresh`
+ * is passed, prints the cached list when offline.
+ */
+export async function modelListCommand(opts: { all?: boolean; refresh?: boolean } = {}): Promise<CommandResult> {
+  const config = getLLMConfig();
+  const provider = config.provider;
+  const result = await refreshProviderModels({
+    provider,
+    apiKey: config.apiKey,
+    baseURL: config.baseURL,
+    force: opts.refresh ?? false,
+  });
+  const models = filterChatModels(result.models, opts.all ?? false);
+
+  logger.section(`${getProviderDisplayName(provider)} models`);
+  if (result.error && models.length === 0) {
+    logger.error(`Could not fetch models: ${result.error}`);
+    return { success: false, message: `Model list unavailable: ${result.error}` };
+  }
+  if (result.error) logger.warn(`Live fetch failed (${result.error}) - showing the cached list.`);
+  for (const m of models) logger.info(`  ${m.id}`);
+  logger.labelValue('Models', String(models.length));
+  logger.labelValue('Source', result.fromCache ? 'cache' : 'live API');
+  if (result.fetchedAt) logger.labelValue('Fetched', result.fetchedAt);
+  if (!opts.all) logger.info(`  ${chalk.hex('#899691')('(non-chat models hidden; --all shows them)')}`);
+  return {
+    success: true,
+    message: `${models.length} models for ${provider}`,
+    data: { provider, models: models.map((m) => m.id) },
+  };
+}
+
+export async function modelCommand(opts: { sync?: boolean; force?: boolean; all?: boolean } = {}): Promise<CommandResult> {
   if (opts.sync) return modelSyncCommand(opts.force ?? false);
   printHero(
     'Choose a Model',
@@ -115,8 +192,8 @@ export async function modelCommand(opts: { sync?: boolean; force?: boolean } = {
     'Model selection',
   );
 
-  // Group models by provider (curated registry + synced catalog, #166)
-  const pickerModels = listPickerModels();
+  // Group models by provider (curated registry + synced catalog + live API, #166/#273)
+  const pickerModels = listPickerModels({ includeAll: opts.all });
   const providers = [...new Set(pickerModels.map((m) => m.provider))];
   const modelChoices: any[] = [];
 

@@ -1,8 +1,10 @@
 import chalk from 'chalk';
-import type { CommandResult } from '@codethon/shared-types';
+import type { CommandResult, ModelInfo, ProviderType } from '@codethon/shared-types';
 import { getLLMConfig, setLLMConfig } from '../utils/config';
 import { PROVIDER_SETUP } from '../utils/api-error';
 import { getProviderProbeUrl, providerProbeHeaders } from '../utils/provider-endpoints';
+import { filterChatModels, refreshProviderModels } from '../llm/provider-models';
+import { resolveModelInfo } from '../llm/model-registry';
 import { logger } from '../utils';
 import { printActionHints, printHero } from '../utils/experience';
 import {
@@ -41,6 +43,38 @@ async function validateApiKey(provider: string, apiKey: string): Promise<string 
     if (e.name === 'AbortError') return 'Connection timed out.';
     return `Error: ${e.message}`;
   }
+}
+
+/**
+ * Model choices for the auth prompt (#273): the provider's live list
+ * when available, annotated with registry/catalog metadata; the
+ * static registry otherwise.
+ */
+async function promptModelChoices(provider: string, apiKey: string): Promise<ModelInfo[]> {
+  const live = await refreshProviderModels({
+    provider: provider as ProviderType,
+    apiKey,
+    baseURL: getLLMConfig().baseURL,
+  });
+  const liveModels = filterChatModels(live.models);
+  if (liveModels.length === 0) return getModelsForProvider(provider);
+  logger.info(`  ${chalk.hex('#899691')(`${liveModels.length} models reported by the ${provider} API`)}`);
+  return liveModels.map((m) => {
+    const info = resolveModelInfo(provider as ProviderType, m.id);
+    return {
+      id: m.id,
+      name: m.name || info.displayName,
+      provider: provider as ProviderType,
+      contextWindow: info.contextWindow,
+      maxOutput: info.maxOutputTokens,
+      pricing: !info.pricing
+        ? 'Check pricing'
+        : info.pricing.input === 0 && info.pricing.output === 0
+          ? 'Free'
+          : `$${info.pricing.input}/$${info.pricing.output}`,
+      recommended: !!info.recommended,
+    };
+  });
 }
 
 export async function authAddCommand(): Promise<CommandResult> {
@@ -127,7 +161,7 @@ export async function authAddCommand(): Promise<CommandResult> {
     logger.info(`  ${chalk.hex('#899691')('Local provider — no API key needed.')}`);
   }
 
-  const models = getModelsForProvider(provider);
+  const models = await promptModelChoices(provider, apiKey);
   const model = await promptSelect({
     message: 'Choose the default model for this provider:',
     choices: models.map((entry) => ({
