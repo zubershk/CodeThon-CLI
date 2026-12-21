@@ -4,6 +4,7 @@ import path from 'path';
 import { canonicalProjectKey } from './config';
 import { getCodeThonHome } from './home';
 import { writeFileAtomic } from './file-utils';
+import { loadLayeredConfig } from './layered-config';
 import type { ApprovalPort, ApprovalPortRequest } from './approval-port';
 
 /**
@@ -26,6 +27,23 @@ import type { ApprovalPort, ApprovalPortRequest } from './approval-port';
 
 export type RuleDecision = 'allow' | 'deny';
 export type RuleScope = 'project' | 'global';
+
+/**
+ * Declarative per-tool permissions (#284), from the layered
+ * `codethon.jsonc` `permissions` section. Accepts either map form
+ * (`{ "run_command": { "npm test": "allow", "*": "ask" }, "write_file": "deny" }`)
+ * or array form (`[{ tool, pattern?, decision }]`). Matching uses the
+ * same pattern semantics as saved rules; among all matching entries
+ * deny beats allow beats ask - the same "deny always wins" principle
+ * as `approvals.json`.
+ */
+export type PermissionDecision = 'allow' | 'ask' | 'deny';
+
+export interface PermissionRule {
+  tool: string;
+  pattern?: string;
+  decision: PermissionDecision;
+}
 
 export interface ApprovalRule {
   id: string;
@@ -72,12 +90,17 @@ export function matchRulePattern(pattern: string | undefined, candidate: string)
   return false;
 }
 
-export function ruleMatches(rule: ApprovalRule, req: ApprovalPortRequest): boolean {
-  if (rule.tool !== '*' && rule.tool !== req.tool) return false;
-  if (!rule.pattern) return true;
+/** Tool + optional pattern match, independent of a rule's decision. */
+export function toolAndPatternMatch(tool: string, pattern: string | undefined, req: ApprovalPortRequest): boolean {
+  if (tool !== '*' && tool !== req.tool) return false;
+  if (!pattern) return true;
   const candidates = [req.targetPath, req.command].filter((v): v is string => typeof v === 'string' && v.length > 0);
-  if (candidates.length === 0) return !rule.pattern;
-  return candidates.some((c) => matchRulePattern(rule.pattern, c));
+  if (candidates.length === 0) return !pattern;
+  return candidates.some((c) => matchRulePattern(pattern, c));
+}
+
+export function ruleMatches(rule: ApprovalRule, req: ApprovalPortRequest): boolean {
+  return toolAndPatternMatch(rule.tool, rule.pattern, req);
 }
 
 /** Derive a durable allow-rule pattern from an approved request. */
@@ -94,6 +117,73 @@ export function deriveAllowPattern(req: ApprovalPortRequest): string | undefined
 interface RulesFile {
   version: 1;
   rules: ApprovalRule[];
+}
+
+function isPermissionDecision(v: unknown): v is PermissionDecision {
+  return v === 'allow' || v === 'ask' || v === 'deny';
+}
+
+/**
+ * Parse + validate the layered `permissions` section (#284). Map
+ * form: `{ "<tool>": "allow" | { "<pattern>": "deny", ... } }`.
+ * Array form: `[{ tool, pattern?, decision }]`. Invalid entries are
+ * silently dropped (config validation stays warn-and-fallback).
+ */
+export function parsePermissionsSection(raw: unknown): PermissionRule[] {
+  const rules: PermissionRule[] = [];
+  const push = (tool: unknown, pattern: unknown, decision: unknown) => {
+    if (typeof tool !== 'string' || !tool.trim() || !isPermissionDecision(decision)) return;
+    rules.push({
+      tool: tool.trim(),
+      ...(typeof pattern === 'string' && pattern.trim() ? { pattern: pattern.trim() } : {}),
+      decision,
+    });
+  };
+
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object') continue;
+      const e = entry as Record<string, unknown>;
+      push(e.tool, e.pattern, e.decision);
+    }
+    return rules;
+  }
+  if (raw && typeof raw === 'object') {
+    for (const [tool, value] of Object.entries(raw)) {
+      if (typeof value === 'string') {
+        push(tool, undefined, value);
+      } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+        for (const [pattern, decision] of Object.entries(value)) push(tool, pattern, decision);
+      }
+    }
+  }
+  return rules;
+}
+
+/**
+ * Evaluate declarative rules for one request. Deny always wins over
+ * allow, and allow over ask - the same principle as saved rules -
+ * regardless of pattern specificity.
+ */
+export function evaluatePermissionRules(rules: PermissionRule[], req: ApprovalPortRequest): PermissionDecision | null {
+  const matched = rules.filter((r) => toolAndPatternMatch(r.tool, r.pattern, req));
+  for (const decision of ['deny', 'allow', 'ask'] as PermissionDecision[]) {
+    if (matched.some((r) => r.decision === decision)) return decision;
+  }
+  return null;
+}
+
+/** Load the declarative permission rules from layered config for a project (never throws). */
+export function loadPermissionRules(
+  cwd: string,
+  opts: { homeDir?: string; warn?: (msg: string) => void } = {},
+): PermissionRule[] {
+  try {
+    const { config } = loadLayeredConfig({ cwd, homeDir: opts.homeDir, warn: opts.warn });
+    return parsePermissionsSection(config.permissions);
+  } catch {
+    return [];
+  }
 }
 
 export class ApprovalRuleStore {
@@ -186,18 +276,41 @@ export class ApprovalRuleStore {
  * ApprovalPort wrapper (#124): rule short-circuit (deny > allow >
  * delegate). `onRuleDecision` lets the runtime journal rule-based
  * outcomes so saved-approval decisions stay auditable.
+ *
+ * Declarative config rules (#284) are evaluated first: a config
+ * deny/allow short-circuits everything, an explicit `ask` goes
+ * straight to the inner port (bypassing remembered allows), and no
+ * match falls through to the saved-rule store as before.
  */
 export class PolicyApprovalPort implements ApprovalPort {
   constructor(
     private readonly inner: ApprovalPort,
     private readonly store: ApprovalRuleStore,
     private readonly opts?: {
+      permissions?: PermissionRule[];
       onRuleDecision?: (req: ApprovalPortRequest, decision: RuleDecision, rule: ApprovalRule) => void;
     },
   ) {}
 
   async request(req: ApprovalPortRequest, signal?: AbortSignal): Promise<boolean> {
     if (signal?.aborted) return false;
+
+    const configDecision = this.opts?.permissions ? evaluatePermissionRules(this.opts.permissions, req) : null;
+    if (configDecision === 'deny' || configDecision === 'allow') {
+      this.opts?.onRuleDecision?.(req, configDecision, {
+        id: 'config',
+        tool: req.tool,
+        decision: configDecision,
+        scope: 'global',
+        createdAt: '',
+      });
+      return configDecision === 'allow';
+    }
+    if (configDecision === 'ask') {
+      // Explicit ask: always prompt, even if a saved allow exists.
+      return this.inner.request(req, signal);
+    }
+
     const hit = this.store.evaluate(req);
     if (hit) {
       this.opts?.onRuleDecision?.(req, hit.decision, hit.rule);

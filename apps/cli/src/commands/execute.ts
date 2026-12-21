@@ -20,7 +20,7 @@ import { currentDisplayMode } from '../ui/display-mode';
 import { PrintModeApprovalPort } from '../utils/approval-port';
 import { loadMcpServers } from '../mcp/mcp-config';
 import type { AgentPreset } from '../agents/agent-presets';
-import { ApprovalRuleStore, PolicyApprovalPort } from '../utils/approval-rules';
+import { ApprovalRuleStore, loadPermissionRules, PolicyApprovalPort } from '../utils/approval-rules';
 
 /** Real-stdout writer captured at load, before --print/--output-json redirect wrappers patch process.stdout (#106). */
 const REAL_STDOUT_WRITE = process.stdout.write.bind(process.stdout);
@@ -201,6 +201,7 @@ async function executeLineMode(
         onResolved: (req, granted, cancelled) => runtime.emitApprovalResolved(req, granted, cancelled),
       })
     : new PolicyApprovalPort(runtime.approvalPort, ruleStore, {
+        permissions: loadPermissionRules(process.cwd()),
         onRuleDecision: (req, decision, rule) => runtime.emitApprovalRuleResolved(req, decision === 'allow', rule.id),
       });
   const loop = new JobLoop(
