@@ -17,7 +17,7 @@ import {
 import { imageDegradationNote, type MessageImagePart } from '../llm/providers/index';
 import { loadMcpServers, type McpServerConfig } from '../mcp/mcp-config';
 import { performRedo, performUndo } from '../sessions/git-shadow-snapshots';
-import { ApprovalRuleStore, PolicyApprovalPort } from '../utils/approval-rules';
+import { ApprovalRuleStore, loadPermissionRules, PolicyApprovalPort } from '../utils/approval-rules';
 import type { ApprovalPort, ApprovalPortRequest } from '../utils/approval-port';
 import { truncateText } from '../ui/terminal-text';
 import { CODETHON_VERSION } from '../utils/version';
@@ -649,7 +649,7 @@ export class AcpServer {
         return optionId === 'once';
       },
     };
-    return new PolicyApprovalPort(acpPort, ruleStore);
+    return new PolicyApprovalPort(acpPort, ruleStore, { permissions: loadPermissionRules(session.cwd) });
   }
 
   // ── prompt handling ───────────────────────────────────────────────

@@ -27,6 +27,8 @@ export interface LayeredConfig {
   diagnostics?: Record<string, unknown>;
   /** Theme palette name (#163): resolved/validated by ui/theme, not here. */
   theme?: string;
+  /** Per-tool permissions (#284): raw section, validated by utils/approval-rules. */
+  permissions?: unknown;
   [key: string]: unknown;
 }
 
