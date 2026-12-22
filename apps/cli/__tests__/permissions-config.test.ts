@@ -4,12 +4,14 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   ApprovalRuleStore,
+  createDefaultApprovalPort,
   evaluatePermissionRules,
   loadPermissionRules,
   parsePermissionsSection,
   PolicyApprovalPort,
   type PermissionRule,
 } from '../src/utils/approval-rules';
+import { canonicalProjectKey } from '../src/utils/config';
 import type { ApprovalPortRequest } from '../src/utils/approval-port';
 
 const tempDirs: string[] = [];
@@ -177,5 +179,27 @@ describe('PolicyApprovalPort with declarative rules (#284)', () => {
       permissions: [{ tool: 'run_command', decision: 'allow' }],
     });
     expect(await port.request(req({ tool: 'write_file' }))).toBe(false);
+  });
+});
+
+describe('createDefaultApprovalPort (#284)', () => {
+  it('applies declarative permissions from the project config', async () => {
+    const project = tempDir('codethon-default-port-');
+    fs.mkdirSync(path.join(project, '.codethon'), { recursive: true });
+    fs.writeFileSync(
+      path.join(project, '.codethon', 'codethon.jsonc'),
+      JSON.stringify({ permissions: { write_file: 'allow', run_command: 'deny' } }),
+    );
+    const port = createDefaultApprovalPort(project, { homeDir: home, projectKey: 'p' });
+    expect(await port.request(req({ tool: 'write_file' }))).toBe(true);
+    expect(await port.request(req({ tool: 'run_command', command: 'npm test' }))).toBe(false);
+  });
+
+  it('honors saved allow rules when config has no match', async () => {
+    const project = tempDir('codethon-default-port2-');
+    const store = new ApprovalRuleStore({ homeDir: home, projectKey: canonicalProjectKey(project) });
+    store.addRule({ tool: 'read_file', decision: 'allow', scope: 'project' });
+    const port = createDefaultApprovalPort(project, { homeDir: home });
+    expect(await port.request(req({ tool: 'read_file', targetPath: '/repo/x.ts' }))).toBe(true);
   });
 });

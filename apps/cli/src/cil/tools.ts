@@ -5,7 +5,8 @@ import { createContext, runInContext } from 'node:vm';
 import { randomUUID } from 'crypto';
 import { sanitizeEnv } from '../utils/env';
 import { buildFileDiffApproval } from '../utils/approval';
-import { CliApprovalPort, type ApprovalPort } from '../utils/approval-port';
+import type { ApprovalPort } from '../utils/approval-port';
+import { createDefaultApprovalPort } from '../utils/approval-rules';
 import type { McpToolManager } from '../mcp/mcp-manager';
 import { formatFileAfterEdit, type FormatterConfig } from '../utils/formatters';
 import { diagnosticsAuto, formatIssueSummary, loadDiagnosticsSection, runDiagnostics } from '../utils/diagnostics';
@@ -423,7 +424,7 @@ export class ToolExecutor {
     this.projectRoot = path.resolve(projectRoot);
     this.askMode = askMode;
     this.dryRun = dryRun;
-    this.approvalPort = approvalPort ?? new CliApprovalPort();
+    this.approvalPort = approvalPort ?? createDefaultApprovalPort(this.projectRoot);
     this.mcpManager = mcpManager;
     this.taskRunner = taskRunner;
     this.formatterConfig = formatterConfig;

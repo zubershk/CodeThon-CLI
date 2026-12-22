@@ -5,7 +5,7 @@ import { canonicalProjectKey } from './config';
 import { getCodeThonHome } from './home';
 import { writeFileAtomic } from './file-utils';
 import { loadLayeredConfig } from './layered-config';
-import type { ApprovalPort, ApprovalPortRequest } from './approval-port';
+import { CliApprovalPort, type ApprovalPort, type ApprovalPortRequest } from './approval-port';
 
 /**
  * Durable permission rules + saved approvals (#124, P4-04): rules live
@@ -270,6 +270,25 @@ export class ApprovalRuleStore {
     }
     return null;
   }
+}
+
+/**
+ * Default approval port for every tool path (#284): declarative
+ * `codethon.jsonc` permissions, then saved approval rules, then the
+ * interactive/fail-closed CLI port. One factory so no executor or
+ * engine can bypass the policy engine.
+ */
+export function createDefaultApprovalPort(
+  cwd: string = process.cwd(),
+  opts: { homeDir?: string; projectKey?: string } = {},
+): ApprovalPort {
+  const ruleStore = new ApprovalRuleStore({
+    homeDir: opts.homeDir,
+    projectKey: opts.projectKey ?? canonicalProjectKey(cwd),
+  });
+  return new PolicyApprovalPort(new CliApprovalPort(), ruleStore, {
+    permissions: loadPermissionRules(cwd),
+  });
 }
 
 /**

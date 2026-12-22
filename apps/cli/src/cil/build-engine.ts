@@ -9,7 +9,8 @@ import { ProjectAnalyzer } from '../agents/project-analyzer';
 import type { ProjectAnalysis, ProjectAnalysisCallbacks } from '../agents/project-analyzer';
 import { sanitizeEnv, resolveBin } from '../utils/env';
 import { buildFileDiffApproval } from '../utils/approval';
-import { CliApprovalPort, newApprovalId, type ApprovalPort } from '../utils/approval-port';
+import { newApprovalId, type ApprovalPort } from '../utils/approval-port';
+import { createDefaultApprovalPort } from '../utils/approval-rules';
 import { isAllowedBinary, BLOCKED_PATTERNS } from '../security/policy';
 
 const BUILD_COMMAND_TIMEOUT_MS = 120_000;
@@ -97,7 +98,7 @@ export class BuildEngine {
     this.projectPath = projectPath;
     this.askMode = askMode;
     this.dryRun = dryRun;
-    this.approvalPort = approvalPort ?? new CliApprovalPort();
+    this.approvalPort = approvalPort ?? createDefaultApprovalPort(this.projectPath);
   }
 
   async analyzeProject(callbacks?: ProjectAnalysisCallbacks): Promise<ProjectAnalysis> {
