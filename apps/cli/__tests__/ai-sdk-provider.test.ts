@@ -16,6 +16,7 @@ vi.mock('ai', () => ({
 
 import { createProvider } from '../src/llm/providers/index';
 import type { ProviderType } from '../src/llm/providers/index';
+import { splitSystemMessages } from '../src/llm/providers/ai-sdk';
 
 beforeEach(() => {
   mocks.generateText.mockReset();
@@ -69,10 +70,9 @@ describe('AiSdkProvider generate/stream', () => {
     expect(result.usage).toEqual({ promptTokens: 10, completionTokens: 5, totalTokens: 15 });
     expect(mocks.generateText).toHaveBeenCalledWith(
       expect.objectContaining({
-        messages: [
-          { role: 'system', content: 'sys' },
-          { role: 'user', content: 'hi' },
-        ],
+        // #316: system messages go through `instructions`, never `messages`.
+        instructions: 'sys',
+        messages: [{ role: 'user', content: 'hi' }],
         maxOutputTokens: 100,
       }),
     );
@@ -256,5 +256,30 @@ describe('prompt cache providerOptions (#79)', () => {
     } finally {
       delete process.env.CODETHON_PROMPT_CACHE;
     }
+  });
+});
+
+describe('splitSystemMessages (#316)', () => {
+  const msg = (role: 'system' | 'user' | 'assistant', content: string) => ({ role, content }) as any;
+
+  it('moves the system prompt to instructions', () => {
+    const { instructions, messages } = splitSystemMessages([msg('system', 'be nice'), msg('user', 'hi')]);
+    expect(instructions).toBe('be nice');
+    expect(messages.map((m) => m.role)).toEqual(['user']);
+  });
+
+  it('joins multiple system messages and drops empty ones', () => {
+    const { instructions } = splitSystemMessages([msg('system', 'a'), msg('system', '  '), msg('system', 'b')]);
+    expect(instructions).toBe('a\n\nb');
+  });
+
+  it('returns no instructions and preserves order without system messages', () => {
+    const { instructions, messages } = splitSystemMessages([
+      msg('user', 'u'),
+      msg('assistant', 'a'),
+      msg('user', 'u2'),
+    ]);
+    expect(instructions).toBeUndefined();
+    expect(messages.map((m) => m.content)).toEqual(['u', 'a', 'u2']);
   });
 });
