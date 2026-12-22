@@ -20,7 +20,7 @@ import { discoverAgentPresets, parseModelRef, type AgentPreset } from '../agents
 import { AgentOrchestrator, augmentPromptWithDependencies } from './agent-orchestrator';
 import { BackgroundSubagentRegistry } from './background-registry';
 import { EXECUTOR_PROMPT } from './prompts';
-import { CliApprovalPort } from '../utils/approval-port';
+import { createDefaultApprovalPort } from '../utils/approval-rules';
 import {
   loadLayeredConfig,
   outputReserveForConfig,
@@ -432,6 +432,7 @@ export class JobLoop {
   private readonly onCheckpoint?: (state: CheckpointState) => void;
   private readonly onSteeringEvent?: (kind: 'queued' | 'injected', text: string) => void;
   private readonly mcpManager?: McpToolManager;
+  private readonly projectRoot: string;
   private readonly approvalPort?: ApprovalPort;
   private readonly askMode: boolean;
   private readonly dryRun: boolean;
@@ -483,6 +484,7 @@ export class JobLoop {
     options: JobLoopOptions = {},
   ) {
     this.useFallback = useFallback;
+    this.projectRoot = projectRoot;
     this.budgets = budgets;
     this.onUsageRecord = options.onUsageRecord;
     this.onCompaction = options.onCompaction;
@@ -705,7 +707,7 @@ export class JobLoop {
         };
       }
       if (preset.permission === 'ask') {
-        const port = this.approvalPort ?? new CliApprovalPort();
+        const port = this.approvalPort ?? createDefaultApprovalPort(this.projectRoot);
         const approved = await port.request({
           id: `preset-${preset.name}-${Date.now()}`,
           tool: 'task',

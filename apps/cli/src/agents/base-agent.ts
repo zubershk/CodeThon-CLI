@@ -6,6 +6,7 @@ import { friendlyAgentError, isAuthError } from '../utils/api-error';
 import { SYSTEM_PROMPT } from '../prompts';
 import { ContextBuilder } from '../cil/context-builder';
 import { ToolExecutor } from '../cil/tools';
+import { createDefaultApprovalPort } from '../utils/approval-rules';
 
 export class BaseAgentError extends Error {
   constructor(
@@ -48,7 +49,7 @@ export class BaseAgent {
   }
 
   setProjectRoot(root: string, ask = false): void {
-    this.toolExecutor = new ToolExecutor(root, ask);
+    this.toolExecutor = new ToolExecutor(root, ask, false, createDefaultApprovalPort(root));
   }
 
   getToolExecutor(): ToolExecutor | null {

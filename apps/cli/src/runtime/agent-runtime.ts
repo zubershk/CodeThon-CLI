@@ -9,7 +9,8 @@ import type { ExecutionRunMeta } from '../journal/execution-journal';
 import { SessionStore } from '../sessions/session-store';
 import type { SessionMeta, SessionStatus } from '../sessions/session-store';
 import { canonicalProjectKey } from '../utils/config';
-import { CliApprovalPort, type ApprovalPort, type ApprovalPortRequest } from '../utils/approval-port';
+import type { ApprovalPort, ApprovalPortRequest } from '../utils/approval-port';
+import { createDefaultApprovalPort } from '../utils/approval-rules';
 import type { ScrollbackPresenter } from '../tui/scrollback-presenter';
 import type { FullscreenPrototypePresenter } from '../tui/fullscreen-prototype';
 import { SessionManager } from '../sessions/session-manager';
@@ -539,6 +540,11 @@ export class AgentRuntime {
   journalPathForDisplay(): string {
     return path.relative(this.options.cwd, this.journal.paths.runDir) || this.journal.paths.runDir;
   }
+
+  /** Project directory the runtime operates in (used by default policy ports, #284). */
+  get cwd(): string {
+    return this.options.cwd;
+  }
 }
 
 /**
@@ -554,7 +560,7 @@ class AgentRuntimeApprovalPort implements ApprovalPort {
     this.runtime.emitApprovalRequested(req);
     const granted = this.runtime.hasInputArbiter()
       ? await this.runtime.enqueueApproval(req, signal)
-      : await new CliApprovalPort().request(req, signal);
+      : await createDefaultApprovalPort(this.runtime.cwd).request(req, signal);
     this.runtime.emitApprovalResolved(req, granted, signal?.aborted === true);
     return granted;
   }
