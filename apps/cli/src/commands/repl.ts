@@ -30,6 +30,7 @@ import { getProviderDisplayName } from '../utils/provider-catalog';
 import {
   AI_COMMAND_NAMES,
   findCommandSuggestions,
+  findSubmitSuggestions,
   formatSlashUsage,
   getCommandByName,
   UNIQUE_COMMANDS,
@@ -1182,7 +1183,9 @@ async function handleInput(input: string): Promise<void> {
     }
 
     if (args.length === 0) {
-      const matches = findCommandSuggestions(trimmed);
+      // #318: only unambiguous command prefixes hijack the submit;
+      // fuzzy matches would swallow plain English ("hi" ⊂ "architect").
+      const matches = findSubmitSuggestions(trimmed);
       if (matches.length > 0) {
         showCommandSuggestions(trimmed, false);
         return;

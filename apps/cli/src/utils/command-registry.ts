@@ -492,6 +492,25 @@ export function findCommandSuggestions(query: string): CommandEntry[] {
   return findScopedCommandSuggestions(query, 'all');
 }
 
+/**
+ * Submit-time suggestions (#318): the REPL shows suggestions and skips
+ * the AI call when this returns anything. Slash input is an explicit
+ * command intent, so it keeps the fuzzy matcher; bare words only match
+ * as a prefix - otherwise plain English like "hi" (a substring of
+ * "architect") would never reach the model.
+ */
+export function findSubmitSuggestions(query: string): CommandEntry[] {
+  const trimmed = query.trim();
+  const normalized = trimmed.replace(/^\//, '').toLowerCase();
+  if (!normalized) return [];
+  const matches = findCommandSuggestions(trimmed);
+  if (trimmed.startsWith('/')) return matches;
+  return matches.filter(
+    (entry) =>
+      entry.name.startsWith(normalized) || entry.aliases?.some((alias) => alias.toLowerCase().startsWith(normalized)),
+  );
+}
+
 export function findScopedCommandSuggestions(query: string, scope: 'all' | 'cli' | 'repl' = 'all'): CommandEntry[] {
   const normalized = query.trim().replace(/^\//, '').toLowerCase();
   const source = scope === 'cli' ? UNIQUE_COMMANDS.filter((entry) => !entry.replOnly) : UNIQUE_COMMANDS;

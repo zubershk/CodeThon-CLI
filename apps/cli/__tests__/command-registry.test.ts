@@ -5,6 +5,7 @@ import {
   UNIQUE_COMMANDS,
   commandLabelFromArgv,
   findScopedCommandSuggestions,
+  findSubmitSuggestions,
   firstPositionalArg,
   hasCliFlag,
   positionalArgs,
@@ -90,5 +91,29 @@ describe('commandLabelFromArgv', () => {
     expect(commandLabelFromArgv(['status', '-o', 'json'])).toBe('ct status');
     expect(commandLabelFromArgv([])).toBe('ct');
     expect(commandLabelFromArgv(['auth', 'remove'])).toBe('ct auth remove');
+  });
+});
+
+describe('findSubmitSuggestions (#318)', () => {
+  const names = (q: string) => findSubmitSuggestions(q).map((e) => e.name);
+
+  it('does not hijack plain English that fuzzily matches a command', () => {
+    // "hi" is a substring of "architect" - previously it swallowed the turn.
+    expect(names('hi')).not.toContain('architect');
+    expect(names('hi')).toHaveLength(0);
+  });
+
+  it('still suggests real command prefixes', () => {
+    expect(names('arch')).toContain('architect');
+    expect(names('mod')).toContain('model');
+  });
+
+  it('keeps fuzzy matching for explicit slash input', () => {
+    expect(names('/hi')).toContain('architect');
+    expect(names('/arc')).toContain('architect');
+  });
+
+  it('returns nothing for empty input', () => {
+    expect(findSubmitSuggestions('   ')).toHaveLength(0);
   });
 });
