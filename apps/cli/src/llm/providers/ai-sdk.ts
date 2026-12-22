@@ -3,6 +3,7 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type {
+  LLMMessage,
   LLMProvider,
   LLMRequest,
   LLMResponse,
@@ -26,6 +27,18 @@ import {
 import { MAX_IMAGE_BYTES, base64DecodedBytes, imageDegradationNote, type MessageImagePart } from './index';
 
 type Costs = { input: number; output: number };
+
+/**
+ * Split system messages out of the conversation (#316): AI SDK 7
+ * rejects them inside `messages`/`prompt` and wants the `instructions`
+ * option instead. Multiple system messages join with a blank line;
+ * everything else keeps its order.
+ */
+export function splitSystemMessages(messages: LLMMessage[]): { instructions?: string; messages: LLMMessage[] } {
+  const system = messages.filter((m) => m.role === 'system' && m.content.trim().length > 0).map((m) => m.content);
+  const rest = messages.filter((m) => m.role !== 'system');
+  return { ...(system.length > 0 ? { instructions: system.join('\n\n') } : {}), messages: rest };
+}
 
 const DISPLAY_NAMES: Record<ProviderType, string> = {
   openai: 'OpenAI',
@@ -384,9 +397,11 @@ export class AiSdkProvider implements LLMProvider {
 
   async generate(request: LLMRequest): Promise<LLMResponse> {
     try {
+      const { instructions, messages } = splitSystemMessages(request.messages);
       const result = await generateText({
         model: this.model,
-        messages: this.toModelMessages(request),
+        ...(instructions ? { instructions } : {}),
+        messages: this.toModelMessages({ ...request, messages }),
         temperature: request.temperature ?? this.defaultTemperature,
         maxOutputTokens: request.maxTokens ?? this.defaultMaxTokens,
         tools: this.toAiSdkTools(request),
@@ -434,9 +449,11 @@ export class AiSdkProvider implements LLMProvider {
 
   async *streamEvents(request: LLMRequest): AsyncIterable<LLMStreamEvent> {
     try {
+      const { instructions, messages } = splitSystemMessages(request.messages);
       const result = streamText({
         model: this.model,
-        messages: this.toModelMessages(request),
+        ...(instructions ? { instructions } : {}),
+        messages: this.toModelMessages({ ...request, messages }),
         temperature: request.temperature ?? this.defaultTemperature,
         maxOutputTokens: request.maxTokens ?? this.defaultMaxTokens,
         tools: this.toAiSdkTools(request),
