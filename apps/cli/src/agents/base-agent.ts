@@ -6,6 +6,7 @@ import { friendlyAgentError, isAuthError } from '../utils/api-error';
 import { SYSTEM_PROMPT } from '../prompts';
 import { ContextBuilder } from '../cil/context-builder';
 import { ToolExecutor } from '../cil/tools';
+import { loadProjectPlugins } from '../cil/plugins';
 import { createDefaultApprovalPort } from '../utils/approval-rules';
 
 export class BaseAgentError extends Error {
@@ -50,6 +51,10 @@ export class BaseAgent {
 
   setProjectRoot(root: string, ask = false): void {
     this.toolExecutor = new ToolExecutor(root, ask, false, createDefaultApprovalPort(root));
+    // #288: plugins load async; applied once resolved.
+    void loadProjectPlugins(root).then((plugins) => {
+      this.toolExecutor?.setPlugins(plugins);
+    });
   }
 
   getToolExecutor(): ToolExecutor | null {
