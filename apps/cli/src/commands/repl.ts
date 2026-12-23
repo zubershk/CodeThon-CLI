@@ -27,6 +27,8 @@ import {
   type ResolvedKeybinds,
 } from './repl-keybinds';
 import { getProviderDisplayName } from '../utils/provider-catalog';
+import { createClient } from '../client';
+import { serviceStartCommand, serviceStatusCommand, isServiceDisabled } from './service';
 import {
   AI_COMMAND_NAMES,
   findCommandSuggestions,
@@ -768,6 +770,74 @@ function stopExecutionStatus(): void {
   }
 }
 
+// ── Server-based execution (#326) ──
+const DEFAULT_SERVER_URL = 'http://127.0.0.1:4096';
+
+function getServerUrl(): string {
+  return process.env.CODETHON_SERVER_URL ?? DEFAULT_SERVER_URL;
+}
+
+async function ensureServerRunning(): Promise<boolean> {
+  const status = serviceStatusCommand();
+  if (status.success && (status.data as { running?: boolean })?.running) {
+    return true;
+  }
+  if (isServiceDisabled()) {
+    logger.warn('Service auto-start is disabled. Run "ct service start" manually.');
+    return false;
+  }
+  const result = serviceStartCommand();
+  if (!result.success) {
+    logger.error('Failed to start the server. Run "ct service start" manually.');
+    return false;
+  }
+  // Wait briefly for the server to be ready.
+  for (let i = 0; i < 10; i++) {
+    await new Promise((r) => setTimeout(r, 300));
+    const s = serviceStatusCommand();
+    if (s.success && (s.data as { running?: boolean })?.running) {
+      return true;
+    }
+  }
+  logger.error('Server did not become ready in time. Run "ct service start" manually.');
+  return false;
+}
+
+async function executeGoalViaServer(
+  goal: string,
+  onEvent: (event: { type: string; data: unknown }) => void,
+): Promise<{ success: boolean; message?: string }> {
+  const ready = await ensureServerRunning();
+  if (!ready) {
+    return { success: false, message: 'Server not available' };
+  }
+
+  const client = createClient(getServerUrl());
+  let runId = '';
+  try {
+    const started = await client.run.execute(goal);
+    runId = started.runId;
+    onEvent({ type: 'start', data: { goal, runId } });
+
+    await client.run.subscribe(runId, (event) => {
+      onEvent({ type: event.type, data: event });
+    });
+
+    // Fetch final status.
+    const run = await client.run.get(runId);
+    onEvent({
+      type: 'result',
+      data: { runId, status: run.status, result: run.result, error: run.error },
+    });
+
+    return { success: run.status === 'completed', message: run.error };
+  } catch (e: any) {
+    const msg = e instanceof Error ? e.message : String(e);
+    onEvent({ type: 'error', data: { runId, message: msg } });
+    return { success: false, message: msg };
+  }
+}
+
 function compactContextLine(): void {
   const state = new StateManager();
   const project = state.getProject();
@@ -1353,19 +1423,46 @@ async function submit(): Promise<void> {
     const startedAt = Date.now();
     pushTrace('command', trimmed);
     try {
-      if (
-        trimmed !== '/' &&
-        !trimmed.startsWith('/help') &&
-        !trimmed.startsWith('/commands') &&
-        !trimmed.startsWith('/?')
-      ) {
-        startExecutionStatus(trimmed);
-      }
-      await handleInput(trimmed);
-      if (lastDispatchSuccess === false) {
-        pushTrace('error', `${trimmed} failed`);
+      // Execution commands run via the HTTP server (client-server model).
+      // Everything else (auth, config, status, etc.) runs in-process.
+      const isExecutionCmd =
+        trimmed.startsWith('/execute ') ||
+        trimmed.startsWith('/auto ') ||
+        trimmed.startsWith('/build ') ||
+        trimmed.startsWith('/autofix') ||
+        trimmed.startsWith('/plan ') ||
+        (!trimmed.startsWith('/') && trimmed !== '/' && trimmed !== '');
+
+      if (isExecutionCmd) {
+        // Extract the goal: strip the leading command word.
+        const cleanGoal = trimmed.startsWith('/') ? trimmed.slice(trimmed.indexOf(' ') + 1) : trimmed;
+        await executeGoalViaServer(cleanGoal, (event) => {
+          const { type, data } = event;
+          if (type === 'status') {
+            const s = data as { phase?: string; description?: string; done?: boolean; error?: string };
+            const phase = s.phase ?? 'running';
+            const desc = s.description ?? '';
+            const done = s.done ?? false;
+            const err = s.error ?? '';
+            pushTrace(done ? (err ? 'error' : 'success') : 'command', `${phase}: ${desc}${err ? ` (${err})` : ''}`);
+          } else if (type === 'token') {
+            pushTrace('command', (data as { text?: string }).text ?? '');
+          } else if (type === 'result') {
+            const r = data as { success?: boolean; error?: string };
+            pushTrace(r.success ? 'success' : 'error', r.error ?? `${cleanGoal} completed`);
+          } else if (type === 'error') {
+            pushTrace('error', (data as { message?: string }).message ?? 'Unknown error');
+          } else if (type === 'start') {
+            pushTrace('system', `Server run started: ${(data as { goal?: string }).goal ?? ''}`);
+          }
+        });
       } else {
-        pushTrace('success', `${trimmed} completed in ${Date.now() - startedAt}ms`);
+        await handleInput(trimmed);
+        if (lastDispatchSuccess === false) {
+          pushTrace('error', `${trimmed} failed`);
+        } else {
+          pushTrace('success', `${trimmed} completed in ${Date.now() - startedAt}ms`);
+        }
       }
     } catch (e: any) {
       if (e instanceof PromptCancelledError) {
@@ -1377,7 +1474,6 @@ async function submit(): Promise<void> {
         pushTrace('error', `${trimmed} failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     } finally {
-      stopExecutionStatus();
       commandInFlight = false;
       attachInputHandlers();
       suppressNextEmptySubmit = true;
