@@ -1,49 +1,13 @@
 import type { CommandResult } from '@codethon/shared-types';
 import { logger } from '../utils';
 import { createClient } from '../client';
-import { serviceStartCommand, serviceStatusCommand, isServiceDisabled } from './service';
+import { getServerUrl, ensureServerRunning } from '../utils/server-client';
 
 /**
  * `ct run` — non-interactive AI execution for scripts and CI.
  * Submits a goal to the server, polls for completion, prints result to stdout.
  * No TTY required, no keypress handling, no full-screen rendering.
  */
-
-const DEFAULT_SERVER_URL = 'http://127.0.0.1:4096';
-
-function getServerUrl(): string {
-  return process.env.CODETHON_SERVER_URL ?? DEFAULT_SERVER_URL;
-}
-
-async function ensureServerRunning(): Promise<boolean> {
-  const status = serviceStatusCommand();
-  if (status.success && (status.data as { running?: boolean })?.running) {
-    return true;
-  }
-  if (isServiceDisabled()) {
-    logger.warn('Service auto-start is disabled. Run "ct service start" manually.');
-    return false;
-  }
-  // Don't auto-start in test environments.
-  if (process.env.NODE_ENV === 'test' || process.env.CODETHON_TEST === '1') {
-    return false;
-  }
-  const result = await serviceStartCommand();
-  if (!result.success) {
-    logger.error('Failed to start the server. Run "ct service start" manually.');
-    return false;
-  }
-  // Wait briefly for the server to be ready.
-  for (let i = 0; i < 5; i++) {
-    await new Promise((r) => setTimeout(r, 200));
-    const s = serviceStatusCommand();
-    if (s.success && (s.data as { running?: boolean })?.running) {
-      return true;
-    }
-  }
-  logger.error('Server did not become ready in time. Run "ct service start" manually.');
-  return false;
-}
 
 export interface RunOptions {
   stream?: boolean;
