@@ -4,7 +4,7 @@ import path from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { askYesNo, requireApproval, showDiffAndApprove } from '../src/utils/approval';
 import { clampCommandTimeout } from '../src/cil/tools';
-import { runCommand } from '../src/commands/run';
+import { shellCommand } from '../src/commands/shell';
 import { BuildEngine } from '../src/cil/build-engine';
 
 // Approval prompts must fail closed without a terminal; when a developer
@@ -65,7 +65,7 @@ describe('approval fail-closed', () => {
 describe('runCommand --dry-run', () => {
   it('reports the command without executing it', async () => {
     const marker = path.join(projectDir, 'run-marker.txt');
-    const result = await runCommand(
+    const result = await shellCommand(
       ['node', '-e', `require('fs').writeFileSync('${marker.replace(/\\/g, '/')}','ran')`],
       false,
       true,

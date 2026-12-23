@@ -42,6 +42,7 @@ export interface CoreCommandsDeps extends Pick<
   | 'autofixCommand'
   | 'executeCommand'
   | 'runCommand'
+  | 'shellCommand'
   | 'doctorCommand'
   | 'explainCommand'
   | 'summarizeCommand'
@@ -78,6 +79,7 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
     autofixCommand,
     executeCommand,
     runCommand,
+    shellCommand,
     doctorCommand,
     explainCommand,
     summarizeCommand,
@@ -323,13 +325,22 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
 
   program
     .command('run')
-    .description('Run a command with live terminal output')
+    .description('Run a goal via the server (non-interactive, for scripts and CI)')
+    .argument('<goal>', 'goal to execute')
+    .option('--stream', 'print SSE events to stderr as they happen')
+    .action((goal: string, opts?: { stream?: boolean }) =>
+      runHandler(() => runCommand(goal, { stream: opts?.stream ?? false })),
+    );
+
+  program
+    .command('shell')
+    .description('Run a shell command with live terminal output')
     .argument('[cmd...]', 'command to execute')
     .action((cmd: string[]) =>
       runHandler(() => {
         const askMode = program.getOptionValue('ask') as boolean;
         const dryRun = program.getOptionValue('dryRun') as boolean;
-        return runCommand(cmd, askMode, dryRun);
+        return shellCommand(cmd, askMode, dryRun);
       }),
     );
 

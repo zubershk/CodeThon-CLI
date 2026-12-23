@@ -1,59 +1,109 @@
-import chalk from 'chalk';
 import type { CommandResult } from '@codethon/shared-types';
-import { TerminalPreview, renderTerminalBox, renderTerminalLine, renderTerminalClose } from '../utils/terminal-preview';
-import { requireApproval } from '../utils/approval';
 import { logger } from '../utils';
+import { createClient } from '../client';
+import { serviceStartCommand, serviceStatusCommand, isServiceDisabled } from './service';
 
-export async function runCommand(command: string[], askMode = false, dryRun = false): Promise<CommandResult> {
-  if (command.length === 0) {
-    logger.error('No command specified. Usage: ct run <command>');
-    return { success: false, message: 'No command specified' };
+/**
+ * `ct run` — non-interactive AI execution for scripts and CI.
+ * Submits a goal to the server, polls for completion, prints result to stdout.
+ * No TTY required, no keypress handling, no full-screen rendering.
+ */
+
+const DEFAULT_SERVER_URL = 'http://127.0.0.1:4096';
+
+function getServerUrl(): string {
+  return process.env.CODETHON_SERVER_URL ?? DEFAULT_SERVER_URL;
+}
+
+async function ensureServerRunning(): Promise<boolean> {
+  const status = serviceStatusCommand();
+  if (status.success && (status.data as { running?: boolean })?.running) {
+    return true;
   }
-
-  const cmd = command.join(' ');
-  logger.section(`CodeThon CLI — Run: ${chalk.hex('#f7fff9').bold(cmd)}`);
-
-  if (dryRun) {
-    logger.info(`${chalk.hex('#ffcf5c')('\u26A0')} [DRY RUN] Would run: ${cmd}`);
-    return { success: true, message: `[DRY RUN] Would run: ${cmd}`, data: { dryRun: true, command: cmd } };
+  if (isServiceDisabled()) {
+    logger.warn('Service auto-start is disabled. Run "ct service start" manually.');
+    return false;
   }
-
-  // Approval check
-  if (askMode) {
-    const approved = await requireApproval({
-      type: 'command',
-      description: cmd,
-      details: `Directory: ${process.cwd()}`,
-      risk: cmd.startsWith('rm ') || cmd.startsWith('sudo ') ? 'high' : 'medium',
-    });
-    if (!approved) {
-      logger.info(`${chalk.hex('#ffcf5c')('\u26A0')} Command cancelled`);
-      return { success: false, message: 'Command rejected by user' };
+  const result = serviceStartCommand();
+  if (!result.success) {
+    logger.error('Failed to start the server. Run "ct service start" manually.');
+    return false;
+  }
+  // Wait briefly for the server to be ready.
+  for (let i = 0; i < 10; i++) {
+    await new Promise((r) => setTimeout(r, 300));
+    const s = serviceStatusCommand();
+    if (s.success && (s.data as { running?: boolean })?.running) {
+      return true;
     }
   }
+  logger.error('Server did not become ready in time. Run "ct service start" manually.');
+  return false;
+}
 
-  const preview = new TerminalPreview();
-  renderTerminalBox('TERMINAL OUTPUT');
+export async function runCommand(goal: string, opts: { stream?: boolean } = {}): Promise<CommandResult> {
+  if (!goal || !goal.trim()) {
+    logger.warn('Usage: ct run <goal>');
+    return { success: false, message: 'Missing goal' };
+  }
 
-  let stdout = '';
-  let stderr = '';
+  const ready = await ensureServerRunning();
+  if (!ready) {
+    return { success: false, message: 'Server not available' };
+  }
 
-  const result = await preview.run(
-    cmd,
-    process.cwd(),
-    (line, stream) => {
-      renderTerminalLine(line, stream);
-      if (stream === 'stdout') stdout += line + '\n';
-      else stderr += line + '\n';
-    },
-    120000,
-  );
+  const client = createClient(getServerUrl());
+  let runId = '';
 
-  renderTerminalClose(result);
+  try {
+    const started = await client.run.execute(goal.trim());
+    runId = started.runId;
 
-  return {
-    success: result.success,
-    message: result.success ? 'Command completed' : `Command failed (exit: ${result.exitCode})`,
-    data: { stdout, stderr, exitCode: result.exitCode },
-  };
+    if (opts.stream) {
+      await client.run.subscribe(runId, (event) => {
+        const { type, data } = event as { type: string; data?: unknown };
+        if (type === 'status') {
+          const s = data as { phase?: string; description?: string; done?: boolean };
+          process.stderr.write(`  ${s.phase ?? 'running'}: ${s.description ?? ''}\n`);
+        } else if (type === 'token') {
+          process.stderr.write((data as { text?: string }).text ?? '');
+        } else if (type === 'result') {
+          process.stderr.write(`\n  Result: ${(data as { summary?: string }).summary ?? 'complete'}\n`);
+        } else if (type === 'error') {
+          process.stderr.write(`\n  Error: ${(data as { message?: string }).message ?? 'Unknown error'}\n`);
+        }
+      });
+    }
+
+    // Poll for completion.
+    let status = '';
+    for (let i = 0; i < 600; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const run = await client.run.get(runId);
+      status = run.status;
+      if (status === 'completed' || status === 'failed' || status === 'cancelled') {
+        break;
+      }
+    }
+
+    const success = status === 'completed';
+    if (success) {
+      logger.success(`Run ${runId} completed`);
+      if (opts.stream) {
+        console.log(`Summary: ${(await client.run.get(runId)).result?.summary ?? 'N/A'}`);
+      }
+    } else {
+      logger.error(`Run ${runId} ${status}`);
+    }
+
+    return {
+      success,
+      message: success ? 'Run completed' : `Run ${status}`,
+      data: { runId, status },
+    };
+  } catch (e: any) {
+    const msg = e instanceof Error ? e.message : String(e);
+    logger.error(msg);
+    return { success: false, message: msg, data: { runId } as unknown as Record<string, unknown> };
+  }
 }
