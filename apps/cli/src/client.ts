@@ -7,7 +7,7 @@ import type {
 } from './cil/agent-orchestrator';
 
 /**
- * One event from the `/execute` SSE stream. The server sends
+ * One event from a run's `/events/:runId` SSE stream. The server sends
  * `{ type, ...payload }` for each kind, so the payload fields are the
  * ones documented on JobStatus / JobResult.
  */
@@ -16,7 +16,8 @@ export type ExecuteEvent =
   | ({ type: 'status' } & JobStatus)
   | { type: 'token'; text: string }
   | ({ type: 'result' } & JobResult)
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  | { type: 'subscribed'; data: { runId: string; status: string } };
 
 /** One event from the `/events` SSE stream: a supervisor lifecycle event. */
 export type AgentStreamEvent = OrchestratorEvent & { type: 'agent' };
@@ -54,8 +55,24 @@ export interface BlackboardApi {
   list(): Promise<{ notes: Record<string, string> }>;
 }
 
+export interface RunApi {
+  /** Start a run: POST /execute returns { runId, status }. */
+  execute(goal: string): Promise<{ runId: string; status: string }>;
+  /** Get run status: GET /runs/:runId. */
+  get(runId: string): Promise<{ runId: string; goal: string; status: string; result?: JobResult; error?: string }>;
+  /** List all runs: GET /runs. */
+  list(): Promise<{
+    runs: Array<{ id: string; goal: string; status: string; startTime: number; endTime?: number }>;
+    count: number;
+  }>;
+  /** Cancel a run: POST /runs/:runId/cancel. */
+  cancel(runId: string): Promise<{ ok: boolean; runId: string }>;
+  /** Subscribe to run events: GET /events/:runId (SSE). Calls onEvent for each event. */
+  subscribe(runId: string, onEvent: (event: ExecuteEvent) => void): Promise<void>;
+}
+
 export interface Client {
-  execute(goal: string, onEvent?: (event: ExecuteEvent) => void): Promise<JobResult>;
+  run: RunApi;
   agents: AgentsApi;
   blackboard: BlackboardApi;
 }
@@ -69,40 +86,72 @@ export function createClient(baseUrl: string): Client {
       ...(body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
     });
     const parsed = (await res.json().catch(() => ({}))) as T & { error?: string };
-    // 400 carries structured { ok:false, error } refusals the caller handles.
     if (!res.ok && res.status !== 400) {
       throw new Error(`${method} ${pathname} failed: HTTP ${res.status}${parsed.error ? ` (${parsed.error})` : ''}`);
     }
     return parsed;
   }
 
-  async function execute(goal: string, onEvent?: (event: ExecuteEvent) => void): Promise<JobResult> {
-    const res = await fetch(`${base}/execute?goal=${encodeURIComponent(goal)}`);
-    if (!res.ok) {
-      throw new Error(`execute failed: HTTP ${res.status}`);
-    }
-    const text = await res.text();
-    let result: JobResult | null = null;
-    const events = text
-      .split('\n\n')
-      .map((block) => (block.startsWith('data: ') ? block.slice('data: '.length) : null))
-      .filter((block): block is string => block != null);
-    for (const data of events) {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(data);
-      } catch {
-        continue;
-      }
-      const event = parsed as ExecuteEvent;
-      onEvent?.(event);
-      if (event.type === 'result') result = event;
-    }
-    if (result === null) {
-      throw new Error('execute returned no result event');
-    }
-    return result;
+  async function execute(goal: string): Promise<{ runId: string; status: string }> {
+    return request<{ runId: string; status: string }>('POST', '/execute', { goal });
   }
+
+  async function getRun(
+    runId: string,
+  ): Promise<{ runId: string; goal: string; status: string; result?: JobResult; error?: string }> {
+    return request('GET', `/runs/${encodeURIComponent(runId)}`);
+  }
+
+  async function listRuns(): Promise<{
+    runs: Array<{ id: string; goal: string; status: string; startTime: number; endTime?: number }>;
+    count: number;
+  }> {
+    return request('GET', '/runs');
+  }
+
+  async function cancelRun(runId: string): Promise<{ ok: boolean; runId: string }> {
+    return request('POST', `/runs/${encodeURIComponent(runId)}/cancel`);
+  }
+
+  async function subscribe(runId: string, onEvent: (event: ExecuteEvent) => void): Promise<void> {
+    const controller = new AbortController();
+    const res = await fetch(`${base}/events/${encodeURIComponent(runId)}`, { signal: controller.signal });
+    if (!res.ok) throw new Error(`subscribe failed: HTTP ${res.status}`);
+    const reader = res.body?.getReader();
+    if (!reader) throw new Error('subscribe: no response body');
+    const decoder = new TextDecoder();
+    let buffer = '';
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          const data = line.slice('data: '.length);
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(data);
+          } catch {
+            continue;
+          }
+          const event = parsed as ExecuteEvent;
+          onEvent(event);
+          // Stop subscribing once the run settles and close the stream.
+          if (event.type === 'result' || event.type === 'error') {
+            controller.abort();
+            return;
+          }
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  const run: RunApi = { execute, get: getRun, list: listRuns, cancel: cancelRun, subscribe };
 
   const agents: AgentsApi = {
     create: (input) => request('POST', '/agents', input),
@@ -117,5 +166,5 @@ export function createClient(baseUrl: string): Client {
     list: () => request('GET', '/blackboard'),
   };
 
-  return { execute, agents, blackboard };
+  return { run, agents, blackboard };
 }

@@ -52,8 +52,8 @@ import { startServer } from '../src/server';
 import { createClient } from '../src/client';
 
 /**
- * JS client SDK (#203): createClient(baseUrl).execute(goal, onEvent)
- * streams SSE events and resolves with the final result.
+ * JS client SDK (#203): createClient(baseUrl).run.execute(goal)
+ * starts a run; run.subscribe(runId, onEvent) streams SSE events.
  */
 
 describe('serve client SDK (#203)', () => {
@@ -63,7 +63,6 @@ describe('serve client SDK (#203)', () => {
   let previousCwd: string;
 
   beforeAll(async () => {
-    // Keep the server's tool writes inside a temp dir, never the repo.
     previousCwd = process.cwd();
     workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codethon-serve-client-'));
     process.chdir(workDir);
@@ -90,21 +89,54 @@ describe('serve client SDK (#203)', () => {
     { content: 'DONE: created', usage: U },
   ];
 
-  it('execute streams events and returns the final result', async () => {
+  it('run.execute starts a run and returns runId', async () => {
     mockState.turns = baseTurns();
     const client = createClient(`http://127.0.0.1:${port}`);
+    const result = await client.run.execute('create out.txt');
+    expect(result.runId).toBeDefined();
+    expect(result.status).toBe('running');
+  });
+
+  it('run.subscribe streams events and receives result', async () => {
+    mockState.turns = baseTurns('client-out2.txt');
+    const client = createClient(`http://127.0.0.1:${port}`);
+    const started = await client.run.execute('create client-out2.txt');
     const events: any[] = [];
-    const result = await client.execute('create out.txt', (e) => events.push(e));
-    expect(result.success).toBe(true);
-    expect(events.length).toBeGreaterThan(1);
+    const resultPromise = client.run.subscribe(started.runId, (e) => events.push(e));
+    await resultPromise;
+    expect(events.length).toBeGreaterThan(0);
     expect(events.some((e) => e.type === 'result')).toBe(true);
   });
 
-  it('execute without onEvent still resolves', async () => {
-    mockState.turns = baseTurns('client-out2.txt');
+  it('run.get returns run status', async () => {
+    mockState.turns = baseTurns('client-out3.txt');
     const client = createClient(`http://127.0.0.1:${port}`);
-    const result = await client.execute('create client-out2.txt');
-    expect(result.success).toBe(true);
-    expect(result.iterations).toBe(1);
+    const started = await client.run.execute('create client-out3.txt');
+    // Poll for completion
+    let status = '';
+    for (let i = 0; i < 50; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      const sj = await client.run.get(started.runId);
+      status = sj.status;
+      if (status === 'completed' || status === 'failed') break;
+    }
+    expect(status).toBe('completed');
+  });
+
+  it('run.list returns all runs', async () => {
+    mockState.turns = baseTurns('list-out.txt');
+    const client = createClient(`http://127.0.0.1:${port}`);
+    await client.run.execute('create list-out.txt');
+    const list = await client.run.list();
+    expect(list.runs.length).toBeGreaterThan(0);
+    expect(list.count).toBe(list.runs.length);
+  });
+
+  it('run.cancel stops a run', async () => {
+    mockState.turns = baseTurns('cancel-out.txt');
+    const client = createClient(`http://127.0.0.1:${port}`);
+    const started = await client.run.execute('create cancel-out.txt');
+    const cancelled = await client.run.cancel(started.runId);
+    expect(cancelled.ok).toBe(true);
   });
 });

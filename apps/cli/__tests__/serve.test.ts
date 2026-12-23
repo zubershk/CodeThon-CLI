@@ -52,8 +52,9 @@ import path from 'path';
 import { startServer } from '../src/server';
 
 /**
- * Standalone HTTP server (#203): /health, GET/POST /execute with
- * SSE event stream. Tests spin a real server on an ephemeral port.
+ * Standalone HTTP server (#203): /health, POST /execute (run-based),
+ * GET /events/:runId (SSE), GET /runs/:runId. Tests spin a real server
+ * on an ephemeral port.
  */
 
 describe('serve server (#203)', () => {
@@ -63,8 +64,6 @@ describe('serve server (#203)', () => {
   let previousCwd: string;
 
   beforeAll(async () => {
-    // The server runs goals against process.cwd(); keep its tool writes
-    // (out.txt, ...) inside a temp dir instead of the repo.
     previousCwd = process.cwd();
     workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codethon-serve-'));
     process.chdir(workDir);
@@ -85,39 +84,80 @@ describe('serve server (#203)', () => {
     expect(await res.text()).toBe('ok');
   });
 
-  it('GET /execute streams SSE events and ends with a result', async () => {
+  it('POST /execute starts a run and returns runId', async () => {
     mockState.turns = [
       { toolCall: { id: '1', tool: 'write_file', args: { path: 'out.txt', content: 'hi' } }, usage: U },
       { toolCall: { id: '2', tool: 'run_command', args: { command: 'node --version' } }, usage: U },
       { content: 'DONE: out.txt created', usage: U },
     ];
-    const res = await fetch(`http://127.0.0.1:${port}/execute?goal=${encodeURIComponent('create out.txt')}`);
-    expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toContain('text/event-stream');
-    const text = await res.text();
-    const events = text.split('\n\n').filter((l) => l.startsWith('data: '));
-    expect(events.length).toBeGreaterThan(1);
-    const last = JSON.parse(events[events.length - 1].slice('data: '.length));
-    expect(last.type).toBe('result');
-    expect(last.success).toBe(true);
-  });
-
-  it('POST /execute accepts a JSON goal', async () => {
-    mockState.turns = [
-      { toolCall: { id: '1', tool: 'write_file', args: { path: 'post.txt', content: 'hi' } }, usage: U },
-      { toolCall: { id: '2', tool: 'run_command', args: { command: 'node --version' } }, usage: U },
-      { content: 'DONE: post.txt created', usage: U },
-    ];
     const res = await fetch(`http://127.0.0.1:${port}/execute`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ goal: 'create post.txt' }),
+      body: JSON.stringify({ goal: 'create out.txt' }),
     });
     expect(res.status).toBe(200);
-    const text = await res.text();
-    const events = text.split('\n\n').filter((l) => l.startsWith('data: '));
-    const last = JSON.parse(events[events.length - 1].slice('data: '.length));
-    expect(last.success).toBe(true);
+    const body = (await res.json()) as { runId: string; status: string };
+    expect(body.runId).toBeDefined();
+    expect(body.status).toBe('running');
+
+    // Poll for completion
+    let status = '';
+    for (let i = 0; i < 50; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      const s = await fetch(`http://127.0.0.1:${port}/runs/${body.runId}`);
+      const sj = (await s.json()) as { status: string };
+      status = sj.status;
+      if (status === 'completed' || status === 'failed') break;
+    }
+    expect(status).toBe('completed');
+  });
+
+  it('GET /events/:runId streams SSE events', async () => {
+    mockState.turns = [
+      { toolCall: { id: '1', tool: 'write_file', args: { path: 'sse.txt', content: 'hi' } }, usage: U },
+      { content: 'DONE: sse.txt created', usage: U },
+    ];
+    const post = await fetch(`http://127.0.0.1:${port}/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ goal: 'create sse.txt' }),
+    });
+    const { runId } = (await post.json()) as { runId: string };
+
+    // Wait a moment for the run to start producing events
+    await new Promise((r) => setTimeout(r, 500));
+
+    const res = await fetch(`http://127.0.0.1:${port}/events/${runId}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/event-stream');
+    const reader = res.body?.getReader();
+    expect(reader).toBeDefined();
+    if (reader) {
+      const decoder = new TextDecoder();
+      let received = '';
+      // Read a chunk with a timeout so we don't hang on the open SSE stream.
+      const timeout = setTimeout(() => reader.cancel(), 1500);
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          received += decoder.decode(value, { stream: true });
+        }
+      } finally {
+        clearTimeout(timeout);
+        reader.releaseLock();
+      }
+      const events = received.split('\n\n').filter((l) => l.startsWith('data: '));
+      expect(events.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('GET /runs lists all runs', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/runs`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { runs: Array<{ id: string; goal: string; status: string }>; count: number };
+    expect(body.runs).toBeDefined();
+    expect(typeof body.count).toBe('number');
   });
 
   it('unknown route returns 404', async () => {

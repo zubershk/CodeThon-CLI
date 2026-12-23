@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { JobLoop } from './cil/job-loop';
+import { JobLoop, type JobResult, type JobStatus } from './cil/job-loop';
 import { AgentOrchestrator, augmentPromptWithDependencies } from './cil/agent-orchestrator';
 
 export interface ServerHandle {
@@ -21,10 +21,6 @@ function sendEvent(res: http.ServerResponse, obj: unknown) {
   res.write(`data: ${JSON.stringify(obj)}\n\n`);
 }
 
-/**
- * Parse a request body as a JSON object. Returns null for invalid JSON or
- * non-object payloads (arrays, primitives) so routes answer one 400 shape.
- */
 async function readJsonObject(req: http.IncomingMessage): Promise<Record<string, unknown> | null> {
   try {
     const parsed: unknown = JSON.parse(await readBody(req));
@@ -41,42 +37,62 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
-function streamExecute(res: http.ServerResponse, goal: string) {
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache, no-transform',
-    Connection: 'keep-alive',
-  });
-  sendEvent(res, { type: 'start', goal });
-  const loop = new JobLoop(process.cwd(), 40, false, false, false, {}, {});
-  loop
-    .execute(
-      goal,
-      (status) => sendEvent(res, { type: 'status', ...status }),
-      (text) => sendEvent(res, { type: 'token', text }),
-    )
-    .then((result) => {
-      sendEvent(res, { type: 'result', ...result });
-      res.end();
-    })
-    .catch((err) => {
-      sendEvent(res, { type: 'error', message: err.message });
-      res.end();
-    });
+/**
+ * A single run managed by the server core. The server owns the JobLoop
+ * lifecycle; clients query status and subscribe to events via HTTP/SSE.
+ */
+interface RunEntry {
+  runId: string;
+  goal: string;
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  result?: JobResult;
+  error?: string;
+  startTime: number;
+  endTime?: number;
+  /** Buffered SSE events for late-connecting clients. */
+  events: Array<{ type: string; data: unknown }>;
+  /** SSE subscribers for this run. */
+  subscribers: Set<http.ServerResponse>;
+  loop?: JobLoop;
+  cancelRequested: boolean;
 }
 
 export function createServer() {
   // SSE subscribers for the supervisor lifecycle stream (#221).
-  const subscribers = new Set<http.ServerResponse>();
-  const broadcast = (event: unknown) => {
-    for (const subscriber of subscribers) {
+  const globalSubscribers = new Set<http.ServerResponse>();
+  const broadcastGlobal = (event: unknown) => {
+    for (const subscriber of globalSubscribers) {
       try {
         sendEvent(subscriber, event);
       } catch {
-        subscribers.delete(subscriber);
+        globalSubscribers.delete(subscriber);
       }
     }
   };
+
+  // Run management: runId -> RunEntry. The server core owns all JobLoops.
+  const runs = new Map<string, RunEntry>();
+  let runCounter = 0;
+
+  function newRunId(): string {
+    return `run-${++runCounter}`;
+  }
+
+  function broadcastToRun(runId: string, event: { type: string; data: unknown }) {
+    const entry = runs.get(runId);
+    if (!entry) return;
+    entry.events.push(event);
+    // Cap buffer to avoid unbounded memory growth.
+    if (entry.events.length > 500) entry.events.shift();
+    for (const subscriber of entry.subscribers) {
+      try {
+        sendEvent(subscriber, event);
+      } catch {
+        entry.subscribers.delete(subscriber);
+      }
+    }
+  }
+
   // Running agent name -> loop, so POST /agents/:name/cancel can abort one.
   const agentLoops = new Map<string, JobLoop>();
   const orchestrator = new AgentOrchestrator({
@@ -90,7 +106,7 @@ export function createServer() {
         agentLoops.delete(spec.name);
       }
     },
-    onEvent: (event) => broadcast({ type: 'agent', ...event }),
+    onEvent: (event) => broadcastGlobal({ type: 'agent', ...event }),
     cancel: (name) => {
       agentLoops.get(name)?.cancel('Cancelled via API.');
     },
@@ -106,29 +122,150 @@ export function createServer() {
     const url = new URL(req.url ?? '', `http://${req.headers.host ?? 'localhost'}`);
     const segments = url.pathname.split('/').filter(Boolean);
 
+    // ─── Health ──────────────────────────────────────────────────────
     if (url.pathname === '/health') {
       res.writeHead(200, { 'Content-Type': 'text/plain' });
       res.end('ok');
       return;
     }
 
-    if (url.pathname === '/execute') {
-      let goal = url.searchParams.get('goal') ?? null;
-      if (req.method === 'POST') {
-        // Bad JSON is ignored here: the missing-goal 400 below still applies.
-        const body = await readJsonObject(req);
-        if (body && typeof body.goal === 'string') goal = body.goal;
-      }
+    // ─── List runs ───────────────────────────────────────────────────
+    if (url.pathname === '/runs' && req.method === 'GET') {
+      const list = [...runs.values()].map((e) => ({
+        id: e.runId,
+        goal: e.goal,
+        status: e.status,
+        startTime: e.startTime,
+        endTime: e.endTime,
+        result: e.result,
+        error: e.error,
+      }));
+      sendJson(res, 200, { runs: list, count: list.length });
+      return;
+    }
+
+    // ─── Execute — start a run (server owns the JobLoop) ─────────────
+    if (url.pathname === '/execute' && req.method === 'POST') {
+      const body = await readJsonObject(req);
+      const goal = body && typeof body.goal === 'string' ? body.goal : null;
       if (!goal) {
         res.writeHead(400, { 'Content-Type': 'text/plain' });
         res.end('missing goal');
         return;
       }
-      streamExecute(res, goal);
+
+      const runId = newRunId();
+      const entry: RunEntry = {
+        runId,
+        goal,
+        status: 'running',
+        startTime: Date.now(),
+        events: [],
+        subscribers: new Set(),
+        cancelRequested: false,
+      };
+      runs.set(runId, entry);
+
+      // Fire the JobLoop in the background; clients poll /runs/:id or
+      // subscribe to /events/:id for live updates. The server core owns
+      // the loop lifecycle — the REPL/TUI is a thin client.
+      const loop = new JobLoop(process.cwd(), 40, false, false, false, {}, {});
+      entry.loop = loop;
+
+      void loop
+        .execute(
+          goal,
+          (status: JobStatus) => {
+            if (status.done) {
+              entry.status = status.error ? 'failed' : 'completed';
+              entry.endTime = Date.now();
+            }
+            broadcastToRun(runId, { type: 'status', data: status });
+          },
+          (text: string) => {
+            broadcastToRun(runId, { type: 'token', data: { text } });
+          },
+        )
+        .then((result: JobResult) => {
+          entry.status = 'completed';
+          entry.result = result;
+          entry.endTime = Date.now();
+          broadcastToRun(runId, { type: 'result', data: result });
+        })
+        .catch((err: Error) => {
+          entry.status = 'failed';
+          entry.error = err.message;
+          entry.endTime = Date.now();
+          broadcastToRun(runId, { type: 'error', data: { message: err.message } });
+        });
+
+      sendJson(res, 200, { runId, status: 'running' });
       return;
     }
 
-    // Orchestration API (#221).
+    // ─── Get run status ─────────────────────────────────────────────
+    if (segments[0] === 'runs' && segments.length === 2 && req.method === 'GET') {
+      const runId = segments[1];
+      const entry = runs.get(runId);
+      if (!entry) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: `unknown run "${runId}"` }));
+        return;
+      }
+      sendJson(res, 200, {
+        id: entry.runId,
+        goal: entry.goal,
+        status: entry.status,
+        startTime: entry.startTime,
+        endTime: entry.endTime,
+        result: entry.result,
+        error: entry.error,
+      });
+      return;
+    }
+
+    // ─── Cancel run ──────────────────────────────────────────────────
+    if (segments[0] === 'runs' && segments.length === 3 && segments[2] === 'cancel' && req.method === 'POST') {
+      const runId = segments[1];
+      const entry = runs.get(runId);
+      if (!entry) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: `unknown run "${runId}"` }));
+        return;
+      }
+      entry.cancelRequested = true;
+      entry.loop?.cancel('Cancelled via API.');
+      entry.status = 'cancelled';
+      entry.endTime = Date.now();
+      broadcastToRun(runId, { type: 'cancelled', data: { runId } });
+      sendJson(res, 200, { ok: true, runId });
+      return;
+    }
+
+    // ─── SSE events for a specific run ───────────────────────────────
+    if (segments[0] === 'events' && segments.length === 2 && req.method === 'GET') {
+      const runId = segments[1];
+      const entry = runs.get(runId);
+      if (!entry) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: `unknown run "${runId}"` }));
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      });
+      // Replay buffered events so late-connecting clients catch up.
+      for (const ev of entry.events) sendEvent(res, ev);
+      sendEvent(res, { type: 'subscribed', data: { runId, status: entry.status } });
+      entry.subscribers.add(res);
+      req.on('close', () => entry.subscribers.delete(res));
+      req.on('error', () => entry.subscribers.delete(res));
+      return;
+    }
+
+    // ─── Global SSE (supervisor lifecycle, #221) ─────────────────────
     if (url.pathname === '/events' && req.method === 'GET') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -136,11 +273,12 @@ export function createServer() {
         Connection: 'keep-alive',
       });
       res.write(': subscribed\n\n');
-      subscribers.add(res);
-      req.on('close', () => subscribers.delete(res));
+      globalSubscribers.add(res);
+      req.on('close', () => globalSubscribers.delete(res));
       return;
     }
 
+    // ─── Orchestration API (#221). ──────────────────────────────────
     if (segments[0] === 'agents') {
       if (segments.length === 1) {
         if (req.method === 'GET') {
@@ -202,6 +340,7 @@ export function createServer() {
       }
     }
 
+    // ─── Blackboard ──────────────────────────────────────────────────
     if (url.pathname === '/blackboard') {
       if (req.method === 'GET') {
         sendJson(res, 200, { notes: orchestrator.blackboardAll() });
