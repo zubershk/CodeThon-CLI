@@ -324,6 +324,8 @@ let suggestions: { cmd: string; desc: string; insert?: string }[] = [];
 let selectedSuggestion = -1;
 let scrollOffset = 0;
 let commandInFlight = false;
+let executionStartTime = 0;
+let executionTimer: ReturnType<typeof setInterval> | null = null;
 let suppressNextEmptySubmit = false;
 let suppressNextContextLine = false;
 let resizeHandlerBound = false;
@@ -486,6 +488,10 @@ const OLED = {
     return rgbToHex(theme.colors.textBright);
   },
 };
+
+// ── Spinner frames for live execution status (#286) ──
+const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠶', '⠷', '⠾', '⠿'];
+const SPINNER_INTERVAL_MS = 100;
 
 function fuzzyScore(input: string, target: string): number {
   const a = input.toLowerCase();
@@ -733,20 +739,33 @@ function completeLastPathWord(partial: string): string | null {
   return completed && completed !== partial ? completed : null;
 }
 
-function printActiveCommand(input: string): void {
-  const width = boxWidth(118);
-  const clipped = input.length > width - 16 ? `${input.slice(0, width - 17)}…` : input;
-  const padded = clipped.padEnd(Math.max(0, width - 12));
-  console.log(
-    `  ${chalk.hex(OLED.borderHot)('┌')}${chalk.hex(OLED.borderHot)('─'.repeat(width - 2))}${chalk.hex(OLED.borderHot)('┐')}`,
-  );
-  console.log(
-    `  ${chalk.hex(OLED.borderHot)('│')} ${chalk.hex(OLED.accent).bold('Running')} ${chalk.hex(OLED.cyan)(padded)}${chalk.hex(OLED.borderHot)('│')}`,
-  );
-  console.log(
-    `  ${chalk.hex(OLED.borderHot)('└')}${chalk.hex(OLED.borderHot)('─'.repeat(width - 2))}${chalk.hex(OLED.borderHot)('┘')}`,
-  );
-  console.log('');
+// ── Live execution status (#286) ──
+function startExecutionStatus(label: string): void {
+  executionStartTime = Date.now();
+  let frame = 0;
+  executionTimer = setInterval(() => {
+    if (!commandInFlight) {
+      stopExecutionStatus();
+      return;
+    }
+    const elapsed = Math.max(0, Date.now() - executionStartTime);
+    const seconds = Math.floor(elapsed / 1000);
+    const spin = SPINNER_FRAMES[frame++ % SPINNER_FRAMES.length];
+    const width = boxWidth(118);
+    const padded = label.length > width - 24 ? `${label.slice(0, width - 25)}…` : label;
+    const timeStr = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+    const spinStyled = chalk.hex(OLED.accent).bold(spin);
+    const labelStyled = chalk.hex(OLED.cyan)(padded);
+    const timeStyled = chalk.hex(OLED.dim)(`elapsed ${timeStr}`);
+    process.stdout.write(`\r  ${spinStyled} ${labelStyled} ${timeStyled}\n`);
+  }, SPINNER_INTERVAL_MS);
+}
+
+function stopExecutionStatus(): void {
+  if (executionTimer) {
+    clearInterval(executionTimer);
+    executionTimer = null;
+  }
 }
 
 function compactContextLine(): void {
@@ -771,6 +790,26 @@ function shouldUseSimpleRepl(): boolean {
   if (!process.stdin.isTTY || !process.stdout.isTTY) return true;
   if (process.env.CODETHON_SIMPLE_REPL === '1') return true;
   return false;
+}
+
+// ── Welcome splash (#286) ──
+function renderWelcomeSplash(): void {
+  const width = boxWidth(122);
+  const inner = width - 4;
+  const border = chalk.hex(OLED.borderHot);
+  const borderSoft = chalk.hex(OLED.border);
+  console.log('');
+  console.log(`  ${border('╭')}${borderSoft('─'.repeat(width - 2))}${border('╮')}`);
+  const title = `${chalk.hex(OLED.accent).bold('CODETHON')} ${chalk.hex(OLED.dim)('·')} ${chalk.hex(OLED.white).bold('Command Terminal')}`;
+  console.log(`  ${border('│')} ${padStyled(title, inner)} ${border('│')}`);
+  console.log(`  ${border('├')}${borderSoft('─'.repeat(width - 2))}${border('┤')}`);
+  const blurb = `Autonomous agent CLI — type / for commands, or ask in plain English.`;
+  console.log(`  ${border('│')} ${padStyled(chalk.hex(OLED.text)(blurb), inner)} ${border('│')}`);
+  console.log(
+    `  ${border('│')} ${padStyled(chalk.hex(OLED.dim)('Powered by JobLoop + layered config · CODETHON_HOME for global state'), inner)} ${border('│')}`,
+  );
+  console.log(`  ${border('╰')}${borderSoft('─'.repeat(width - 2))}${border('╯')}`);
+  console.log('');
 }
 
 function getSuggestionMetrics(): { boxWidth: number; cmdWidth: number; descWidth: number } {
@@ -1208,7 +1247,7 @@ async function simpleReplLoop(): Promise<void> {
 
   while (true) {
     if (!printedBanner) {
-      console.log('');
+      renderWelcomeSplash();
       contextBanner();
       console.log('');
       printedBanner = true;
@@ -1253,6 +1292,8 @@ async function simpleReplLoop(): Promise<void> {
     }
 
     try {
+      commandInFlight = true;
+      startExecutionStatus(trimmed);
       await handleInput(trimmed);
     } catch (e: any) {
       if (e instanceof PromptCancelledError) {
@@ -1261,6 +1302,9 @@ async function simpleReplLoop(): Promise<void> {
         const { formatApiError } = await import('../utils/api-error');
         logger.error(formatApiError(e));
       }
+    } finally {
+      stopExecutionStatus();
+      commandInFlight = false;
     }
   }
 }
@@ -1315,7 +1359,7 @@ async function submit(): Promise<void> {
         !trimmed.startsWith('/commands') &&
         !trimmed.startsWith('/?')
       ) {
-        printActiveCommand(trimmed);
+        startExecutionStatus(trimmed);
       }
       await handleInput(trimmed);
       if (lastDispatchSuccess === false) {
@@ -1333,6 +1377,7 @@ async function submit(): Promise<void> {
         pushTrace('error', `${trimmed} failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     } finally {
+      stopExecutionStatus();
       commandInFlight = false;
       attachInputHandlers();
       suppressNextEmptySubmit = true;
@@ -1707,6 +1752,7 @@ export async function replCommand(ask = false, dryRun = false, sessionOptions: R
     return;
   }
 
+  renderWelcomeSplash();
   contextBanner();
   console.log('');
 
