@@ -630,12 +630,17 @@ export class ToolExecutor {
         }
       }
 
+      // Fire onToolCallStart hook (#333).
+      await this.fireOnToolCallStart(call);
+
       // Plugin-provided tools override built-ins (#288).
       let handler =
         this.plugins.find((p) => p.enabled !== false && p.tools?.[call.tool])?.tools?.[call.tool] ??
         this.handlers()[call.tool];
       if (handler) {
-        return await this.applyAfterHooks(call, await handler(call));
+        const result = await handler(call);
+        await this.fireOnToolCallComplete(call, result);
+        return await this.applyAfterHooks(call, result);
       }
 
       // Dynamic MCP tools (#122): namespaced mcp_<server>_<tool>,
@@ -643,20 +648,29 @@ export class ToolExecutor {
       // ApprovalPort enforced there).
       if (this.mcpManager && call.tool.startsWith('mcp_')) {
         const outcome = await this.mcpManager.call(call.tool, call.args ?? {}, call.id, this.abortSignal);
-        return await this.applyAfterHooks(call, {
+        const result = {
           id: call.id,
           tool: call.tool,
           output: outcome.output,
           ...(outcome.error ? { error: outcome.error } : {}),
-        });
+        };
+        if (outcome.error) {
+          await this.fireOnToolError(call, outcome.error);
+        } else {
+          await this.fireOnToolCallComplete(call, result);
+        }
+        return await this.applyAfterHooks(call, result);
       }
-      return await this.applyAfterHooks(call, {
+      const errorResult = {
         id: call.id,
         tool: call.tool,
         output: '',
         error: `Unknown tool: ${call.tool}`,
-      });
+      };
+      await this.fireOnToolError(call, errorResult.error);
+      return await this.applyAfterHooks(call, errorResult);
     } catch (e: any) {
+      await this.fireOnToolError(call, e.message);
       return { id: call.id, tool: call.tool, output: '', error: e.message };
     }
   }
@@ -669,6 +683,359 @@ export class ToolExecutor {
       result = (await plugin.hooks?.afterToolExecute?.(call, result)) ?? result;
     }
     return result;
+  }
+
+  // ─── Plugin hook firing methods (#333) ──────────────────────────────
+
+  /** Fire onToolCallStart for all enabled plugins. */
+  private async fireOnToolCallStart(call: ToolCall): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onToolCallStart?.(call);
+      } catch {
+        // Plugin hook failures don't break tool execution.
+      }
+    }
+  }
+
+  /** Fire onToolCallComplete for all enabled plugins. */
+  private async fireOnToolCallComplete(call: ToolCall, result: ToolResult): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onToolCallComplete?.(call, result);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onToolError for all enabled plugins. */
+  private async fireOnToolError(call: ToolCall, error: string): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onToolError?.(call, error);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onSessionStart for all enabled plugins. */
+  async fireOnSessionStart(session: { sessionId: string; projectKey: string; goal?: string }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onSessionStart?.(session);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onSessionComplete for all enabled plugins. */
+  async fireOnSessionComplete(session: {
+    sessionId: string;
+    success: boolean;
+    summary?: string;
+    elapsedMs?: number;
+  }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onSessionComplete?.(session);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onSessionFail for all enabled plugins. */
+  async fireOnSessionFail(session: { sessionId: string; error: string; elapsedMs?: number }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onSessionFail?.(session);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onMessageCreate for all enabled plugins. */
+  async fireOnMessageCreate(message: {
+    messageId: string;
+    role: 'user' | 'assistant' | 'system' | 'tool';
+    content: string;
+  }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onMessageCreate?.(message);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onMessageUpdate for all enabled plugins. */
+  async fireOnMessageUpdate(message: { messageId: string; content: string }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onMessageUpdate?.(message);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onPermissionRequest for all enabled plugins. Returns the first
+   *  non-undefined verdict ('allow', 'deny', 'ask'), or undefined. */
+  async fireOnPermissionRequest(request: {
+    tool: string;
+    args: Record<string, unknown>;
+  }): Promise<'allow' | 'deny' | 'ask' | undefined> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        const verdict = await plugin.hooks?.onPermissionRequest?.(request);
+        if (verdict) return verdict;
+      } catch {
+        /* ignore */
+      }
+    }
+    return undefined;
+  }
+
+  /** Fire onPermissionGrant for all enabled plugins. */
+  async fireOnPermissionGrant(request: { tool: string }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onPermissionGrant?.(request);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onPermissionDeny for all enabled plugins. */
+  async fireOnPermissionDeny(request: { tool: string; reason: string }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onPermissionDeny?.(request);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onPromptAppend for all enabled plugins. */
+  async fireOnPromptAppend(text: string): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onPromptAppend?.(text);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onCommandExecute for all enabled plugins. */
+  async fireOnCommandExecute(command: string, args: string[]): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onCommandExecute?.(command, args);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onSteeringQueue for all enabled plugins. */
+  async fireOnSteeringQueue(text: string): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onSteeringQueue?.(text);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onSteeringInject for all enabled plugins. */
+  async fireOnSteeringInject(text: string): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onSteeringInject?.(text);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onModelCallStart for all enabled plugins. */
+  async fireOnModelCallStart(request: { model: string; provider: string; messageCount: number }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onModelCallStart?.(request);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onModelCallComplete for all enabled plugins. */
+  async fireOnModelCallComplete(response: {
+    model: string;
+    provider: string;
+    tokenCount?: number;
+    elapsedMs?: number;
+  }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onModelCallComplete?.(response);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onModelCallError for all enabled plugins. */
+  async fireOnModelCallError(request: { model: string; provider: string; error: string }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onModelCallError?.(request);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onCheckpointCreate for all enabled plugins. */
+  async fireOnCheckpointCreate(checkpoint: {
+    checkpointId: string;
+    sessionId: string;
+    iteration: number;
+  }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onCheckpointCreate?.(checkpoint);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onCheckpointRestore for all enabled plugins. */
+  async fireOnCheckpointRestore(checkpoint: {
+    checkpointId: string;
+    sessionId: string;
+    iteration: number;
+  }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onCheckpointRestore?.(checkpoint);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onApprovalRequest for all enabled plugins. Returns the first
+   *  non-undefined verdict ('approve', 'reject', 'ask'), or undefined. */
+  async fireOnApprovalRequest(request: {
+    tool: string;
+    description: string;
+  }): Promise<'approve' | 'reject' | 'ask' | undefined> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        const verdict = await plugin.hooks?.onApprovalRequest?.(request);
+        if (verdict) return verdict;
+      } catch {
+        /* ignore */
+      }
+    }
+    return undefined;
+  }
+
+  /** Fire onApprovalGrant for all enabled plugins. */
+  async fireOnApprovalGrant(request: { tool: string }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onApprovalGrant?.(request);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onApprovalDeny for all enabled plugins. */
+  async fireOnApprovalDeny(request: { tool: string; reason: string }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onApprovalDeny?.(request);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onCommandStart for all enabled plugins. */
+  async fireOnCommandStart(command: { name: string; args: string[] }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onCommandStart?.(command);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onCommandComplete for all enabled plugins. */
+  async fireOnCommandComplete(command: {
+    name: string;
+    args: string[];
+    success: boolean;
+    elapsedMs?: number;
+  }): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onCommandComplete?.(command);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Fire onError for all enabled plugins. */
+  async fireOnError(error: Error, context: string): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (plugin.enabled === false) continue;
+      try {
+        await plugin.hooks?.onError?.(error, context);
+      } catch {
+        /* ignore */
+      }
+    }
   }
 
   /** Replace the plugin set (used by the host after async plugin load). (#288) */
