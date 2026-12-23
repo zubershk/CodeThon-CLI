@@ -1,10 +1,7 @@
-import chalk from 'chalk';
 import type { CommandResult } from '@codethon/shared-types';
 import { logger } from '../utils';
 import { requireApproval } from '../utils/approval';
-import { canonicalProjectKey } from '../utils/config';
-import { SessionStore } from '../sessions/session-store';
-import { performRedo, performUndo } from '../sessions/git-shadow-snapshots';
+import { undoSnapshot, redoSnapshot, getUndoRedoStatus } from '../snapshots/snapshot-manager';
 
 interface GuardOptions {
   askMode?: boolean;
@@ -12,59 +9,62 @@ interface GuardOptions {
 }
 
 /**
- * `/undo` + `/redo` (#162, ADR 0002): staged file-level rollback of
- * the latest snapshot-attributed JobLoop iteration for this project.
- * Dry-run previews via the dryRun perform path; --ask gates the apply.
+ * `/undo` + `/redo` (#334): SQLite-backed file-level rollback for the
+ * current session. Captures snapshots before file-writing tool calls
+ * and supports ct undo / ct redo. Dry-run previews via the dryRun path;
+ * --ask gates the apply.
  */
 async function runUndoRedo(kind: 'undo' | 'redo', options: GuardOptions): Promise<CommandResult> {
-  const cwd = process.cwd();
-  const store = new SessionStore(canonicalProjectKey(cwd));
-  const perform = kind === 'undo' ? performUndo : performRedo;
+  const sessionId = process.env.CODETHON_SESSION_ID ?? 'default';
 
-  const preview = await perform(store, cwd, { dryRun: true });
-  if (!preview.ok) {
-    logger.info(preview.message);
-    return { success: false, message: preview.message };
+  if (kind === 'undo') {
+    const status = getUndoRedoStatus(sessionId);
+    if (!status.canUndo) {
+      logger.info('Nothing to undo.');
+      return { success: true, message: 'Nothing to undo' };
+    }
+    if (options.dryRun) {
+      logger.info('[DRY RUN] Would undo the last snapshot.');
+      return { success: true, message: '[DRY RUN] Would undo', data: { dryRun: true, ...status } };
+    }
+    if (options.askMode) {
+      const approved = await requireApproval({
+        type: 'modify_file',
+        description: 'Undo last snapshot',
+        details: 'Restores the most recent snapshot captured before a file write.',
+        risk: 'high',
+      });
+      if (!approved) {
+        logger.info('Undo cancelled (rejected)');
+        return { success: false, message: 'Undo cancelled by user' };
+      }
+    }
+    return undoSnapshot(sessionId);
+  }
+
+  // redo
+  const status = getUndoRedoStatus(sessionId);
+  if (!status.canRedo) {
+    logger.info('Nothing to redo.');
+    return { success: true, message: 'Nothing to redo' };
   }
   if (options.dryRun) {
-    logger.info(preview.message);
-    return { success: true, message: preview.message, data: { dryRun: true, changedPaths: preview.changedPaths } };
+    logger.info('[DRY RUN] Would redo the last undone snapshot.');
+    return { success: true, message: '[DRY RUN] Would redo', data: { dryRun: true, ...status } };
   }
   if (options.askMode) {
     const approved = await requireApproval({
       type: 'modify_file',
-      description: `${kind === 'undo' ? 'Undo' : 'Redo'} iteration ${preview.iteration}`,
-      details: (preview.changedPaths ?? []).join('\n'),
+      description: 'Redo last undone snapshot',
+      details: 'Re-applies the most recent undone snapshot.',
       risk: 'high',
     });
     if (!approved) {
-      logger.info(`${kind === 'undo' ? 'Undo' : 'Redo'} cancelled (rejected)`);
-      return { success: false, message: `${kind === 'undo' ? 'Undo' : 'Redo'} cancelled by user` };
+      logger.info('Redo cancelled (rejected)');
+      return { success: false, message: 'Redo cancelled by user' };
     }
   }
-
-  const outcome = await perform(store, cwd);
-  if (!outcome.ok) {
-    logger.warn(outcome.message);
-    return { success: false, message: outcome.message };
-  }
-  const verb = kind === 'undo' ? 'Undid' : 'Redid';
-  logger.success(`${verb} iteration ${outcome.iteration ?? '?'} in session ${outcome.sessionId ?? '?'}`);
-  for (const p of outcome.restored ?? []) logger.info(`  ${chalk.hex('#82f7a6')('restored')} ${p}`);
-  for (const p of outcome.removed ?? []) logger.info(`  ${chalk.hex('#ffcf5c')('removed')} ${p}`);
-  if (outcome.rewound) logger.info('  checkpoint rewound to match');
-  logger.info(kind === 'undo' ? 'Run /redo to cancel this staging.' : 'Staging cancelled; iteration re-applied.');
-  return {
-    success: true,
-    message: outcome.message,
-    data: {
-      sessionId: outcome.sessionId,
-      iteration: outcome.iteration,
-      changedPaths: outcome.changedPaths,
-      restored: outcome.restored,
-      removed: outcome.removed,
-    },
-  };
+  return redoSnapshot(sessionId);
 }
 
 export async function undoCommand(): Promise<CommandResult> {
