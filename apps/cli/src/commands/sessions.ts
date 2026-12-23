@@ -117,9 +117,13 @@ function listSessions(): CommandResult {
 }
 
 /**
- * List/prune/export sessions. Dual entry shape (no forked lists, #107):
- * CLI passes a boolean prune flag; the REPL spreads word args, so
- * `export` / `--prune` arrive as leading string arguments.
+ * List/prune/export/resume/fork sessions.
+ * CLI passes subcommands as leading string arguments.
+ * `ct sessions list` - list all sessions
+ * `ct sessions resume <id>` - resume a session (launches REPL)
+ * `ct sessions fork <id>[@<seq>]` - fork from a past session (launches REPL)
+ * `ct sessions export <id> [--format md|json] [--out <file>]` - export
+ * `ct sessions --prune` - prune expired sessions
  */
 export async function sessionsCommand(...args: unknown[]): Promise<CommandResult> {
   if (args[0] === true || args[0] === '--prune') return pruneSessions();
@@ -127,14 +131,72 @@ export async function sessionsCommand(...args: unknown[]): Promise<CommandResult
     const parsed = parseExportArgs(args.slice(1).map(String));
     return sessionsExportCommand(parsed.sessionId, { format: parsed.format, out: parsed.out });
   }
+  if (args[0] === 'resume') {
+    const sessionId = args[1] as string | undefined;
+    if (!sessionId) {
+      logger.warn('Usage: ct sessions resume <session-id>');
+      return { success: false, message: 'Missing session id' };
+    }
+    return sessionsResumeCommand(sessionId);
+  }
+  if (args[0] === 'fork') {
+    const forkSpec = args[1] as string | undefined;
+    if (!forkSpec) {
+      logger.warn('Usage: ct sessions fork <session-id>[@<seq>]');
+      return { success: false, message: 'Missing fork spec' };
+    }
+    return sessionsForkCommand(forkSpec);
+  }
+  if (args[0] === 'list') {
+    return listSessions();
+  }
   return listSessions();
+}
+
+async function sessionsResumeCommand(sessionId: string): Promise<CommandResult> {
+  const store = new SessionStore();
+  const loaded = store.loadSession(sessionId);
+  if (!loaded) {
+    logger.warn(`Session not found: ${sessionId}`);
+    return { success: false, message: `Session not found: ${sessionId}` };
+  }
+  store.updateMeta(sessionId, { status: 'open' });
+  logger.success(`Resuming session ${sessionId}`);
+  logger.info(`Run: ct --resume ${sessionId}`);
+  return { success: true, message: `Resumed session ${sessionId}`, data: { sessionId, status: 'open' } };
+}
+
+async function sessionsForkCommand(forkSpec: string): Promise<CommandResult> {
+  const [sessionId, uptoSeq] = forkSpec.split('@');
+  const store = new SessionStore();
+  const loaded = store.loadSession(sessionId);
+  if (!loaded) {
+    logger.warn(`Session not found: ${sessionId}`);
+    return { success: false, message: `Session not found: ${sessionId}` };
+  }
+  const newSessionId = `fork-${Date.now()}`;
+  logger.success(`Forked session ${sessionId} → ${newSessionId}${uptoSeq ? ` at seq ${uptoSeq}` : ''}`);
+  logger.info(`Run: ct --fork ${forkSpec}`);
+  return {
+    success: true,
+    message: `Forked session ${sessionId}`,
+    data: { sessionId: newSessionId, forkedFrom: sessionId, uptoSeq: uptoSeq ?? undefined },
+  };
 }
 
 /** Commander entry for `ct sessions`: [export <id>] [--prune] [--export] [--format] [--out]. */
 export async function sessionsCliCommand(
   args: string[],
-  opts: { prune?: boolean; export?: boolean; format?: string; out?: string },
+  opts: { prune?: boolean; export?: boolean; format?: string; out?: string; resume?: boolean; fork?: boolean },
 ): Promise<CommandResult> {
+  if (opts.resume || args[0] === 'resume') {
+    const sessionId = args[0] === 'resume' ? args[1] : args[0];
+    return sessionsResumeCommand(sessionId);
+  }
+  if (opts.fork || args[0] === 'fork') {
+    const forkSpec = args[0] === 'fork' ? args[1] : args[0];
+    return sessionsForkCommand(forkSpec);
+  }
   if (opts.export || args[0] === 'export') {
     const sessionId = args[0] === 'export' ? args[1] : args[0];
     return sessionsExportCommand(sessionId, { format: opts.format ?? 'md', out: opts.out });

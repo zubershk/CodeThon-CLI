@@ -120,21 +120,32 @@ export function registerInspectCommands(program: Command, deps: InspectCommandsD
 
   program
     .command('sessions')
-    .description('List persisted sessions for this project, prune expired ones, or export a transcript')
-    .argument('[args...]', 'subcommand args: export <session-id> | --prune')
+    .description('List, resume, fork, prune, or export sessions for this project')
+    .argument(
+      '[args...]',
+      'subcommand args: list | resume <session-id> | fork <session-id>[@<seq>] | export <session-id> [--format md|json] [--out <file>] | --prune',
+    )
     .option('--prune', 'remove terminal sessions older than 90 days (or beyond the newest 500)')
     .option('--export', 'export a session transcript (session id as positional argument)')
     .option('--format <format>', 'export format (md|json)', 'md')
     .option('--out <file>', 'write the export to a file instead of stdout')
-    .action((args: string[], opts?: { prune?: boolean; export?: boolean; format?: string; out?: string }) =>
-      runHandler(() =>
-        sessionsCliCommand(args || [], {
-          prune: opts?.prune === true,
-          export: opts?.export === true,
-          format: opts?.format,
-          out: opts?.out,
-        }),
-      ),
+    .option('--resume', 'resume a session (session id as positional argument)')
+    .option('--fork', 'fork a session (session id[@<seq>] as positional argument)')
+    .action(
+      (
+        args: string[],
+        opts?: { prune?: boolean; export?: boolean; format?: string; out?: string; resume?: boolean; fork?: boolean },
+      ) =>
+        runHandler(() =>
+          sessionsCliCommand(args || [], {
+            prune: opts?.prune === true,
+            export: opts?.export === true,
+            format: opts?.format,
+            out: opts?.out,
+            resume: opts?.resume === true,
+            fork: opts?.fork === true,
+          }),
+        ),
     );
 
   program
