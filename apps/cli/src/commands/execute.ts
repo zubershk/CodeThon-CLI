@@ -21,6 +21,8 @@ import { PrintModeApprovalPort } from '../utils/approval-port';
 import { loadMcpServers } from '../mcp/mcp-config';
 import type { AgentPreset } from '../agents/agent-presets';
 import { ApprovalRuleStore, loadPermissionRules, PolicyApprovalPort } from '../utils/approval-rules';
+import { createClient, type ExecuteEvent } from '../client';
+import { serviceStartCommand, serviceStatusCommand, isServiceDisabled } from './service';
 
 /** Real-stdout writer captured at load, before --print/--output-json redirect wrappers patch process.stdout (#106). */
 const REAL_STDOUT_WRITE = process.stdout.write.bind(process.stdout);
@@ -373,12 +375,129 @@ export async function executeCommand(
     if (printMode) process.stderr.write(`${message}\n`);
     return { success: false, message };
   };
+
+  // Try server-based execution first (client-server model).
+  const serverResult = await tryServerExecute(goal, askMode, dryRun, tuiPreference, resume, options, printMode);
+  if (serverResult !== null) return serverResult;
+
+  // Fall back to in-process JobLoop when the server is unavailable.
+  return executeCommandLocal(goal, askMode, dryRun, tuiPreference, resume, options, printMode, fail);
+}
+
+/** Execute via the HTTP server (client-server model). Returns null if the server is unavailable. */
+async function tryServerExecute(
+  goal: string,
+  askMode: boolean,
+  dryRun: boolean,
+  tuiPreference: boolean,
+  resume: { sessionId?: string } | undefined,
+  options: ExecuteCommandOptions | undefined,
+  printMode: boolean,
+): Promise<CommandResult | null> {
+  const ready = await ensureServerRunning();
+  if (!ready) return null;
+
+  if (!goal) {
+    process.stderr.write(
+      `${theme.style('Error: No goal specified.', 'error')} Usage: /execute <goal> inside ct, or ct execute <goal> from your shell\n`,
+    );
+    return { success: false, message: 'No goal specified' };
+  }
+
+  const client = createClient(getServerUrl());
+  let runId = '';
+
+  try {
+    const started = await client.run.execute(goal);
+    runId = started.runId;
+
+    // Print mode: stream events to stderr.
+    const onEvent = (event: ExecuteEvent) => {
+      if (printMode) {
+        const { type, data } = event as { type: string; data?: unknown };
+        if (type === 'status') {
+          const s = data as { phase?: string; description?: string; done?: boolean };
+          process.stderr.write(`  ${s.phase ?? 'running'}: ${s.description ?? ''}\n`);
+        } else if (type === 'token') {
+          process.stderr.write((data as { text?: string }).text ?? '');
+        } else if (type === 'result') {
+          process.stderr.write(`\n  Result: ${(data as { summary?: string }).summary ?? 'complete'}\n`);
+        } else if (type === 'error') {
+          process.stderr.write(`\n  Error: ${(data as { message?: string }).message ?? 'Unknown error'}\n`);
+        }
+      }
+    };
+
+    await client.run.subscribe(runId, onEvent);
+
+    const run = await client.run.get(runId);
+    const success = run.status === 'completed';
+
+    if (printMode) {
+      writeStdoutSummary(run, options);
+    } else {
+      logger.divider();
+      if (run.error) {
+        logger.error(run.error);
+      } else {
+        logger.success(run.result?.summary ?? 'Execution complete');
+      }
+      console.log('');
+    }
+
+    return {
+      success,
+      message: run.error ?? run.result?.summary ?? '',
+      data: { runId, status: run.status, result: run.result } as unknown as Record<string, unknown>,
+    };
+  } catch (e: any) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (printMode) process.stderr.write(`\n  Error: ${msg}\n`);
+    logger.error(msg);
+    return { success: false, message: msg, data: { runId } as unknown as Record<string, unknown> };
+  }
+}
+
+function writeStdoutSummary(
+  run: { runId: string; goal: string; status: string; result?: { summary?: string }; error?: string },
+  options: ExecuteCommandOptions | undefined,
+): void {
+  const stdout =
+    options?.writeStdout ??
+    ((text: string) => {
+      REAL_STDOUT_WRITE(text);
+    });
+  stdout(
+    `${run.status === 'completed' ? 'Execution complete' : 'Execution failed'}\n` +
+      `Run ID: ${run.runId}\n` +
+      `Summary: ${run.result?.summary ?? run.error ?? 'N/A'}\n`,
+  );
+}
+
+/** In-process JobLoop execution (original implementation, used as fallback). */
+async function executeCommandLocal(
+  goal: string,
+  askMode = false,
+  dryRun = false,
+  tuiPreference = false,
+  resume?: { sessionId?: string },
+  options?: ExecuteCommandOptions,
+  printMode = false,
+  fail?: (message: string) => CommandResult,
+): Promise<CommandResult> {
+  const localFail =
+    fail ??
+    ((message: string): CommandResult => {
+      if (printMode) process.stderr.write(`${message}\n`);
+      return { success: false, message };
+    });
+
   let resumeContext: ExecuteResumeContext | undefined;
   if (resume) {
     const store = new SessionStore(canonicalProjectKey(process.cwd()));
     const resolved = resolveExecuteResume(store, resume.sessionId);
     if (!resolved) {
-      return fail(
+      return localFail(
         resume.sessionId
           ? `No resumable checkpoint for session ${resume.sessionId} (missing or already completed).`
           : 'No resumable execution session found. Run a new execution first.',
@@ -387,7 +506,7 @@ export async function executeCommand(
     resumeContext = resolved;
     if (!goal) goal = JobLoop.loadStoredCheckpoint(store, resolved.sessionId)?.goal ?? '';
     if (!goal) {
-      return fail('Resumable session has no recorded goal. Start a new execution instead.');
+      return localFail('Resumable session has no recorded goal. Start a new execution instead.');
     }
   }
   if (!goal) {
@@ -435,4 +554,36 @@ export async function executeCommand(
     options?.agentPreset,
     options?.maxIterations,
   );
+}
+
+/** Server URL for the client-server connection. */
+function getServerUrl(): string {
+  return process.env.CODETHON_SERVER_URL ?? 'http://127.0.0.1:4096';
+}
+
+/** Ensure the background server is running, starting it if needed. Returns true when ready. */
+async function ensureServerRunning(): Promise<boolean> {
+  const status = serviceStatusCommand();
+  if (status.success && (status.data as { running?: boolean })?.running) {
+    return true;
+  }
+  if (isServiceDisabled()) {
+    logger.warn('Service auto-start is disabled. Run "ct service start" manually.');
+    return false;
+  }
+  const result = serviceStartCommand();
+  if (!result.success) {
+    logger.error('Failed to start the server. Run "ct service start" manually.');
+    return false;
+  }
+  // Wait briefly for the server to be ready.
+  for (let i = 0; i < 10; i++) {
+    await new Promise((r) => setTimeout(r, 300));
+    const s = serviceStatusCommand();
+    if (s.success && (s.data as { running?: boolean })?.running) {
+      return true;
+    }
+  }
+  logger.error('Server did not become ready in time. Run "ct service start" manually.');
+  return false;
 }
