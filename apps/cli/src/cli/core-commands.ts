@@ -43,6 +43,7 @@ export interface CoreCommandsDeps extends Pick<
   | 'executeCommand'
   | 'runCommand'
   | 'shellCommand'
+  | 'miniCommand'
   | 'doctorCommand'
   | 'explainCommand'
   | 'summarizeCommand'
@@ -80,6 +81,7 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
     executeCommand,
     runCommand,
     shellCommand,
+    miniCommand,
     doctorCommand,
     explainCommand,
     summarizeCommand,
@@ -343,6 +345,11 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
         return shellCommand(cmd, askMode, dryRun);
       }),
     );
+
+  program
+    .command('mini')
+    .description('Minimal scrollback REPL interface')
+    .action(() => runHandler(() => miniCommand()));
 
   program
     .command('doctor')

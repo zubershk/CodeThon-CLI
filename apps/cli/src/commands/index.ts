@@ -25,6 +25,7 @@ export { buildCommand } from './build';
 export { autofixCommand } from './autofix';
 export { runCommand } from './run';
 export { shellCommand } from './shell';
+export { miniCommand } from './mini';
 export { naturalLanguageCommand } from './nl';
 export { executeCommand } from './execute';
 export { replCommand } from './repl';

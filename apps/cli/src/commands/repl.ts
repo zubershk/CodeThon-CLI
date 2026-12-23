@@ -326,8 +326,6 @@ let suggestions: { cmd: string; desc: string; insert?: string }[] = [];
 let selectedSuggestion = -1;
 let scrollOffset = 0;
 let commandInFlight = false;
-let executionStartTime = 0;
-let executionTimer: ReturnType<typeof setInterval> | null = null;
 let suppressNextEmptySubmit = false;
 let suppressNextContextLine = false;
 let resizeHandlerBound = false;
@@ -491,10 +489,7 @@ const OLED = {
   },
 };
 
-// ── Spinner frames for live execution status (#286) ──
-const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠶', '⠷', '⠾', '⠿'];
-const SPINNER_INTERVAL_MS = 100;
-
+// ── Live execution status functions removed — server-based execution (#326) replaces spinners ──
 function fuzzyScore(input: string, target: string): number {
   const a = input.toLowerCase();
   const b = target.toLowerCase();
@@ -739,35 +734,6 @@ function completeLastPathWord(partial: string): string | null {
   }
   const { completed } = completePath(partial, entries);
   return completed && completed !== partial ? completed : null;
-}
-
-// ── Live execution status (#286) ──
-function startExecutionStatus(label: string): void {
-  executionStartTime = Date.now();
-  let frame = 0;
-  executionTimer = setInterval(() => {
-    if (!commandInFlight) {
-      stopExecutionStatus();
-      return;
-    }
-    const elapsed = Math.max(0, Date.now() - executionStartTime);
-    const seconds = Math.floor(elapsed / 1000);
-    const spin = SPINNER_FRAMES[frame++ % SPINNER_FRAMES.length];
-    const width = boxWidth(118);
-    const padded = label.length > width - 24 ? `${label.slice(0, width - 25)}…` : label;
-    const timeStr = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-    const spinStyled = chalk.hex(OLED.accent).bold(spin);
-    const labelStyled = chalk.hex(OLED.cyan)(padded);
-    const timeStyled = chalk.hex(OLED.dim)(`elapsed ${timeStr}`);
-    process.stdout.write(`\r  ${spinStyled} ${labelStyled} ${timeStyled}\n`);
-  }, SPINNER_INTERVAL_MS);
-}
-
-function stopExecutionStatus(): void {
-  if (executionTimer) {
-    clearInterval(executionTimer);
-    executionTimer = null;
-  }
 }
 
 // ── Server-based execution (#326) ──
@@ -1363,17 +1329,36 @@ async function simpleReplLoop(): Promise<void> {
 
     try {
       commandInFlight = true;
-      startExecutionStatus(trimmed);
-      await handleInput(trimmed);
+      await executeGoalViaServer(trimmed, (event) => {
+        const { type, data } = event;
+        if (type === 'status') {
+          const s = data as { phase?: string; description?: string; done?: boolean; error?: string };
+          const phase = s.phase ?? 'running';
+          const desc = s.description ?? '';
+          const done = s.done ?? false;
+          const err = s.error ?? '';
+          pushTrace(done ? (err ? 'error' : 'success') : 'command', `${phase}: ${desc}${err ? ` (${err})` : ''}`);
+        } else if (type === 'token') {
+          pushTrace('command', (data as { text?: string }).text ?? '');
+        } else if (type === 'result') {
+          const r = data as { success?: boolean; error?: string };
+          pushTrace(r.success ? 'success' : 'error', r.error ?? `${trimmed} completed`);
+        } else if (type === 'error') {
+          pushTrace('error', (data as { message?: string }).message ?? 'Unknown error');
+        } else if (type === 'start') {
+          pushTrace('system', `Server run started: ${(data as { goal?: string }).goal ?? ''}`);
+        }
+      });
     } catch (e: any) {
       if (e instanceof PromptCancelledError) {
         logger.warn('Cancelled.');
+        pushTrace('warning', `${trimmed} cancelled`);
       } else {
         const { formatApiError } = await import('../utils/api-error');
         logger.error(formatApiError(e));
+        pushTrace('error', `${trimmed} failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     } finally {
-      stopExecutionStatus();
       commandInFlight = false;
     }
   }
