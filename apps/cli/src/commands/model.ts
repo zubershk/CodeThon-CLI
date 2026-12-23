@@ -221,6 +221,85 @@ export async function modelListCommand(opts: { all?: boolean; refresh?: boolean 
   };
 }
 
+/**
+ * `ct models [provider]` (#335): list available models across providers
+ * in `provider/model` format. Filter by provider when specified. Shows
+ * context window, pricing, and recommended badges.
+ */
+export async function modelsListCommand(opts: { provider?: string; all?: boolean } = {}): Promise<CommandResult> {
+  const providerFilter = opts.provider;
+  const includeAll = opts.all ?? false;
+
+  // Gather models from curated registry + synced catalog.
+  const registryModels = AVAILABLE_MODELS.filter((m) => {
+    if (providerFilter && m.provider !== providerFilter) return false;
+    if (!includeAll && m.contextWindow === 0) return false; // skip non-chat models by default
+    return true;
+  });
+
+  const catalogModels = loadCatalogModels().filter((c) => {
+    if (providerFilter && c.provider !== providerFilter) return false;
+    if (!includeAll) return true; // catalog models are all chat models
+    return true;
+  });
+
+  // Group by provider.
+  const providers = [...new Set([...registryModels.map((m) => m.provider), ...catalogModels.map((c) => c.provider)])];
+  providers.sort((a, b) => {
+    const aIdx = PROVIDER_ORDER.indexOf(a as any);
+    const bIdx = PROVIDER_ORDER.indexOf(b as any);
+    if (aIdx === -1 && bIdx === -1) return a.localeCompare(b);
+    if (aIdx === -1) return 1;
+    if (bIdx === -1) return -1;
+    return aIdx - bIdx;
+  });
+
+  let total = 0;
+  for (const p of providers) {
+    const label = PROVIDER_LABELS[p] || p;
+    const hasKey = hasProviderCredential(p);
+    const keyIcon = hasKey ? chalk.hex('#82f7a6')('\u2713') : chalk.hex('#899691')('\u25CB');
+    logger.section(`${keyIcon} ${label}`);
+
+    const providerModels = [
+      ...registryModels.filter((m) => m.provider === p),
+      ...catalogModels.filter(
+        (c) => c.provider === p && !registryModels.some((m) => m.provider === c.provider && m.id === c.modelId),
+      ),
+    ];
+
+    for (const m of providerModels) {
+      const modelId = 'modelId' in m ? m.modelId : m.id;
+      const info = getModelInfo(p as any, modelId);
+      const ctx = info ? formatContextWindow(info.contextWindow) : '?';
+      const price = info?.pricing
+        ? info.pricing.input === 0 && info.pricing.output === 0
+          ? 'Free'
+          : `$${info.pricing.input}/${info.pricing.output}`
+        : '?';
+      const recommended = info?.recommended ? chalk.bgHex('#82f7a6').hex('#00110b')(' BEST ') : '';
+      console.log(
+        `  ${chalk.hex('#f7fff9').bold(`${p}/${modelId}`)}  ${chalk.hex('#899691')(`${ctx} ctx  ${price}`)} ${recommended}`,
+      );
+      total++;
+    }
+  }
+
+  logger.labelValue('Models', String(total));
+  if (providerFilter) {
+    logger.labelValue('Provider', providerFilter);
+  }
+  if (!includeAll) {
+    logger.info(`  ${chalk.hex('#899691')('(use --all to show non-chat models)')}`);
+  }
+
+  return {
+    success: true,
+    message: `${total} models across ${providers.length} provider(s)`,
+    data: { provider: providerFilter, models: total },
+  };
+}
+
 export async function modelCommand(
   opts: { sync?: boolean; force?: boolean; all?: boolean } = {},
 ): Promise<CommandResult> {

@@ -21,6 +21,7 @@ export interface CoreCommandsDeps extends Pick<
   | 'initCommand'
   | 'modelCommand'
   | 'modelListCommand'
+  | 'modelsListCommand'
   | 'configCommand'
   | 'roadmapCommand'
   | 'architectCommand'
@@ -59,6 +60,7 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
     initCommand,
     modelCommand,
     modelListCommand,
+    modelsListCommand,
     configCommand,
     roadmapCommand,
     architectCommand,
@@ -110,6 +112,15 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
         if (action === 'list') return modelListCommand({ all: opts?.all ?? false, refresh: opts?.refresh ?? false });
         return modelCommand({ all: opts?.all ?? false });
       }),
+    );
+
+  program
+    .command('models')
+    .description('List available models across providers in provider/model format')
+    .argument('[provider]', 'optional provider filter (e.g. nvidia, openai, anthropic)')
+    .option('--all', 'include non-chat models')
+    .action((provider?: string, opts?: { all?: boolean }) =>
+      runHandler(() => modelsListCommand({ provider, all: opts?.all ?? false })),
     );
 
   program

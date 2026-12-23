@@ -1,5 +1,5 @@
 export { initCommand } from './init';
-export { modelCommand, modelListCommand } from './model';
+export { modelCommand, modelListCommand, modelsListCommand } from './model';
 export { configCommand } from './config';
 export { planCommand } from './plan';
 export { roadmapCommand } from './roadmap';
