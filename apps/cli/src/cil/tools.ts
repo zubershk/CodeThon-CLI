@@ -117,6 +117,7 @@ import {
   type ToolDefinition as ProviderToolDefinition,
   type MessageImagePart,
 } from '../llm/providers/index';
+import type { Plugin } from './plugins';
 
 const REQUIRED_PARAMS: Record<string, string[]> = {
   read_file: ['path'],
@@ -407,6 +408,8 @@ export class ToolExecutor {
   private readonly getOrchestrator?: () => AgentOrchestrator;
   /** Background commands launched by this executor (#196), by commandId. */
   private readonly backgroundCommands = new Map<string, BackgroundCommandEntry>();
+  /** Plugins contributing tools + lifecycle hooks (#288). */
+  private readonly plugins: Plugin[];
 
   constructor(
     projectRoot: string,
@@ -420,6 +423,7 @@ export class ToolExecutor {
     taskStatusRunner?: TaskStatusRunner,
     onBackgroundCommandDone?: BackgroundCommandDoneHandler,
     getOrchestrator?: () => AgentOrchestrator,
+    plugins?: Plugin[],
   ) {
     this.projectRoot = path.resolve(projectRoot);
     this.askMode = askMode;
@@ -432,6 +436,7 @@ export class ToolExecutor {
     this.taskStatusRunner = taskStatusRunner;
     this.onBackgroundCommandDone = onBackgroundCommandDone;
     this.getOrchestrator = getOrchestrator;
+    this.plugins = plugins ?? [];
   }
 
   /** Supervisor for this run, or undefined when the loop has none (#220). */
@@ -614,26 +619,61 @@ export class ToolExecutor {
           error: `${call.tool} denied: agent is in plan (read-only) mode`,
         };
       }
-      const handler = this.handlers()[call.tool];
-      if (!handler) {
-        // Dynamic MCP tools (#122): namespaced mcp_<server>_<tool>,
-        // dispatched through the manager (per-server permission +
-        // ApprovalPort enforced there).
-        if (this.mcpManager && call.tool.startsWith('mcp_')) {
-          const outcome = await this.mcpManager.call(call.tool, call.args ?? {}, call.id, this.abortSignal);
-          return {
-            id: call.id,
-            tool: call.tool,
-            output: outcome.output,
-            ...(outcome.error ? { error: outcome.error } : {}),
-          };
+      // #288: plugin before-tool hooks — first skip wins.
+      for (const plugin of this.plugins) {
+        if (plugin.enabled === false) continue;
+        const verdict = await plugin.hooks?.beforeToolExecute?.(call);
+        if (verdict?.skip) {
+          return (
+            verdict.result ?? { id: call.id, tool: call.tool, output: '', error: `plugin ${plugin.name} skipped tool` }
+          );
         }
-        return { id: call.id, tool: call.tool, output: '', error: `Unknown tool: ${call.tool}` };
       }
-      return await handler(call);
+
+      // Plugin-provided tools override built-ins (#288).
+      let handler =
+        this.plugins.find((p) => p.enabled !== false && p.tools?.[call.tool])?.tools?.[call.tool] ??
+        this.handlers()[call.tool];
+      if (handler) {
+        return await this.applyAfterHooks(call, await handler(call));
+      }
+
+      // Dynamic MCP tools (#122): namespaced mcp_<server>_<tool>,
+      // dispatched through the manager (per-server permission +
+      // ApprovalPort enforced there).
+      if (this.mcpManager && call.tool.startsWith('mcp_')) {
+        const outcome = await this.mcpManager.call(call.tool, call.args ?? {}, call.id, this.abortSignal);
+        return await this.applyAfterHooks(call, {
+          id: call.id,
+          tool: call.tool,
+          output: outcome.output,
+          ...(outcome.error ? { error: outcome.error } : {}),
+        });
+      }
+      return await this.applyAfterHooks(call, {
+        id: call.id,
+        tool: call.tool,
+        output: '',
+        error: `Unknown tool: ${call.tool}`,
+      });
     } catch (e: any) {
       return { id: call.id, tool: call.tool, output: '', error: e.message };
     }
+  }
+
+  /** Run plugin after-tool hooks in reverse registration order. (#288) */
+  private async applyAfterHooks(call: ToolCall, result: ToolResult): Promise<ToolResult> {
+    for (let i = this.plugins.length - 1; i >= 0; i--) {
+      const plugin = this.plugins[i];
+      if (plugin.enabled === false) continue;
+      result = (await plugin.hooks?.afterToolExecute?.(call, result)) ?? result;
+    }
+    return result;
+  }
+
+  /** Replace the plugin set (used by the host after async plugin load). (#288) */
+  setPlugins(plugins: Plugin[]): void {
+    this.plugins.splice(0, this.plugins.length, ...plugins);
   }
 
   getProjectRoot(): string {

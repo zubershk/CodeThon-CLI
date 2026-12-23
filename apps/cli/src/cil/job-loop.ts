@@ -14,6 +14,7 @@ import {
   type TaskRequest,
   type TaskStatusRequest,
 } from './tools';
+import { loadProjectPlugins } from './plugins';
 import { McpToolManager } from '../mcp/mcp-manager';
 import type { McpServerConfig } from '../mcp/mcp-config';
 import { discoverAgentPresets, parseModelRef, type AgentPreset } from '../agents/agent-presets';
@@ -609,6 +610,10 @@ export class JobLoop {
     );
     // Plan mode (#198): a read-only preset constrains this loop's executor.
     if (options.agentPreset?.readonly) this.executor.readOnly = true;
+    // #288: plugins load async and are applied to the executor once resolved.
+    void loadProjectPlugins(this.projectRoot).then((plugins) => {
+      this.executor.setPlugins(plugins);
+    });
     if (options.agentPreset?.systemPrompt && !this.injectedExecutionContext) {
       this.injectedExecutionContext = options.agentPreset.systemPrompt;
     }

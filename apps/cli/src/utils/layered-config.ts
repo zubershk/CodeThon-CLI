@@ -29,6 +29,8 @@ export interface LayeredConfig {
   theme?: string;
   /** Per-tool permissions (#284): raw section, validated by utils/approval-rules. */
   permissions?: unknown;
+  /** Plugins (#288): raw list of {name, path, enabled}; validated/loaded by cil/plugins. */
+  plugins?: unknown;
   [key: string]: unknown;
 }
 
