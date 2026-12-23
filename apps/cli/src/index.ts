@@ -84,6 +84,7 @@ import { registerAuthCommands } from './cli/auth-commands';
 import { registerInspectCommands } from './cli/inspect-commands';
 import { registerCoreCommands } from './cli/core-commands';
 import { setTerminalTitle } from './ui/terminal-title';
+import { serviceCommand } from './commands/service';
 
 // Lazy prompt/config loading (startup performance): inquirer (via prompt)
 // and conf (via config) cost hundreds of ms to initialize; --version,
@@ -349,6 +350,18 @@ registerAuthCommands(program, {
   authRemoveCommand,
   authLogoutCommand,
 });
+
+program
+  .command('service')
+  .description('Manage the background HTTP server')
+  .argument('[sub]', 'subcommand: start | stop | status | set disabled <true|false>')
+  .argument('[args...]', 'arguments for the subcommand')
+  .action(async (sub: string | undefined, args: string[]) => {
+    const result = await serviceCommand(
+      [sub, ...(args || [])].filter((a): a is string => typeof a === 'string' && a.length > 0),
+    );
+    if (!result.success) process.exitCode = 1;
+  });
 
 // Override unknown command behavior
 program.exitOverride();

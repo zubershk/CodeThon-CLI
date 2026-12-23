@@ -383,3 +383,19 @@ export async function startServer(port = 0, host = '127.0.0.1'): Promise<ServerH
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
+
+/** `ct serve` — entry point for the background service process. */
+export async function serveCommand(port = DEFAULT_SERVICE_PORT): Promise<void> {
+  const { server, port: actualPort } = await startServer(port);
+  // Print the port to stdout so the service launcher can capture it.
+  process.stdout.write(`PORT:${actualPort}\n`);
+
+  // Keep the process alive until killed.
+  const shutdown = () => {
+    server.close(() => process.exit(0));
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+}
+
+const DEFAULT_SERVICE_PORT = 4096;
