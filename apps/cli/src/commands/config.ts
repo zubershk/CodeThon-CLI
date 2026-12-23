@@ -4,7 +4,7 @@ import type { CommandResult } from '@codethon/shared-types';
 import { logger } from '../utils';
 import { findLayeredConfigFiles, loadLayeredConfig, parseJsonc, stripJsonc } from '../utils/layered-config';
 import { getCodeThonHome } from '../utils/home';
-import { validateProviderConfig } from '../utils/config';
+import { getLLMConfig, setLLMConfig, validateProviderConfig } from '../utils/config';
 import { writeFileAtomic } from '../utils/file-utils';
 
 /**
@@ -96,6 +96,25 @@ export function validateConfigKey(key: string, value: unknown): string | null {
       (Array.isArray(value) && value.every(isRecord));
     return ok ? null : 'permission values must be allow | ask | deny or a pattern object';
   }
+  // LLM config keys (#289): mirrored into the Conf store by configSetCommand.
+  if (key === 'llm.provider') {
+    const valid = ['nvidia', 'openai', 'anthropic', 'groq', 'deepseek', 'together', 'ollama', 'local-server'];
+    return valid.includes(value as string) ? null : `llm.provider must be one of ${valid.join(', ')}`;
+  }
+  if (key === 'llm.model')
+    return typeof value === 'string' && value.length > 0 ? null : 'llm.model must be a non-empty string';
+  if (key === 'llm.baseURL') return typeof value === 'string' ? null : 'llm.baseURL must be a string';
+  if (key === 'llm.temperature') {
+    return typeof value === 'number' && value >= 0 && value <= 2
+      ? null
+      : 'llm.temperature must be a number between 0 and 2';
+  }
+  if (key === 'llm.maxTokens') {
+    return typeof value === 'number' && value >= 1 && value <= 1_000_000
+      ? null
+      : 'llm.maxTokens must be a number between 1 and 1000000';
+  }
+  if (key.startsWith('llm.')) return null; // future LLM keys are allowed by design
   return null;
 }
 
@@ -107,6 +126,19 @@ export function configGetCommand(key: string | undefined, opts: ConfigCommandOpt
     for (const s of sources) logger.info(`  ${s}`);
   }
   if (key) {
+    // LLM config keys live in the Conf store (#289): read them live so
+    // `ct config get llm.provider` reflects what the wizards would see.
+    if (key.startsWith('llm.')) {
+      const live = getLLMConfig();
+      const llmKey = key.slice(4);
+      const value = (live as unknown as Record<string, unknown>)[llmKey];
+      if (value === undefined) {
+        logger.warn(`Not set: ${key}`);
+        return { success: false, message: `Not set: ${key}` };
+      }
+      logger.info(typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+      return { success: true, message: key, data: { key, value, source: 'conf-store' } };
+    }
     const value = dottedGet(config, key);
     if (value === undefined) {
       logger.warn(`Not set: ${key}`);
@@ -156,7 +188,20 @@ export function configSetCommand(key: string, raw: string, opts: ConfigCommandOp
   dottedSet(existing, key, value);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   writeFileAtomic(file, JSON.stringify(existing, null, 2) + '\n');
-  logger.success(`Set ${key} = ${JSON.stringify(value)} in ${file}`);
+
+  // LLM config keys are also mirrored into the Conf store (#289) so that
+  // `ct config set llm.provider nvidia` takes effect immediately for the
+  // wizards and `getLLMConfig()`.
+  let confNote = '';
+  if (key.startsWith('llm.')) {
+    const live = getLLMConfig();
+    const current = { ...live };
+    (current as unknown as Record<string, unknown>)[key.slice(4)] = value;
+    const { apiKey: _, ...safe } = current;
+    setLLMConfig(safe);
+    confNote = ' (also written to the LLM config store)';
+  }
+  logger.success(`Set ${key} = ${JSON.stringify(value)} in ${file}${confNote}`);
 
   // Report the merged value: a nearer layer may shadow what we wrote.
   const effective = dottedGet(loadLayeredConfig({ cwd, homeDir }).config, key);
@@ -188,11 +233,19 @@ export function configValidateCommand(opts: ConfigCommandOptions = {}): CommandR
       problems.push(`${file}: top level must be an object`);
       continue;
     }
+    const llmSection = isRecord(parsed.llm) ? parsed.llm : {};
     const entries: [string, unknown][] = [
       ['theme', parsed.theme],
       ['compaction.bufferPercent', sectionValue(parsed.compaction, 'bufferPercent')],
       ['toolOutput.maxChars', sectionValue(parsed.toolOutput, 'maxChars')],
       ['permissions', parsed.permissions],
+      // LLM keys are stored in the Conf store, but validate their shape
+      // if they appear in a layered file (#289).
+      ['llm.provider', llmSection.provider],
+      ['llm.model', llmSection.model],
+      ['llm.baseURL', llmSection.baseURL],
+      ['llm.temperature', llmSection.temperature],
+      ['llm.maxTokens', llmSection.maxTokens],
     ];
     for (const [key, value] of entries) {
       if (value === undefined) continue;
