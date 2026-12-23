@@ -1,5 +1,5 @@
 import fs from 'fs';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import type { CommandResult } from '@codethon/shared-types';
 import { logger } from '../utils';
 import { createSnapshot, getSnapshot } from '../storage/db';
@@ -19,7 +19,7 @@ export interface SnapshotEntry {
   sessionId: string;
   seq: number;
   filePath: string;
-  content: string;
+  content: string | null;
   createdAt: string;
 }
 
@@ -41,8 +41,11 @@ function getState(sessionId: string): UndoRedoState {
   return state;
 }
 
-function hashContent(content: string): string {
-  return createHash('sha256').update(content).digest('hex').slice(0, 16);
+function hashContent(content: string | null): string {
+  return createHash('sha256')
+    .update(content ?? '')
+    .digest('hex')
+    .slice(0, 16);
 }
 
 /** Capture a snapshot of a file before it's written. Returns the snapshot ID. */
@@ -54,7 +57,7 @@ export async function captureSnapshot(
   const state = getState(sessionId);
   state.currentSeq++;
 
-  const snapshotId = `snap_${Date.now()}_${hashContent(filePath + content)}`;
+  const snapshotId = `snap_${randomUUID()}_${hashContent(content)}`;
 
   try {
     createSnapshot({
@@ -62,7 +65,7 @@ export async function captureSnapshot(
       sessionId,
       seq: state.currentSeq,
       filePath,
-      content: content ?? '',
+      content,
       createdAt: new Date().toISOString(),
     });
   } catch {
@@ -99,13 +102,28 @@ export async function undoSnapshot(sessionId: string): Promise<CommandResult> {
   state.redoStack.push(snapshotId);
 
   try {
-    fs.writeFileSync(snapshot.filePath, snapshot.content, 'utf-8');
-    logger.success(`Restored ${snapshot.filePath}`);
-    return {
-      success: true,
-      message: `Restored ${snapshot.filePath}`,
-      data: { filePath: snapshot.filePath, snapshotId },
-    };
+    if (snapshot.content === null) {
+      // File was created by this write - undo means deleting it
+      try {
+        fs.unlinkSync(snapshot.filePath);
+      } catch {
+        // File may not exist, that's fine for undo
+      }
+      logger.success(`Deleted ${snapshot.filePath} (undid creation)`);
+      return {
+        success: true,
+        message: `Deleted ${snapshot.filePath}`,
+        data: { filePath: snapshot.filePath, snapshotId },
+      };
+    } else {
+      fs.writeFileSync(snapshot.filePath, snapshot.content, 'utf-8');
+      logger.success(`Restored ${snapshot.filePath}`);
+      return {
+        success: true,
+        message: `Restored ${snapshot.filePath}`,
+        data: { filePath: snapshot.filePath, snapshotId },
+      };
+    }
   } catch (e: any) {
     // Put it back on the undo stack on failure.
     state.undoStack.push(snapshotId);
@@ -134,13 +152,24 @@ export async function redoSnapshot(sessionId: string): Promise<CommandResult> {
   state.undoStack.push(snapshotId);
 
   try {
-    fs.writeFileSync(snapshot.filePath, snapshot.content, 'utf-8');
-    logger.success(`Re-applied ${snapshot.filePath}`);
-    return {
-      success: true,
-      message: `Re-applied ${snapshot.filePath}`,
-      data: { filePath: snapshot.filePath, snapshotId },
-    };
+    if (snapshot.content === null) {
+      // File was deleted by undo - redo means recreating it
+      fs.writeFileSync(snapshot.filePath, '', 'utf-8');
+      logger.success(`Re-created ${snapshot.filePath}`);
+      return {
+        success: true,
+        message: `Re-created ${snapshot.filePath}`,
+        data: { filePath: snapshot.filePath, snapshotId },
+      };
+    } else {
+      fs.writeFileSync(snapshot.filePath, snapshot.content, 'utf-8');
+      logger.success(`Re-applied ${snapshot.filePath}`);
+      return {
+        success: true,
+        message: `Re-applied ${snapshot.filePath}`,
+        data: { filePath: snapshot.filePath, snapshotId },
+      };
+    }
   } catch (e: any) {
     // Put it back on the redo stack on failure.
     state.redoStack.push(snapshotId);

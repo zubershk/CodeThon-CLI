@@ -1,6 +1,8 @@
 import http from 'node:http';
 import { JobLoop, type JobResult, type JobStatus } from './cil/job-loop';
 import { AgentOrchestrator, augmentPromptWithDependencies } from './cil/agent-orchestrator';
+import { createDefaultApprovalPort } from './utils/approval-rules';
+import type { AgentPreset } from './agents/agent-presets';
 
 export interface ServerHandle {
   server: http.Server;
@@ -166,10 +168,35 @@ export function createServer() {
       };
       runs.set(runId, entry);
 
+      // Extract execution options from request body.
+      const askMode = body && typeof body.askMode === 'boolean' ? body.askMode : false;
+      const dryRun = body && typeof body.dryRun === 'boolean' ? body.dryRun : false;
+      const maxIterations = body && typeof body.maxIterations === 'number' ? body.maxIterations : 40;
+      const modelOverride =
+        body && body.modelOverride && typeof body.modelOverride === 'object'
+          ? (body.modelOverride as { provider: string; modelId: string })
+          : undefined;
+      const agentPreset =
+        body && body.agentPreset && typeof body.agentPreset === 'object'
+          ? (body.agentPreset as unknown as AgentPreset)
+          : undefined;
+
       // Fire the JobLoop in the background; clients poll /runs/:id or
       // subscribe to /events/:id for live updates. The server core owns
       // the loop lifecycle — the REPL/TUI is a thin client.
-      const loop = new JobLoop(process.cwd(), 40, false, false, false, {}, {});
+      const loop = new JobLoop(
+        process.cwd(),
+        maxIterations,
+        askMode,
+        dryRun,
+        false,
+        {},
+        {
+          approvalPort: createDefaultApprovalPort(process.cwd()),
+          modelOverride,
+          agentPreset,
+        },
+      );
       entry.loop = loop;
 
       void loop
@@ -384,8 +411,10 @@ export async function startServer(port = 0, host = '127.0.0.1'): Promise<ServerH
   };
 }
 
+const DEFAULT_SERVICE_PORT = 4096;
+
 /** `ct serve` — entry point for the background service process. */
-export async function serveCommand(port = DEFAULT_SERVICE_PORT): Promise<void> {
+export async function serveCommand(port: number = DEFAULT_SERVICE_PORT): Promise<void> {
   const { server, port: actualPort } = await startServer(port);
   // Print the port to stdout so the service launcher can capture it.
   process.stdout.write(`PORT:${actualPort}\n`);
@@ -397,5 +426,3 @@ export async function serveCommand(port = DEFAULT_SERVICE_PORT): Promise<void> {
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
 }
-
-const DEFAULT_SERVICE_PORT = 4096;

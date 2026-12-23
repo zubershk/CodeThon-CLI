@@ -1,6 +1,7 @@
 import type { CommandResult } from '@codethon/shared-types';
 import { logger } from '../utils';
 import { requireApproval } from '../utils/approval';
+import { canonicalProjectKey } from '../utils/config';
 import { undoSnapshot, redoSnapshot, getUndoRedoStatus } from '../snapshots/snapshot-manager';
 
 interface GuardOptions {
@@ -15,7 +16,7 @@ interface GuardOptions {
  * --ask gates the apply.
  */
 async function runUndoRedo(kind: 'undo' | 'redo', options: GuardOptions): Promise<CommandResult> {
-  const sessionId = process.env.CODETHON_SESSION_ID ?? 'default';
+  const sessionId = process.env.CODETHON_SESSION_ID ?? canonicalProjectKey(process.cwd());
 
   if (kind === 'undo') {
     const status = getUndoRedoStatus(sessionId);

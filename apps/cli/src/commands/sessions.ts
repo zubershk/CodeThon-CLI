@@ -2,6 +2,7 @@ import path from 'path';
 import type { CommandResult } from '@codethon/shared-types';
 import { SessionStore } from '../sessions/session-store';
 import { buildTranscript, formatTranscript, type TranscriptFormat } from '../sessions/transcript-export';
+import { createSession, type SessionRow } from '../storage/db';
 import { writeFileAtomic } from '../utils/file-utils';
 import { logger } from '../utils';
 
@@ -161,9 +162,9 @@ async function sessionsResumeCommand(sessionId: string): Promise<CommandResult> 
     return { success: false, message: `Session not found: ${sessionId}` };
   }
   store.updateMeta(sessionId, { status: 'open' });
-  logger.success(`Resuming session ${sessionId}`);
+  logger.success(`Session ${sessionId} marked as resumed`);
   logger.info(`Run: ct --resume ${sessionId}`);
-  return { success: true, message: `Resumed session ${sessionId}`, data: { sessionId, status: 'open' } };
+  return { success: true, message: `Session ${sessionId} marked as resumed`, data: { sessionId, status: 'open' } };
 }
 
 async function sessionsForkCommand(forkSpec: string): Promise<CommandResult> {
@@ -175,8 +176,20 @@ async function sessionsForkCommand(forkSpec: string): Promise<CommandResult> {
     return { success: false, message: `Session not found: ${sessionId}` };
   }
   const newSessionId = `fork-${Date.now()}`;
+  // Create a new session record that references the forked session
+  const newSession: SessionRow = {
+    sessionId: newSessionId,
+    projectKey: loaded.meta.projectKey,
+    kind: 'execute',
+    title: `Fork of ${loaded.meta.title ?? sessionId}`,
+    status: 'open',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    lastSeq: loaded.meta.lastSeq,
+  };
+  createSession(newSession);
   logger.success(`Forked session ${sessionId} → ${newSessionId}${uptoSeq ? ` at seq ${uptoSeq}` : ''}`);
-  logger.info(`Run: ct --fork ${forkSpec}`);
+  logger.info(`Run: ct --resume ${newSessionId}`);
   return {
     success: true,
     message: `Forked session ${sessionId}`,

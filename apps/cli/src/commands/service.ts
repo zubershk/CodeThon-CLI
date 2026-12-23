@@ -51,7 +51,14 @@ function findServerBinary(): string {
       /* ignore */
     }
   }
-  // Fall back: the dist entry should exist after build
+  // Fall back: try to find any dist entry point
+  const distDir = path.join(__dirname, '..', '..', 'dist');
+  if (fs.existsSync(distDir)) {
+    const entries = fs.readdirSync(distDir);
+    const indexEntry = entries.find((e) => e.startsWith('index') && e.endsWith('.js'));
+    if (indexEntry) return path.join(distDir, indexEntry);
+  }
+  // Last resort: return the expected path, caller will handle the error
   return path.join(__dirname, '..', '..', 'dist', 'index.js');
 }
 
@@ -60,7 +67,7 @@ export interface ServiceCommandOptions {
   homeDir?: string;
 }
 
-export function serviceStartCommand(_opts: ServiceCommandOptions = {}): CommandResult {
+export async function serviceStartCommand(_opts: ServiceCommandOptions = {}): Promise<CommandResult> {
   const existing = readServiceInfo();
   if (existing && isProcessAlive(existing.pid)) {
     logger.info(`Service already running (PID ${existing.pid}, port ${existing.port})`);
@@ -96,17 +103,17 @@ export function serviceStartCommand(_opts: ServiceCommandOptions = {}): CommandR
     portResolve(-1);
   }, 5000);
 
-  portPromise.then((port) => {
-    clearTimeout(timeout);
-    if (port > 0) {
-      writeServiceInfo({ pid: child.pid!, port, startedAt: new Date().toISOString() });
-      logger.success(`Service started (PID ${child.pid}, port ${port})`);
-    } else {
-      logger.error('Service failed to start: no port received');
-    }
-  });
+  const port = await portPromise;
+  clearTimeout(timeout);
 
-  return { success: true, message: 'Service starting', data: { pid: child.pid } };
+  if (port > 0) {
+    writeServiceInfo({ pid: child.pid!, port, startedAt: new Date().toISOString() });
+    logger.success(`Service started (PID ${child.pid}, port ${port})`);
+    return { success: true, message: 'Service started', data: { pid: child.pid, port } };
+  } else {
+    logger.error('Service failed to start: no port received');
+    return { success: false, message: 'Service failed to start: no port received' };
+  }
 }
 
 export function serviceStopCommand(): CommandResult {

@@ -408,7 +408,15 @@ async function tryServerExecute(
   let runId = '';
 
   try {
-    const started = await client.run.execute(goal);
+    const started = await client.run.execute(goal.trim(), {
+      askMode,
+      dryRun,
+      maxIterations: options?.maxIterations,
+      modelOverride: options?.modelOverride,
+      agentPreset: options?.agentPreset,
+      executionContext: options?.executionContext,
+      resume: resume?.sessionId ? { sessionId: resume.sessionId } : undefined,
+    });
     runId = started.runId;
 
     // Print mode: stream events to stderr.
@@ -571,14 +579,18 @@ async function ensureServerRunning(): Promise<boolean> {
     logger.warn('Service auto-start is disabled. Run "ct service start" manually.');
     return false;
   }
-  const result = serviceStartCommand();
+  // Don't auto-start in test environments.
+  if (process.env.NODE_ENV === 'test' || process.env.CODETHON_TEST === '1') {
+    return false;
+  }
+  const result = await serviceStartCommand();
   if (!result.success) {
     logger.error('Failed to start the server. Run "ct service start" manually.');
     return false;
   }
   // Wait briefly for the server to be ready.
-  for (let i = 0; i < 10; i++) {
-    await new Promise((r) => setTimeout(r, 300));
+  for (let i = 0; i < 5; i++) {
+    await new Promise((r) => setTimeout(r, 200));
     const s = serviceStatusCommand();
     if (s.success && (s.data as { running?: boolean })?.running) {
       return true;

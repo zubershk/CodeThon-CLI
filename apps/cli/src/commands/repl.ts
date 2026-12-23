@@ -752,14 +752,18 @@ async function ensureServerRunning(): Promise<boolean> {
     logger.warn('Service auto-start is disabled. Run "ct service start" manually.');
     return false;
   }
-  const result = serviceStartCommand();
+  // Don't auto-start in test environments.
+  if (process.env.NODE_ENV === 'test' || process.env.CODETHON_TEST === '1') {
+    return false;
+  }
+  const result = await serviceStartCommand();
   if (!result.success) {
     logger.error('Failed to start the server. Run "ct service start" manually.');
     return false;
   }
   // Wait briefly for the server to be ready.
-  for (let i = 0; i < 10; i++) {
-    await new Promise((r) => setTimeout(r, 300));
+  for (let i = 0; i < 5; i++) {
+    await new Promise((r) => setTimeout(r, 200));
     const s = serviceStatusCommand();
     if (s.success && (s.data as { running?: boolean })?.running) {
       return true;
@@ -1151,7 +1155,7 @@ async function handleInput(input: string): Promise<void> {
       else if (subCmd === 'autofix') await invokeHandler(autofixCommand, [askMode, dryRunMode]);
       else if (subCmd === 'execute' || subCmd === 'auto')
         await invokeHandler(executeCommand, [rp.slice(1).join(' '), askMode, dryRunMode]);
-      else if (subCmd === 'run') await invokeHandler(runCommand, [rp.slice(1), askMode]);
+      else if (subCmd === 'run') await invokeHandler(runCommand, [rp.slice(1).join(' '), askMode]);
       else if (subCmd === 'auth') await invokeHandler(handleAuth, [rp.slice(1)]);
       else if (subCmd === 'plan' || subCmd === 'explain') await invokeHandler(entry.fn, [rp.slice(1).join(' ')]);
       else await invokeHandler(entry.fn, rp.slice(1));

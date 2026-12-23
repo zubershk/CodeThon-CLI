@@ -24,14 +24,18 @@ async function ensureServerRunning(): Promise<boolean> {
     logger.warn('Service auto-start is disabled. Run "ct service start" manually.');
     return false;
   }
-  const result = serviceStartCommand();
+  // Don't auto-start in test environments.
+  if (process.env.NODE_ENV === 'test' || process.env.CODETHON_TEST === '1') {
+    return false;
+  }
+  const result = await serviceStartCommand();
   if (!result.success) {
     logger.error('Failed to start the server. Run "ct service start" manually.');
     return false;
   }
   // Wait briefly for the server to be ready.
-  for (let i = 0; i < 10; i++) {
-    await new Promise((r) => setTimeout(r, 300));
+  for (let i = 0; i < 5; i++) {
+    await new Promise((r) => setTimeout(r, 200));
     const s = serviceStatusCommand();
     if (s.success && (s.data as { running?: boolean })?.running) {
       return true;
@@ -41,7 +45,18 @@ async function ensureServerRunning(): Promise<boolean> {
   return false;
 }
 
-export async function runCommand(goal: string, opts: { stream?: boolean } = {}): Promise<CommandResult> {
+export interface RunOptions {
+  stream?: boolean;
+  askMode?: boolean;
+  dryRun?: boolean;
+  maxIterations?: number;
+  modelOverride?: { provider: string; modelId: string };
+  agentPreset?: { name: string; model?: string; systemPrompt?: string };
+  executionContext?: string;
+  resume?: { sessionId?: string };
+}
+
+export async function runCommand(goal: string, opts: RunOptions = {}): Promise<CommandResult> {
   if (!goal || !goal.trim()) {
     logger.warn('Usage: ct run <goal>');
     return { success: false, message: 'Missing goal' };
@@ -56,7 +71,7 @@ export async function runCommand(goal: string, opts: { stream?: boolean } = {}):
   let runId = '';
 
   try {
-    const started = await client.run.execute(goal.trim());
+    const started = await client.run.execute(goal.trim(), opts);
     runId = started.runId;
 
     if (opts.stream) {
