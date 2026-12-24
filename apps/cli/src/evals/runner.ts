@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EVAL_TASKS } from './tasks';
 import { gradeTask, gradeTranscript } from './grade';
+import { writeFile } from '../utils/file-utils';
 import type { EvalExecutor, EvalReport, EvalTask, TaskAggregate, TrialReport } from './types';
 
 export interface RunEvalSuiteOptions {
@@ -26,8 +27,7 @@ export interface RunEvalSuiteOptions {
 function writeSetup(workdir: string, task: EvalTask): void {
   for (const [rel, content] of Object.entries(task.setup ?? {})) {
     const dest = path.join(workdir, rel);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, content);
+    writeFile(dest, content);
   }
 }
 

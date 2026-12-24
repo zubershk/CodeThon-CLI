@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import fs from 'node:fs';
 import path from 'node:path';
+import { readFile } from '../utils/file-utils';
 import type { CheckOutcome, EvalCheck, EvalTask, TranscriptGrade } from './types';
 
 function normalizeNewlines(text: string): string {
@@ -8,11 +8,7 @@ function normalizeNewlines(text: string): string {
 }
 
 function readWorkFile(workdir: string, rel: string): string | null {
-  try {
-    return fs.readFileSync(path.join(workdir, rel), 'utf-8');
-  } catch {
-    return null;
-  }
+  return readFile(path.join(workdir, rel));
 }
 
 function gradeCommand(workdir: string, check: Extract<EvalCheck, { type: 'commandSucceeds' }>): CheckOutcome {
@@ -34,11 +30,11 @@ function gradeCommand(workdir: string, check: Extract<EvalCheck, { type: 'comman
 export function gradeCheck(workdir: string, check: EvalCheck): CheckOutcome {
   switch (check.type) {
     case 'fileExists': {
-      const ok = fs.existsSync(path.join(workdir, check.path));
+      const ok = readFile(path.join(workdir, check.path)) !== null;
       return { check, passed: ok, detail: ok ? 'exists' : `missing ${check.path}` };
     }
     case 'fileMissing': {
-      const ok = !fs.existsSync(path.join(workdir, check.path));
+      const ok = readFile(path.join(workdir, check.path)) === null;
       return { check, passed: ok, detail: ok ? 'absent' : `unexpected ${check.path}` };
     }
     case 'fileEquals': {
