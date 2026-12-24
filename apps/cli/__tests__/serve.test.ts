@@ -50,6 +50,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { startServer } from '../src/server';
+import { canonicalProjectKey } from '../src/utils/config';
+import { SessionStore } from '../src/sessions/session-store';
 
 /**
  * Standalone HTTP server (#203): /health, POST /execute (run-based),
@@ -110,6 +112,106 @@ describe('serve server (#203)', () => {
       if (status === 'completed' || status === 'failed') break;
     }
     expect(status).toBe('completed');
+  });
+
+  it('POST /execute rejects a malformed resume request', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ goal: 'resume please', resume: { sessionId: 42 } }),
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toContain('resume.sessionId');
+  });
+
+  it('POST /execute rejects malformed execution options', async () => {
+    const before = (await (await fetch(`http://127.0.0.1:${port}/runs`)).json()) as { count: number };
+    const res = await fetch(`http://127.0.0.1:${port}/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ goal: 'bad options', modelOverride: { provider: 'openai' } }),
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toContain('modelOverride');
+    const after = (await (await fetch(`http://127.0.0.1:${port}/runs`)).json()) as { count: number };
+    expect(after.count).toBe(before.count);
+  });
+
+  it('POST /execute returns 404 for an unknown resume session', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ goal: 'resume please', resume: { sessionId: 'no-such-session' } }),
+    });
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: string }).error).toContain('No resumable checkpoint');
+  });
+
+  it('POST /execute resumes a stored checkpoint when goal is omitted', async () => {
+    const previousHome = process.env.CODETHON_HOME;
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codethon-serve-resume-home-'));
+    process.env.CODETHON_HOME = home;
+    try {
+      const store = new SessionStore(canonicalProjectKey(process.cwd()));
+      const meta = store.createSession({ kind: 'run', title: 'resume me' });
+      store.appendRecord(meta.sessionId, 'checkpoint', {
+        source: 'jobloop',
+        conversation: [{ role: 'user', content: 'previous work' }],
+        iteration: 1,
+        goal: 'resumed goal',
+        projectContext: '',
+        startTime: Date.now(),
+        snapshot: { artifacts: [], checks: [], errors: [], toolCount: 0 },
+      });
+
+      mockState.turns = [{ content: 'DONE: resumed goal', usage: U }];
+      const res = await fetch(`http://127.0.0.1:${port}/execute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resume: { sessionId: meta.sessionId } }),
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { runId: string; status: string };
+      expect(body.status).toBe('running');
+
+      let status = '';
+      let goal = '';
+      for (let i = 0; i < 50; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        const s = await fetch(`http://127.0.0.1:${port}/runs/${body.runId}`);
+        const sj = (await s.json()) as { status: string; goal: string };
+        status = sj.status;
+        goal = sj.goal;
+        if (status === 'completed' || status === 'failed') break;
+      }
+      expect(goal).toBe('resumed goal');
+      expect(status).toBe('completed');
+      expect(mockState.captured.flat().join('\n')).toContain('previous work');
+
+      // resume:{} with no goal finds the latest resumable checkpoint.
+      mockState.turns = [{ content: 'DONE: resumed goal again', usage: U }];
+      const latestRes = await fetch(`http://127.0.0.1:${port}/execute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resume: {} }),
+      });
+      expect(latestRes.status).toBe(200);
+      const latestBody = (await latestRes.json()) as { runId: string };
+      let latestStatus = '';
+      for (let i = 0; i < 50; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        const s = await fetch(`http://127.0.0.1:${port}/runs/${latestBody.runId}`);
+        const sj = (await s.json()) as { status: string; goal: string };
+        latestStatus = sj.status;
+        expect(sj.goal).toBe('resumed goal');
+        if (latestStatus === 'completed' || latestStatus === 'failed') break;
+      }
+      expect(latestStatus).toBe('completed');
+    } finally {
+      if (previousHome === undefined) delete process.env.CODETHON_HOME;
+      else process.env.CODETHON_HOME = previousHome;
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it('GET /events/:runId streams SSE events', async () => {

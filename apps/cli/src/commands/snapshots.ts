@@ -10,7 +10,7 @@ interface GuardOptions {
 }
 
 /**
- * `/undo` + `/redo` (#334): SQLite-backed file-level rollback for the
+ * `/undo` + `/redo` (#334): storage-backed file-level rollback for the
  * current session. Captures snapshots before file-writing tool calls
  * and supports ct undo / ct redo. Dry-run previews via the dryRun path;
  * --ask gates the apply.

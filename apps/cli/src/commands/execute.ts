@@ -397,7 +397,7 @@ async function tryServerExecute(
   const ready = await ensureServerRunning();
   if (!ready) return null;
 
-  if (!goal) {
+  if (!goal.trim() && !resume) {
     process.stderr.write(
       `${theme.style('Error: No goal specified.', 'error')} Usage: /execute <goal> inside ct, or ct execute <goal> from your shell\n`,
     );
@@ -415,7 +415,7 @@ async function tryServerExecute(
       modelOverride: options?.modelOverride,
       agentPreset: options?.agentPreset,
       executionContext: options?.executionContext,
-      resume: resume?.sessionId ? { sessionId: resume.sessionId } : undefined,
+      resume: resume ? { sessionId: resume.sessionId } : undefined,
     });
     runId = started.runId;
 

@@ -5,9 +5,9 @@ import { logger } from '../utils';
 import { createSnapshot, getSnapshot } from '../storage/db';
 
 /**
- * Snapshot manager (#334): SQLite-backed undo/redo for file-writing tool
+ * Snapshot manager (#334): storage-backed undo/redo for file-writing tool
  * calls. Captures file contents before each write, stores them in the
- * SQLite database, and supports ct undo / ct redo per session.
+ * persistent storage layer, and supports ct undo / ct redo per session.
  *
  * Snapshots are stored per session with an undo stack and a redo stack.
  * Undo pops from the undo stack and pushes to the redo stack; redo does

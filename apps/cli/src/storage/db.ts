@@ -4,16 +4,21 @@ import { getCodeThonHome } from '../utils/home';
 import { writeFileAtomic } from '../utils/file-utils';
 
 /**
- * SQLite-compatible storage layer (#330).
+ * JSON-file storage layer (#330).
  *
- * Uses JSON file storage per channel: CODETHON_HOME/<channel>/ct.json
+ * Uses one JSON file per channel: CODETHON_HOME/<channel>/ct.json
  * Channels default to 'default'; CODETHON_CHANNEL env var overrides.
  *
- * Tables are stored as top-level keys in the JSON file:
+ * Collections are stored as top-level keys in the JSON file:
  *   sessions       - session metadata
  *   messages       - individual messages within sessions
  *   events         - execution events (tool calls, status changes, etc.)
  *   snapshots      - filesystem snapshots for undo/redo
+ *
+ * Writes are atomic per file (temp file + rename via writeFileAtomic),
+ * but there is no cross-process locking: concurrent writers can lose
+ * updates. This module intentionally keeps the lightweight JSON store
+ * used elsewhere in the CLI rather than claiming a database engine.
  */
 
 export type Channel = 'default' | string;
@@ -166,6 +171,9 @@ export function updateSession(sessionId: string, updates: Partial<SessionRow>): 
 export function deleteSession(sessionId: string): void {
   const db = getStorage();
   delete db.sessions[sessionId];
+  delete db.messages[sessionId];
+  delete db.events[sessionId];
+  delete db.snapshots[sessionId];
   saveStorage(channelInstance!, storageData!);
 }
 

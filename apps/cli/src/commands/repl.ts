@@ -74,7 +74,7 @@ const {
   analyzeCommand,
   buildCommand,
   autofixCommand,
-  runCommand,
+  shellCommand,
   executeCommand,
   doctorCommand,
   explainCommand,
@@ -141,7 +141,8 @@ const CMD_HANDLERS: Record<string, (...a: any[]) => any> = {
   '/debug': debugCommand,
   '/analyze': analyzeCommand,
   '/review': reviewCommand,
-  '/run': runCommand,
+  '/run': shellCommand,
+  '/shell': shellCommand,
   '/diff': diffCommand,
   '/deploy': deployCommand,
   '/launch': launchCommand,
@@ -183,7 +184,8 @@ const CT_HANDLERS: Record<string, { fn: (...a: any[]) => any; needsArg: boolean 
   analyze: { fn: analyzeCommand, needsArg: false },
   review: { fn: reviewCommand, needsArg: false },
   diff: { fn: diffCommand, needsArg: false },
-  run: { fn: runCommand, needsArg: false },
+  run: { fn: shellCommand, needsArg: false },
+  shell: { fn: shellCommand, needsArg: false },
   deploy: { fn: deployCommand, needsArg: false },
   launch: { fn: launchCommand, needsArg: false },
   startup: { fn: startupCommand, needsArg: false },
@@ -748,9 +750,17 @@ async function executeGoalViaServer(
   }
 
   const client = createClient(getServerUrl());
+  const preset = activeAgentPreset();
+  const presetModel = preset?.model ? parseModelRef(preset.model) : null;
   let runId = '';
   try {
-    const started = await client.run.execute(goal);
+    const started = await client.run.execute(goal, {
+      askMode,
+      dryRun: dryRunMode,
+      agentPreset: preset,
+      executionContext: preset?.systemPrompt || undefined,
+      modelOverride: presetModel ?? undefined,
+    });
     runId = started.runId;
     onEvent({ type: 'start', data: { goal, runId } });
 
@@ -1030,12 +1040,12 @@ async function handleInput(input: string): Promise<void> {
       await invokeHandler(autofixCommand, [askMode, dryRunMode]);
     } else if (cmd === '/plan') {
       await invokeHandler(planCommand, [args.join(' ')]);
-    } else if (cmd === '/run') {
+    } else if (cmd === '/run' || cmd === '/shell') {
       if (!args.length) {
         logger.warn('Usage: /run <command>');
         return;
       }
-      await invokeHandler(runCommand, [args, askMode]);
+      await invokeHandler(shellCommand, [args, askMode, dryRunMode]);
     } else if (cmd === '/auth') {
       await invokeHandler(handleAuth, [args]);
     } else {
@@ -1120,7 +1130,8 @@ async function handleInput(input: string): Promise<void> {
       else if (subCmd === 'autofix') await invokeHandler(autofixCommand, [askMode, dryRunMode]);
       else if (subCmd === 'execute' || subCmd === 'auto')
         await invokeHandler(executeCommand, [rp.slice(1).join(' '), askMode, dryRunMode]);
-      else if (subCmd === 'run') await invokeHandler(runCommand, [rp.slice(1).join(' '), askMode]);
+      else if (subCmd === 'run' || subCmd === 'shell')
+        await invokeHandler(shellCommand, [rp.slice(1), askMode, dryRunMode]);
       else if (subCmd === 'auth') await invokeHandler(handleAuth, [rp.slice(1)]);
       else if (subCmd === 'plan' || subCmd === 'explain') await invokeHandler(entry.fn, [rp.slice(1).join(' ')]);
       else await invokeHandler(entry.fn, rp.slice(1));
@@ -1176,12 +1187,12 @@ async function handleInput(input: string): Promise<void> {
         }
       } else if (entry.name === 'agent') {
         handleAgentCommand(args);
-      } else if (entry.name === 'run') {
+      } else if (entry.name === 'run' || entry.name === 'shell') {
         if (!args.length) {
           logger.warn('Usage: run <command>');
           return;
         }
-        await invokeHandler(runCommand, [args, askMode]);
+        await invokeHandler(shellCommand, [args, askMode, dryRunMode]);
       } else if (entry.name === 'auth') {
         await invokeHandler(handleAuth, [args]);
       } else {
@@ -1389,7 +1400,11 @@ async function submit(): Promise<void> {
 
       if (isExecutionCmd) {
         // Extract the goal: strip the leading command word.
-        const cleanGoal = trimmed.startsWith('/') ? trimmed.slice(trimmed.indexOf(' ') + 1) : trimmed;
+        const cleanGoal = !trimmed.startsWith('/')
+          ? trimmed
+          : trimmed.includes(' ')
+            ? trimmed.slice(trimmed.indexOf(' ') + 1)
+            : trimmed.slice(1);
         await executeGoalViaServer(cleanGoal, (event) => {
           const { type, data } = event;
           if (type === 'status') {

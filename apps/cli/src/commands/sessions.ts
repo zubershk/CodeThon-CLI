@@ -2,7 +2,7 @@ import path from 'path';
 import type { CommandResult } from '@codethon/shared-types';
 import { SessionStore } from '../sessions/session-store';
 import { buildTranscript, formatTranscript, type TranscriptFormat } from '../sessions/transcript-export';
-import { createSession, type SessionRow } from '../storage/db';
+import { parseForkSpec } from './repl-session';
 import { writeFileAtomic } from '../utils/file-utils';
 import { logger } from '../utils';
 
@@ -151,10 +151,23 @@ export async function sessionsCommand(...args: unknown[]): Promise<CommandResult
   if (args[0] === 'list') {
     return listSessions();
   }
+  if (args[0] !== undefined) {
+    const sub = String(args[0]);
+    logger.warn(`Unknown sessions subcommand: ${sub}. Try list, resume, fork, export, or --prune.`);
+    return { success: false, message: `Unknown sessions subcommand: ${sub}` };
+  }
   return listSessions();
 }
 
-async function sessionsResumeCommand(sessionId: string): Promise<CommandResult> {
+async function sessionsResumeCommand(
+  sessionId: string | undefined,
+  opts: { launchRepl?: boolean } = {},
+): Promise<CommandResult> {
+  const launchRepl = opts.launchRepl === true;
+  if (!sessionId) {
+    logger.warn('Usage: ct sessions resume <session-id>');
+    return { success: false, message: 'Missing session id' };
+  }
   const store = new SessionStore();
   const loaded = store.loadSession(sessionId);
   if (!loaded) {
@@ -162,38 +175,47 @@ async function sessionsResumeCommand(sessionId: string): Promise<CommandResult> 
     return { success: false, message: `Session not found: ${sessionId}` };
   }
   store.updateMeta(sessionId, { status: 'open' });
+  if (launchRepl) {
+    const { replCommand } = await import('./repl');
+    await replCommand(false, false, { resumeId: sessionId });
+    return { success: true, message: `Resumed session ${sessionId}`, data: { sessionId, status: 'open' } };
+  }
   logger.success(`Session ${sessionId} marked as resumed`);
   logger.info(`Run: ct --resume ${sessionId}`);
   return { success: true, message: `Session ${sessionId} marked as resumed`, data: { sessionId, status: 'open' } };
 }
 
-async function sessionsForkCommand(forkSpec: string): Promise<CommandResult> {
-  const [sessionId, uptoSeq] = forkSpec.split('@');
+async function sessionsForkCommand(
+  forkSpec: string | undefined,
+  opts: { launchRepl?: boolean } = {},
+): Promise<CommandResult> {
+  const launchRepl = opts.launchRepl === true;
+  if (!forkSpec) {
+    logger.warn('Usage: ct sessions fork <session-id>[@<seq>]');
+    return { success: false, message: 'Missing fork spec' };
+  }
+  const { sessionId, uptoSeq } = parseForkSpec(forkSpec);
   const store = new SessionStore();
   const loaded = store.loadSession(sessionId);
   if (!loaded) {
     logger.warn(`Session not found: ${sessionId}`);
     return { success: false, message: `Session not found: ${sessionId}` };
   }
-  const newSessionId = `fork-${Date.now()}`;
-  // Create a new session record that references the forked session
-  const newSession: SessionRow = {
-    sessionId: newSessionId,
-    projectKey: loaded.meta.projectKey,
-    kind: 'execute',
-    title: `Fork of ${loaded.meta.title ?? sessionId}`,
-    status: 'open',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    lastSeq: loaded.meta.lastSeq,
-  };
-  createSession(newSession);
-  logger.success(`Forked session ${sessionId} → ${newSessionId}${uptoSeq ? ` at seq ${uptoSeq}` : ''}`);
-  logger.info(`Run: ct --resume ${newSessionId}`);
+  const meta = store.forkSession(sessionId, {
+    uptoSeq,
+    title: loaded.meta.title ? `Fork of ${loaded.meta.title}` : undefined,
+  });
+  logger.success(`Forked session ${sessionId} → ${meta.sessionId}${uptoSeq ? ` at seq ${uptoSeq}` : ''}`);
+  if (launchRepl) {
+    const { replCommand } = await import('./repl');
+    await replCommand(false, false, { resumeId: meta.sessionId });
+  } else {
+    logger.info(`Run: ct --resume ${meta.sessionId}`);
+  }
   return {
     success: true,
     message: `Forked session ${sessionId}`,
-    data: { sessionId: newSessionId, forkedFrom: sessionId, uptoSeq: uptoSeq ?? undefined },
+    data: { sessionId: meta.sessionId, forkedFrom: sessionId, uptoSeq },
   };
 }
 
@@ -204,11 +226,11 @@ export async function sessionsCliCommand(
 ): Promise<CommandResult> {
   if (opts.resume || args[0] === 'resume') {
     const sessionId = args[0] === 'resume' ? args[1] : args[0];
-    return sessionsResumeCommand(sessionId);
+    return sessionsResumeCommand(sessionId, { launchRepl: true });
   }
   if (opts.fork || args[0] === 'fork') {
     const forkSpec = args[0] === 'fork' ? args[1] : args[0];
-    return sessionsForkCommand(forkSpec);
+    return sessionsForkCommand(forkSpec, { launchRepl: true });
   }
   if (opts.export || args[0] === 'export') {
     const sessionId = args[0] === 'export' ? args[1] : args[0];
