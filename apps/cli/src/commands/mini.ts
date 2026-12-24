@@ -1,3 +1,4 @@
+import readline from 'readline';
 import type { CommandResult } from '@codethon/shared-types';
 import { logger } from '../utils';
 import { createClient } from '../client';
@@ -19,7 +20,6 @@ export async function miniCommand(): Promise<CommandResult> {
   }
 
   const client = createClient(getServerUrl());
-  const readline = require('readline');
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 
   console.log('');

@@ -124,7 +124,7 @@ import { createReplHistoryStore, type ReplHistoryStore } from '../utils/repl-his
 
 type ReplTraceKind = 'system' | 'command' | 'success' | 'warning' | 'error';
 
-const SLASH_COMMANDS = UNIQUE_COMMANDS.map((entry) => ({
+const SLASH_COMMANDS = UNIQUE_COMMANDS.filter((entry) => !entry.cliOnly).map((entry) => ({
   cmd: `/${entry.name}`,
   usage: formatSlashUsage(entry),
   desc: entry.description,
@@ -572,7 +572,10 @@ function computeSuggestions(): void {
 
   if (editor.text.startsWith('/')) {
     if (words.length === 1 && lastWord === '/') {
-      const ordered = [...DEFAULT_PALETTE_ORDER, ...UNIQUE_COMMANDS.map((entry) => entry.name)];
+      const ordered = [
+        ...DEFAULT_PALETTE_ORDER,
+        ...UNIQUE_COMMANDS.filter((entry) => !entry.cliOnly).map((entry) => entry.name),
+      ];
       suggestions = Array.from(new Set(ordered))
         .map((name) => getCommandByName(name))
         .filter((entry): entry is CommandEntry => Boolean(entry))

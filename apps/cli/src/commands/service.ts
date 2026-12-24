@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
+import { fileURLToPath } from 'node:url';
 import type { CommandResult } from '@codethon/shared-types';
 import { logger } from '../utils';
 import { getCodeThonHome } from '../utils/home';
@@ -39,10 +40,15 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
+const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
+
 function findServerBinary(): string {
   const candidates = [
-    path.join(__dirname, '..', '..', 'dist', 'index.js'),
-    path.join(__dirname, '..', 'dist', 'index.js'),
+    // Bundled layout: this module lives in dist/, so ../dist/index.js is the CLI entry.
+    path.join(MODULE_DIR, '..', 'dist', 'index.js'),
+    // Source layout (tsx/vitest): this module lives in src/commands/.
+    path.join(MODULE_DIR, '..', '..', 'dist', 'index.js'),
+    path.join(MODULE_DIR, 'index.js'),
   ];
   for (const c of candidates) {
     try {
@@ -51,15 +57,16 @@ function findServerBinary(): string {
       /* ignore */
     }
   }
-  // Fall back: try to find any dist entry point
-  const distDir = path.join(__dirname, '..', '..', 'dist');
-  if (fs.existsSync(distDir)) {
-    const entries = fs.readdirSync(distDir);
-    const indexEntry = entries.find((e) => e.startsWith('index') && e.endsWith('.js'));
-    if (indexEntry) return path.join(distDir, indexEntry);
+  // Fall back: try to find any dist entry point near the module.
+  for (const distDir of [path.join(MODULE_DIR, '..', 'dist'), path.join(MODULE_DIR, '..', '..', 'dist')]) {
+    if (fs.existsSync(distDir)) {
+      const entries = fs.readdirSync(distDir);
+      const indexEntry = entries.find((e) => e.startsWith('index') && e.endsWith('.js'));
+      if (indexEntry) return path.join(distDir, indexEntry);
+    }
   }
-  // Last resort: return the expected path, caller will handle the error
-  return path.join(__dirname, '..', '..', 'dist', 'index.js');
+  // Last resort: return the expected bundled path; spawn failure is reported by the caller.
+  return candidates[0];
 }
 
 export interface ServiceCommandOptions {
@@ -75,36 +82,56 @@ export async function serviceStartCommand(_opts: ServiceCommandOptions = {}): Pr
   }
 
   const serverPath = findServerBinary();
+  const logPath = path.join(getCodeThonHome(), 'service.log');
+  fs.mkdirSync(path.dirname(logPath), { recursive: true });
+  const logFd = fs.openSync(logPath, 'w');
   const child = spawn(process.execPath, [serverPath, 'serve'], {
     detached: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    // Detached-safe stdio: redirect to a log file fd instead of pipes.
+    // Piped stdout/stderr would keep the parent process alive after
+    // `ct service start` returns, hanging the CLI invocation.
+    stdio: ['ignore', logFd, logFd],
     cwd: process.cwd(),
     env: { ...process.env, CODETHON_SERVICE: '1' },
   });
+  fs.closeSync(logFd);
 
   child.unref();
 
-  // Read the port the server writes to stdout.
-  let portResolve: (p: number) => void;
-  const portPromise = new Promise<number>((resolve) => {
-    portResolve = resolve;
+  let spawnFailed = false;
+  let exited = false;
+  child.once('error', () => {
+    spawnFailed = true;
+  });
+  child.once('exit', () => {
+    exited = true;
   });
 
-  let portStr = '';
-  child.stdout?.on('data', (data) => {
-    portStr += data.toString();
-    const match = portStr.match(/PORT:(\d+)/);
-    if (match) {
-      portResolve(parseInt(match[1], 10));
+  // Poll the log file for the PORT:<port> line the server prints on startup.
+  let port = -1;
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    if (spawnFailed) break;
+    try {
+      const content = fs.readFileSync(logPath, 'utf-8');
+      const match = content.match(/PORT:(\d+)/);
+      if (match) {
+        port = parseInt(match[1], 10);
+        break;
+      }
+    } catch {
+      /* log file not written yet */
     }
-  });
-
-  const timeout = setTimeout(() => {
-    portResolve(-1);
-  }, 5000);
-
-  const port = await portPromise;
-  clearTimeout(timeout);
+    if (exited) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  if (port <= 0 && !exited && child.pid && isProcessAlive(child.pid)) {
+    try {
+      child.kill();
+    } catch {
+      /* best effort */
+    }
+  }
 
   if (port > 0) {
     writeServiceInfo({ pid: child.pid!, port, startedAt: new Date().toISOString() });

@@ -439,7 +439,7 @@ async function tryServerExecute(
     await client.run.subscribe(runId, onEvent);
 
     const run = await client.run.get(runId);
-    const success = run.status === 'completed';
+    const success = run.status === 'completed' && run.result?.success !== false;
 
     if (printMode) {
       writeStdoutSummary(run, options);

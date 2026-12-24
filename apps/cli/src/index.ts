@@ -363,10 +363,15 @@ program
   .argument('[sub]', 'subcommand: start | stop | status | set disabled <true|false>')
   .argument('[args...]', 'arguments for the subcommand')
   .action(async (sub: string | undefined, args: string[]) => {
-    const result = await serviceCommand(
-      [sub, ...(args || [])].filter((a): a is string => typeof a === 'string' && a.length > 0),
-    );
-    if (!result.success) process.exitCode = 1;
+    try {
+      const result = await serviceCommand(
+        [sub, ...(args || [])].filter((a): a is string => typeof a === 'string' && a.length > 0),
+      );
+      if (!result.success) process.exitCode = 1;
+    } catch (e: any) {
+      logger.error(e instanceof Error ? e.message : String(e));
+      process.exitCode = 1;
+    }
   });
 
 // Override unknown command behavior

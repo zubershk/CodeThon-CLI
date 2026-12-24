@@ -1,6 +1,5 @@
 import type { Command } from 'commander';
 import { hasPrintFlag } from '../utils/output-mode';
-import { serveCommand } from '../server';
 
 /**
  * Core command registrations (ADR 0007): everything that used to be wired
@@ -388,12 +387,4 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
     .description('First-time setup wizard — configure API keys and provider')
     .option('-r, --reset', 'Reset configuration and re-run setup')
     .action((opts?: { reset?: boolean }) => runHandler(() => onboardCommand(opts?.reset)));
-
-  program
-    .command('serve')
-    .description('Start the background HTTP server (used internally by ct service)')
-    .option('--port <number>', 'port to listen on (default: 4096)', parseInt)
-    .action((opts?: { port?: number }) => {
-      void serveCommand(opts?.port ?? 4096);
-    });
 }

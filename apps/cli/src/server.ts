@@ -27,7 +27,7 @@ function sendEvent(res: http.ServerResponse, obj: unknown) {
 
 async function readJsonObject(req: http.IncomingMessage): Promise<Record<string, unknown> | null> {
   try {
-    const parsed: unknown = JSON.parse(await readBody(req));
+    const parsed: unknown = JSON.parse((await readBody(req)).replace(/^\uFEFF/, ''));
     return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
       : null;
@@ -350,8 +350,8 @@ export function createServer() {
         .execute(
           goal,
           (status: JobStatus) => {
-            if (status.done) {
-              entry.status = status.error ? 'failed' : 'completed';
+            if (status.done && status.error) {
+              entry.status = 'failed';
               entry.endTime = Date.now();
             }
             broadcastToRun(runId, { type: 'status', data: status });
@@ -362,7 +362,7 @@ export function createServer() {
           resumeFrom,
         )
         .then((result: JobResult) => {
-          entry.status = 'completed';
+          entry.status = entry.cancelRequested ? 'cancelled' : result.success ? 'completed' : 'failed';
           entry.result = result;
           entry.endTime = Date.now();
           broadcastToRun(runId, { type: 'result', data: result });
@@ -564,6 +564,7 @@ const DEFAULT_SERVICE_PORT = 4096;
 /** `ct serve` — entry point for the background service process. */
 export async function serveCommand(port: number = DEFAULT_SERVICE_PORT): Promise<void> {
   const { server, port: actualPort } = await startServer(port);
+  process.stdout.write(`CodeThon API listening on http://127.0.0.1:${actualPort} (Ctrl+C to stop)\n`);
   // Print the port to stdout so the service launcher can capture it.
   process.stdout.write(`PORT:${actualPort}\n`);
 

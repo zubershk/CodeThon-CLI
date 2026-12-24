@@ -237,5 +237,11 @@ export async function sessionsCliCommand(
     return sessionsExportCommand(sessionId, { format: opts.format ?? 'md', out: opts.out });
   }
   if (opts.prune || args[0] === '--prune') return pruneSessions();
+  if (args[0] === 'list') return listSessions();
+  if (args[0] !== undefined) {
+    const sub = String(args[0]);
+    logger.warn(`Unknown sessions subcommand: ${sub}. Try list, resume, fork, export, or --prune.`);
+    return { success: false, message: `Unknown sessions subcommand: ${sub}` };
+  }
   return listSessions();
 }

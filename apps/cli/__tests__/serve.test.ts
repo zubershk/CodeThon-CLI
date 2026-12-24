@@ -114,6 +114,30 @@ describe('serve server (#203)', () => {
     expect(status).toBe('completed');
   });
 
+  it('POST /execute maps an unsuccessful result to failed, not completed', async () => {
+    mockState.turns = [{ content: 'still working', usage: U }];
+    const res = await fetch(`http://127.0.0.1:${port}/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ goal: 'never finishes', maxIterations: 1 }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { runId: string };
+
+    let status = '';
+    let success: boolean | undefined;
+    for (let i = 0; i < 50; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      const s = await fetch(`http://127.0.0.1:${port}/runs/${body.runId}`);
+      const sj = (await s.json()) as { status: string; result?: { success: boolean } };
+      status = sj.status;
+      success = sj.result?.success;
+      if (status === 'completed' || status === 'failed' || status === 'cancelled') break;
+    }
+    expect(status).toBe('failed');
+    expect(success).toBe(false);
+  });
+
   it('POST /execute rejects a malformed resume request', async () => {
     const res = await fetch(`http://127.0.0.1:${port}/execute`, {
       method: 'POST',
@@ -158,13 +182,21 @@ describe('serve server (#203)', () => {
         source: 'jobloop',
         conversation: [{ role: 'user', content: 'previous work' }],
         iteration: 1,
-        goal: 'resumed goal',
+        goal: 'create resumed.txt and verify it',
         projectContext: '',
         startTime: Date.now(),
-        snapshot: { artifacts: [], checks: [], errors: [], toolCount: 0 },
+        snapshot: {
+          artifacts: [{ path: 'resumed.txt', bytes: 6, dryRun: false }],
+          checks: [],
+          errors: [],
+          toolCount: 1,
+        },
       });
 
-      mockState.turns = [{ content: 'DONE: resumed goal', usage: U }];
+      mockState.turns = [
+        { toolCall: { id: 'r1', tool: 'run_command', args: { command: 'node --version' } }, usage: U },
+        { content: 'DONE: resumed goal', usage: U },
+      ];
       const res = await fetch(`http://127.0.0.1:${port}/execute`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -184,12 +216,15 @@ describe('serve server (#203)', () => {
         goal = sj.goal;
         if (status === 'completed' || status === 'failed') break;
       }
-      expect(goal).toBe('resumed goal');
+      expect(goal).toBe('create resumed.txt and verify it');
       expect(status).toBe('completed');
       expect(mockState.captured.flat().join('\n')).toContain('previous work');
 
       // resume:{} with no goal finds the latest resumable checkpoint.
-      mockState.turns = [{ content: 'DONE: resumed goal again', usage: U }];
+      mockState.turns = [
+        { toolCall: { id: 'r2', tool: 'run_command', args: { command: 'node --version' } }, usage: U },
+        { content: 'DONE: resumed goal again', usage: U },
+      ];
       const latestRes = await fetch(`http://127.0.0.1:${port}/execute`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -203,7 +238,7 @@ describe('serve server (#203)', () => {
         const s = await fetch(`http://127.0.0.1:${port}/runs/${latestBody.runId}`);
         const sj = (await s.json()) as { status: string; goal: string };
         latestStatus = sj.status;
-        expect(sj.goal).toBe('resumed goal');
+        expect(sj.goal).toBe('create resumed.txt and verify it');
         if (latestStatus === 'completed' || latestStatus === 'failed') break;
       }
       expect(latestStatus).toBe('completed');
