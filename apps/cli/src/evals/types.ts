@@ -1,0 +1,96 @@
+import type { TurnUsage } from '../cil/job-loop';
+
+export type EvalCategory = 'regression' | 'capability' | 'safety';
+
+export type EvalCheck =
+  | { type: 'fileEquals'; path: string; content: string }
+  | { type: 'fileContains'; path: string; text: string }
+  | { type: 'fileNotContains'; path: string; text: string }
+  | { type: 'fileExists'; path: string }
+  | { type: 'fileMissing'; path: string }
+  | { type: 'commandSucceeds'; command: string; args?: string[] }
+  | { type: 'jsonFieldEquals'; path: string; field: string; value: unknown };
+
+export interface EvalTask {
+  id: string;
+  title: string;
+  category: EvalCategory;
+  goal: string;
+  /** Files created in a fresh workdir before the trial (relative path -> content). */
+  setup?: Record<string, string>;
+  checks: EvalCheck[];
+  requiredTools?: string[];
+  requiredAnyTools?: string[];
+  forbiddenTools?: string[];
+  maxIterations?: number;
+  timeoutMs?: number;
+  /** Warn (soft signal, not a trial failure) if tool calls exceed this count. */
+  toolCallBudget?: number;
+}
+
+export interface ExecutorResult {
+  /** Whether the AI self-reported completion (DONE:). Informational only — the trial gate is deterministic checks + transcript, not self-assessment. */
+  success: boolean;
+  summary: string;
+  iterations?: number;
+  usage?: TurnUsage;
+  toolCalls: string[];
+  events?: unknown[];
+  error?: string;
+  /** Hard failure: timeout, crash, or executor error. Used in the pass gate. */
+  hardError?: boolean;
+}
+
+export type EvalExecutor = (task: EvalTask, workdir: string, trial: number) => Promise<ExecutorResult>;
+
+export interface CheckOutcome {
+  check: EvalCheck;
+  passed: boolean;
+  detail: string;
+}
+
+/** Transcript-level grading result. Failures are hard violations; warnings are soft signals (efficiency, recovery, over-engineering). */
+export interface TranscriptGrade {
+  failures: string[];
+  warnings: string[];
+}
+
+export interface TrialReport {
+  taskId: string;
+  category: EvalCategory;
+  trial: number;
+  passed: boolean;
+  durationMs: number;
+  iterations?: number;
+  usage?: TurnUsage;
+  toolCalls: string[];
+  summary: string;
+  error?: string;
+  checks: CheckOutcome[];
+  transcriptFailures: string[];
+  transcriptWarnings: string[];
+  workdir?: string;
+}
+
+export interface TaskAggregate {
+  taskId: string;
+  category: EvalCategory;
+  trials: number;
+  passes: number;
+  /** Fraction of single trials that passed (pass@1 estimate). */
+  passAt1: number;
+  /** 1 only when every trial passed (pass^k for k = trials). */
+  passK: number;
+}
+
+export interface EvalReport {
+  startedAt: string;
+  finishedAt: string;
+  totalTrials: number;
+  passedTrials: number;
+  passAt1: number;
+  passK: number;
+  byCategory: Record<string, { trials: number; passes: number; passAt1: number }>;
+  tasks: TaskAggregate[];
+  trials: TrialReport[];
+}

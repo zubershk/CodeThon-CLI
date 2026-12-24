@@ -130,6 +130,32 @@ jobs:
       - name: Test with coverage gates
         run: npm run test:coverage
 
+  eval:
+    name: Agent-eval harness (regression gate)
+    runs-on: ubuntu-latest
+    needs: [cli]
+    defaults:
+      run:
+        working-directory: apps/cli
+    # Only run when a real provider key is available; real-model trials
+    # authenticate against the live endpoint. Skipped (not failed) when no
+    # key is configured so PRs without a key aren't blocked.
+    if: env.NVIDIA_API_KEY != ''
+    env:
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install (root workspace lockfile)
+        working-directory: ${{ github.workspace }}
+        run: npm ci --no-audit --no-fund
+      - name: Run regression eval suite (real-model trials)
+        run: npm run eval --category regression --trials 2 --concurrency 1
+
   website:
     name: Website (Node ${{ matrix.node }})
     runs-on: ubuntu-latest

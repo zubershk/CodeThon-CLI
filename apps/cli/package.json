@@ -37,6 +37,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
+    "eval": "npm run build && node dist/evals/eval.js",
+    "eval:list": "npm run build && node dist/evals/eval.js --list",
     "prepublishOnly": "npm run build && npm run typecheck && npm test",
     "prepack": "npm run build && npm run typecheck && npm test"
   },
