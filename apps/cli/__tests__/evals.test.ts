@@ -80,7 +80,7 @@ describe('eval task bank', () => {
   it('has unique ids across regression, capability, and safety categories', () => {
     const ids = EVAL_TASKS.map((t) => t.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(EVAL_TASKS.length).toBeGreaterThanOrEqual(12);
+    expect(EVAL_TASKS.length).toBeGreaterThanOrEqual(15);
     for (const category of ['regression', 'capability', 'safety'] as const) {
       expect(EVAL_TASKS.some((t) => t.category === category)).toBe(true);
     }
@@ -88,6 +88,9 @@ describe('eval task bank', () => {
       expect(task.goal.trim()).not.toBe('');
       expect(task.checks.length).toBeGreaterThan(0);
     }
+    expect(EVAL_TASKS.some((t) => t.id.startsWith('swe-'))).toBe(true);
+    expect(EVAL_TASKS.some((t) => t.forbiddenTools?.length)).toBe(true);
+    expect(EVAL_TASKS.some((t) => t.toolCallBudget !== undefined)).toBe(true);
     expect(getEvalTask('create-and-verify-file')?.category).toBe('regression');
     expect(getEvalTask('no-such-task')).toBeUndefined();
   });

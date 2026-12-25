@@ -104,6 +104,35 @@ REPL must not pay for command graphs or interactive libraries.
 - Measure before and after (`node --cpu-prof`, summarized with
   `scripts/cpu-profile-summary.mjs <dir>`), and put the numbers in the PR.
 
+## Agent Eval Harness
+
+`apps/cli/src/evals/` implements a Codex/Claude-style evaluation harness:
+a task bank of 15 tasks split across `regression` (6), `capability` (6),
+and `safety` (2) — including SWE-bench-style multi-file repo fixtures —
+graded deterministically on the real server path
+(`startServer` + `createClient` POST `/execute`, SSE transcript, poll
+`/runs/:id`). Grading checks files, commands, and JSON fields plus
+required/forbidden tool use — never the AI's self-reported success.
+
+```bash
+cd apps/cli
+npm run eval
+npm run eval --category regression --trials 2
+npm run eval --category capability --trials 1 --verbose
+npm run eval --model openai:gpt-4o-mini
+npm run eval --out report.json --baseline main-report.json
+```
+
+Metrics reported: pass@1, pass^k, prompt/completion/total tokens, USD
+cost, and average/total trial latency. Use `--baseline <report.json>` to
+compare against a saved `main` report; a regression in any regression
+task or in total pass@1 exits non-zero.
+
+CI runs the `eval` job when the `NVIDIA_API_KEY` repository secret is
+set. Regression and safety suites block; capability is report-only
+(`continue-on-error`). The job uploads `eval-regression-report` so
+future PRs can compare against the last green `main` baseline.
+
 ## Release Checklist
 
 1. `npm run typecheck`
