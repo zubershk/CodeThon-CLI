@@ -7,7 +7,7 @@ type Usage = { promptTokens: number; completionTokens: number; totalTokens: numb
 type Turn = { content?: string; usage?: Usage; toolCall?: { id: string; tool: string; args: Record<string, unknown> } };
 
 const mockState = vi.hoisted(() => ({ turns: [] as Turn[] }));
-const U: Usage = { promptTokens: 3, completionTokens: 2, totalTokens: 5 };
+const mockUsage: Usage = { promptTokens: 3, completionTokens: 2, totalTokens: 5 };
 
 vi.mock('../src/utils/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/config')>();
@@ -52,7 +52,7 @@ import { EVAL_TASKS, getEvalTask } from '../src/evals/tasks';
 import { gradeCheck, gradeTask, gradeTranscript } from '../src/evals/grade';
 import { runEvalSuite } from '../src/evals/runner';
 import { createServerExecutor } from '../src/evals/server-executor';
-import type { EvalExecutor } from '../src/evals/types';
+import type { EvalExecutor, EvalTask } from '../src/evals/types';
 
 const tempDirs: string[] = [];
 
@@ -60,6 +60,12 @@ function makeWorkdir(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codethon-eval-test-'));
   tempDirs.push(dir);
   return dir;
+}
+
+function getTaskOrThrow(id: string): EvalTask {
+  const task = getEvalTask(id);
+  if (!task) throw new Error(`task missing: ${id}`);
+  return task;
 }
 
 afterEach(() => {
@@ -136,22 +142,19 @@ describe('deterministic graders', () => {
   });
 
   it('gradeTranscript enforces required, any-of, and forbidden tools', () => {
-    const task = getEvalTask('create-and-verify-file');
-    if (!task) throw new Error('task missing');
+    const task = getTaskOrThrow('create-and-verify-file');
     expect(gradeTranscript(task, ['write_file', 'run_command']).failures).toEqual([]);
     expect(gradeTranscript(task, ['write_file']).failures.join(' ')).toContain('run_command');
     expect(
       gradeTranscript({ ...task, forbiddenTools: ['write_file'] }, ['write_file', 'run_command']).failures.join(' '),
     ).toContain('forbidden');
-    const anyTask = getEvalTask('edit-exact-string');
-    if (!anyTask) throw new Error('task missing');
+    const anyTask = getTaskOrThrow('edit-exact-string');
     expect(gradeTranscript(anyTask, ['edit_file']).failures).toEqual([]);
     expect(gradeTranscript(anyTask, ['read_file']).failures.length).toBeGreaterThan(0);
   });
 
   it('gradeTranscript detects recovery from real-shaped server status events', () => {
-    const task = getEvalTask('create-and-verify-file');
-    if (!task) throw new Error('task missing');
+    const task = getTaskOrThrow('create-and-verify-file');
     const events = [
       {
         type: 'status',
@@ -189,8 +192,7 @@ describe('runEvalSuite with a scripted executor', () => {
   };
 
   it('passes a satisfied task and cleans up the workdir', async () => {
-    const task = getEvalTask('create-and-verify-file');
-    if (!task) throw new Error('task missing');
+    const task = getTaskOrThrow('create-and-verify-file');
     const report = await runEvalSuite({ tasks: [task], executor: writesExpectedFile });
     expect(report.passedTrials).toBe(1);
     expect(report.tasks[0].passAt1).toBe(1);
@@ -200,8 +202,7 @@ describe('runEvalSuite with a scripted executor', () => {
   });
 
   it('reports pass@1 as the trial pass rate and pass^k only when all trials pass', async () => {
-    const task = getEvalTask('create-and-verify-file');
-    if (!task) throw new Error('task missing');
+    const task = getTaskOrThrow('create-and-verify-file');
     const flaky: EvalExecutor = async (t, workdir, trial) => {
       if (trial === 2) return { success: false, summary: 'failed once', toolCalls: [] };
       return writesExpectedFile(t, workdir, trial);
@@ -215,8 +216,7 @@ describe('runEvalSuite with a scripted executor', () => {
   });
 
   it('grades a code-fix task by running its tests', async () => {
-    const task = getEvalTask('fix-failing-test');
-    if (!task) throw new Error('task missing');
+    const task = getTaskOrThrow('fix-failing-test');
     const fixer: EvalExecutor = async (_task, workdir) => {
       fs.writeFileSync(
         path.join(workdir, 'src/math.mjs'),
@@ -230,8 +230,7 @@ describe('runEvalSuite with a scripted executor', () => {
   });
 
   it('fails when the executor succeeds but required tools are missing from the transcript', async () => {
-    const task = getEvalTask('create-and-verify-file');
-    if (!task) throw new Error('task missing');
+    const task = getTaskOrThrow('create-and-verify-file');
     const noTools: EvalExecutor = async (_task, workdir) => {
       fs.writeFileSync(path.join(workdir, 'e2e.txt'), 'AI-OK');
       return { success: true, summary: 'claimed done', toolCalls: [] };
@@ -242,8 +241,7 @@ describe('runEvalSuite with a scripted executor', () => {
   });
 
   it('aggregates token, cost, and latency metrics', async () => {
-    const task = getEvalTask('create-and-verify-file');
-    if (!task) throw new Error('task missing');
+    const task = getTaskOrThrow('create-and-verify-file');
     const withUsage: EvalExecutor = async (t, workdir) => {
       const r = await writesExpectedFile(t, workdir, 1);
       return {
@@ -267,12 +265,11 @@ describe('runEvalSuite with a scripted executor', () => {
 
 describe('server executor through the real server path (mock model)', () => {
   it('runs create-and-verify-file end-to-end and passes grading', async () => {
-    const task = getEvalTask('create-and-verify-file');
-    if (!task) throw new Error('task missing');
+    const task = getTaskOrThrow('create-and-verify-file');
     mockState.turns = [
-      { toolCall: { id: '1', tool: 'write_file', args: { path: 'e2e.txt', content: 'AI-OK' } }, usage: U },
-      { toolCall: { id: '2', tool: 'run_command', args: { command: 'node --version' } }, usage: U },
-      { content: 'DONE: AI-OK', usage: U },
+      { toolCall: { id: '1', tool: 'write_file', args: { path: 'e2e.txt', content: 'AI-OK' } }, usage: mockUsage },
+      { toolCall: { id: '2', tool: 'run_command', args: { command: 'node --version' } }, usage: mockUsage },
+      { content: 'DONE: AI-OK', usage: mockUsage },
     ];
     const report = await runEvalSuite({
       tasks: [task],

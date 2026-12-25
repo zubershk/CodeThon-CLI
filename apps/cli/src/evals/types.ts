@@ -1,18 +1,22 @@
 import type { TurnUsage } from '../cil/job-loop';
 
+/** Branded-by-convention domain aliases to reduce path/id mix-ups in task definitions. */
+export type FilePath = string;
+export type TaskId = string;
+
 export type EvalCategory = 'regression' | 'capability' | 'safety';
 
 export type EvalCheck =
-  | { type: 'fileEquals'; path: string; content: string }
-  | { type: 'fileContains'; path: string; text: string }
-  | { type: 'fileNotContains'; path: string; text: string }
-  | { type: 'fileExists'; path: string }
-  | { type: 'fileMissing'; path: string }
+  | { type: 'fileEquals'; path: FilePath; content: string }
+  | { type: 'fileContains'; path: FilePath; text: string }
+  | { type: 'fileNotContains'; path: FilePath; text: string }
+  | { type: 'fileExists'; path: FilePath }
+  | { type: 'fileMissing'; path: FilePath }
   | { type: 'commandSucceeds'; command: string; args?: string[] }
-  | { type: 'jsonFieldEquals'; path: string; field: string; value: unknown };
+  | { type: 'jsonFieldEquals'; path: FilePath; field: string; value: unknown };
 
 export interface EvalTask {
-  id: string;
+  id: TaskId;
   title: string;
   category: EvalCategory;
   goal: string;
