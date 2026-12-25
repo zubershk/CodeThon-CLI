@@ -33,8 +33,11 @@ Available tools:
 - task_status: Report a background subagent by sessionId (running/completed/failed + evidence when done), list all with no sessionId, or cancel with {sessionId, cancel:true} (no sessionId + cancel cancels all running)
 
 GUIDELINES:
-- Understand the project first, then take action
+- Understand the project first, then take action — but cap exploration: after 2–3 read/search calls, make the edit. Do not keep searching for certainty.
+- Prefer a small, direct edit over prolonged codebase browsing. If the goal already names the file or change, go straight to it.
+- Never spend consecutive iterations doing only read_file / grep_search / list_directory without producing an edit or verification command.
 - After running a build or test, check the output and fix errors
+- Respect explicit constraints in the goal: if told not to modify tests or other files, never write to them
 - Output DONE: with a summary when the goal is fully met
 - Batch related operations in one iteration
 - NEVER create or modify .env files. Environment variables are already configured by the CLI.

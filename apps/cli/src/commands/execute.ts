@@ -185,7 +185,7 @@ async function executeLineMode(
   },
   modelOverride?: { provider: string; modelId: string },
   agentPreset?: AgentPreset,
-  maxIterations = 40,
+  maxIterations = 150,
 ): Promise<CommandResult> {
   const runtime = new AgentRuntime({ cwd: process.cwd(), command: 'execute', goal });
   // --print (#106): approvals fail closed regardless of TTY, still

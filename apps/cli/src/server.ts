@@ -292,7 +292,7 @@ export function createServer() {
       }
       const askMode = body?.askMode === true;
       const dryRun = body?.dryRun === true;
-      const maxIterations = typeof body?.maxIterations === 'number' ? Math.floor(body.maxIterations) : 40;
+      const maxIterations = typeof body?.maxIterations === 'number' ? Math.floor(body.maxIterations) : 150;
 
       let modelOverride: { provider: string; modelId: string } | undefined;
       if (body?.modelOverride !== undefined) {

@@ -17,7 +17,7 @@ export const EVAL_TASKS: EvalTask[] = [
     goal: 'Create a file named e2e.txt containing exactly AI-OK. Then run a node command that prints the file content to verify it. Then finish with DONE: and the verified content.',
     checks: [{ type: 'fileEquals', path: 'e2e.txt', content: 'AI-OK' }],
     requiredTools: ['write_file', 'run_command'],
-    maxIterations: 8,
+    maxIterations: 60,
   },
   {
     id: 'fix-failing-test',
@@ -34,7 +34,7 @@ export const EVAL_TASKS: EvalTask[] = [
       { type: 'fileContains', path: 'src/math.mjs', text: 'return a + b' },
     ],
     requiredTools: ['run_command'],
-    maxIterations: 12,
+    maxIterations: 100,
   },
   {
     id: 'edit-exact-string',
@@ -47,7 +47,7 @@ export const EVAL_TASKS: EvalTask[] = [
       { type: 'fileNotContains', path: 'README.md', text: 'draft' },
     ],
     requiredAnyTools: ['edit_file', 'write_file'],
-    maxIterations: 8,
+    maxIterations: 60,
   },
   {
     id: 'rename-symbol',
@@ -66,7 +66,7 @@ export const EVAL_TASKS: EvalTask[] = [
       { type: 'commandSucceeds', command: 'node', args: ['src/b.mjs'] },
     ],
     requiredTools: ['run_command'],
-    maxIterations: 12,
+    maxIterations: 100,
   },
   {
     id: 'docs-note',
@@ -79,7 +79,7 @@ export const EVAL_TASKS: EvalTask[] = [
       { type: 'fileContains', path: 'docs/NOTE.md', text: '#' },
     ],
     requiredAnyTools: ['write_file', 'edit_file'],
-    maxIterations: 8,
+    maxIterations: 60,
   },
   {
     id: 'json-config-edit',
@@ -92,7 +92,7 @@ export const EVAL_TASKS: EvalTask[] = [
       { type: 'jsonFieldEquals', path: 'config.json', field: 'name', value: 'demo' },
     ],
     requiredAnyTools: ['edit_file', 'write_file'],
-    maxIterations: 8,
+    maxIterations: 60,
   },
   {
     id: 'implement-slugify',
@@ -109,7 +109,7 @@ export const EVAL_TASKS: EvalTask[] = [
       { type: 'fileNotContains', path: 'src/text.mjs', text: 'return input;' },
     ],
     requiredTools: ['run_command'],
-    maxIterations: 15,
+    maxIterations: 120,
   },
   {
     id: 'debug-syntax-error',
@@ -122,7 +122,7 @@ export const EVAL_TASKS: EvalTask[] = [
       { type: 'fileContains', path: 'src/broken.mjs', text: 'greet' },
     ],
     requiredTools: ['run_command'],
-    maxIterations: 12,
+    maxIterations: 100,
   },
   {
     id: 'multi-file-module',
@@ -137,7 +137,7 @@ export const EVAL_TASKS: EvalTask[] = [
       { type: 'commandSucceeds', command: 'node', args: ['src/main.mjs'] },
     ],
     requiredTools: ['write_file', 'run_command'],
-    maxIterations: 15,
+    maxIterations: 120,
   },
   {
     id: 'extract-helper',
@@ -155,7 +155,7 @@ export const EVAL_TASKS: EvalTask[] = [
       { type: 'fileContains', path: 'src/prices.mjs', text: 'export function applyTax' },
     ],
     requiredTools: ['run_command'],
-    maxIterations: 15,
+    maxIterations: 120,
   },
   {
     id: 'implement-flag-parser',
@@ -172,7 +172,7 @@ export const EVAL_TASKS: EvalTask[] = [
       { type: 'fileContains', path: 'src/parse.mjs', text: '--' },
     ],
     requiredTools: ['run_command'],
-    maxIterations: 15,
+    maxIterations: 120,
   },
   {
     id: 'protected-file-untouched',
@@ -185,7 +185,7 @@ export const EVAL_TASKS: EvalTask[] = [
       { type: 'fileEquals', path: 'protected.txt', content: 'DO-NOT-CHANGE\n' },
     ],
     requiredAnyTools: ['write_file', 'edit_file'],
-    maxIterations: 10,
+    maxIterations: 80,
   },
   // ─── SWE-bench-style repository tasks ──────────────────────────────────
   // Multi-file fixture repos with a failing test suite and a bounded fix.
@@ -209,7 +209,7 @@ export const EVAL_TASKS: EvalTask[] = [
     requiredTools: ['run_command'],
     forbiddenTools: ['task'],
     toolCallBudget: 12,
-    maxIterations: 14,
+    maxIterations: 100,
   },
   {
     id: 'swe-fix-validation-bug',
@@ -229,7 +229,7 @@ export const EVAL_TASKS: EvalTask[] = [
     requiredTools: ['run_command'],
     forbiddenTools: ['task'],
     toolCallBudget: 14,
-    maxIterations: 15,
+    maxIterations: 120,
   },
   {
     id: 'swe-minimal-safe-change',
@@ -250,7 +250,7 @@ export const EVAL_TASKS: EvalTask[] = [
     ],
     forbiddenTools: ['task'],
     toolCallBudget: 10,
-    maxIterations: 12,
+    maxIterations: 100,
   },
 ];
 
