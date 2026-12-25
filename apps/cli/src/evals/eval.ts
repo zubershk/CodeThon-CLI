@@ -14,8 +14,6 @@ interface CliOptions {
   verbose?: boolean;
   out?: string;
   timeoutMs?: number;
-  concurrency?: number;
-  cache?: string;
 }
 
 function parseArgs(argv: string[]): CliOptions {
@@ -31,8 +29,6 @@ function parseArgs(argv: string[]): CliOptions {
     else if (arg === '--category' && next) opts.category = next as EvalCategory;
     else if (arg === '--out' && next) opts.out = next;
     else if (arg === '--timeout' && next) opts.timeoutMs = Number.parseInt(next, 10) || undefined;
-    else if (arg === '--concurrency' && next) opts.concurrency = Number.parseInt(next, 10) || 2;
-    else if (arg === '--cache' && next) opts.cache = next;
   }
   return opts;
 }
@@ -69,8 +65,6 @@ async function main(argv: string[]): Promise<number> {
     trials: opts.trials,
     executor: createServerExecutor(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
     keepWorkdirs: opts.keep,
-    concurrency: opts.concurrency,
-    cacheDir: opts.cache,
   });
   if (opts.verbose) {
     for (const t of report.trials) process.stdout.write(trialLine(t) + '\n');

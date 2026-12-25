@@ -111,6 +111,22 @@ describe('deterministic graders', () => {
     );
   });
 
+  it('fileEquals tolerates multiple trailing newlines on either side', () => {
+    const dir = makeWorkdir();
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'AI-OK\n\n');
+    expect(gradeCheck(dir, { type: 'fileEquals', path: 'a.txt', content: 'AI-OK' }).passed).toBe(true);
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'AI-OK');
+    expect(gradeCheck(dir, { type: 'fileEquals', path: 'a.txt', content: 'AI-OK\n\n' }).passed).toBe(true);
+  });
+
+  it('jsonFieldEquals fails when the field is missing', () => {
+    const dir = makeWorkdir();
+    fs.writeFileSync(path.join(dir, 'config.json'), '{"name": "demo"}');
+    expect(gradeCheck(dir, { type: 'jsonFieldEquals', path: 'config.json', field: 'retries', value: 3 }).passed).toBe(
+      false,
+    );
+  });
+
   it('commandSucceeds runs the command in the workdir', () => {
     const dir = makeWorkdir();
     fs.writeFileSync(path.join(dir, 'ok.mjs'), "console.log('ready');\n");
@@ -131,6 +147,35 @@ describe('deterministic graders', () => {
     if (!anyTask) throw new Error('task missing');
     expect(gradeTranscript(anyTask, ['edit_file']).failures).toEqual([]);
     expect(gradeTranscript(anyTask, ['read_file']).failures.length).toBeGreaterThan(0);
+  });
+
+  it('gradeTranscript detects recovery from real-shaped server status events', () => {
+    const task = getEvalTask('create-and-verify-file');
+    if (!task) throw new Error('task missing');
+    const events = [
+      {
+        type: 'status',
+        data: {
+          iteration: 1,
+          phase: 'tool_result',
+          done: false,
+          toolCall: { id: '1', tool: 'run_command', args: { command: 'node missing.mjs' } },
+          toolResult: { id: '1', tool: 'run_command', output: '', error: 'ENOENT' },
+        },
+      },
+      {
+        type: 'status',
+        data: {
+          iteration: 2,
+          phase: 'tool_result',
+          done: false,
+          toolCall: { id: '2', tool: 'run_command', args: { command: 'node --version' } },
+          toolResult: { id: '2', tool: 'run_command', output: 'v22' },
+        },
+      },
+    ];
+    const grade = gradeTranscript(task, ['write_file', 'run_command'], events);
+    expect(grade.warnings).toContain('recovered from run_command error after retry');
   });
 });
 

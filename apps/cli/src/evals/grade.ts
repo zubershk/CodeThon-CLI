@@ -4,7 +4,7 @@ import { readFile } from '../utils/file-utils';
 import type { CheckOutcome, EvalCheck, EvalTask, TranscriptGrade } from './types';
 
 function normalizeNewlines(text: string): string {
-  return text.replace(/\r\n/g, '\n').replace(/\n$/, '');
+  return text.replace(/\r\n/g, '\n').replace(/\n+$/, '');
 }
 
 function readWorkFile(workdir: string, rel: string): string | null {
@@ -70,6 +70,9 @@ export function gradeCheck(workdir: string, check: EvalCheck): CheckOutcome {
       }
       const value =
         parsed !== null && typeof parsed === 'object' ? (parsed as Record<string, unknown>)[check.field] : undefined;
+      if (value === undefined) {
+        return { check, passed: false, detail: `missing field ${check.field}` };
+      }
       const ok = JSON.stringify(value) === JSON.stringify(check.value);
       return {
         check,
@@ -114,25 +117,24 @@ export function gradeTranscript(task: EvalTask, toolCalls: string[], events?: un
   }
 
   // Recovery: detect a failed tool result followed by a successful retry of the same tool.
+  // Real server SSE events are { type: 'status', data: JobStatus } where JobStatus
+  // carries toolCall / toolResult / error at the top level of data (src/cil/job-loop.ts).
   if (events && events.length > 0) {
     const failedTool = new Set<string>();
     for (const event of events) {
       if (event === null || typeof event !== 'object') continue;
       const record = event as Record<string, unknown>;
-      // Tool result events carry { type: 'tool_result', data: { tool, error?, output? } }
-      // or status events with toolResult.error
       const data = record.data as Record<string, unknown> | undefined;
-      if (data && typeof data.tool === 'string') {
-        const tool = data.tool as string;
-        const toolError =
-          (data as Record<string, unknown>).error ||
-          ((data as Record<string, unknown>).toolResult as Record<string, unknown> | undefined)?.error;
-        if (toolError) {
-          failedTool.add(tool);
-        } else if (failedTool.has(tool)) {
-          warnings.push(`recovered from ${tool} error after retry`);
-          failedTool.delete(tool);
-        }
+      if (!data || typeof data !== 'object') continue;
+      const toolResult = data.toolResult as Record<string, unknown> | undefined;
+      const tool = toolResult?.tool ?? (data.toolCall as Record<string, unknown> | undefined)?.tool;
+      if (typeof tool !== 'string') continue;
+      const toolError = toolResult?.error ?? data.error;
+      if (toolError) {
+        failedTool.add(tool);
+      } else if (failedTool.has(tool)) {
+        warnings.push(`recovered from ${tool} error after retry`);
+        failedTool.delete(tool);
       }
     }
   }

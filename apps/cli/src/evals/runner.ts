@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,10 +17,6 @@ export interface RunEvalSuiteOptions {
   keepWorkdirs?: boolean;
   /** Per-trial timeout in ms (default: task.timeoutMs or 180_000). */
   timeoutMs?: number;
-  /** Max concurrent trials (default 1). Each trial starts its own server and chdirs into its own workdir; since `process.cwd()` is global, concurrency > 1 requires server-side cwd isolation and is not yet safe. */
-  concurrency?: number;
-  /** Directory for result cache (default: <baseDir>/evals/cache). Set to undefined to disable caching. */
-  cacheDir?: string;
 }
 
 function writeSetup(workdir: string, task: EvalTask): void {
@@ -29,21 +24,6 @@ function writeSetup(workdir: string, task: EvalTask): void {
     const dest = path.join(workdir, rel);
     writeFile(dest, content);
   }
-}
-
-function taskHash(task: EvalTask): string {
-  const h = crypto.createHash('sha256');
-  h.update(task.id);
-  h.update(task.goal);
-  h.update(JSON.stringify(task.setup ?? {}));
-  h.update(JSON.stringify(task.checks));
-  h.update(String(task.maxIterations ?? 0));
-  h.update(String(task.toolCallBudget ?? 0));
-  return h.digest('hex').slice(0, 12);
-}
-
-function cachePath(cacheDir: string, taskId: string, hash: string, trial: number): string {
-  return path.join(cacheDir, `${taskId}-${hash}-t${trial}.json`);
 }
 
 async function runTrial(
@@ -113,74 +93,26 @@ async function runTrial(
  * Run each task for `trials` isolated trials through the injected executor,
  * grade deterministically, and aggregate pass@1 / pass^k.
  *
- * Trials run with bounded concurrency: each trial starts its own server on an
- * ephemeral port and chdirs into its own workdir, so trials are isolated.
- * When cacheDir is set, trial results are cached by task content hash and
- * skipped on re-run if the task definition hasn't changed.
+ * Trials run sequentially: the real executor starts its own server on an
+ * ephemeral port and chdirs into its own workdir, so parallel trials are not
+ * safe while process.cwd() is global.
  */
 export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<EvalReport> {
   const tasks = options.tasks ?? EVAL_TASKS;
   const trials = Math.max(1, Math.floor(options.trials ?? 1));
-  const concurrency = Math.max(1, Math.floor(options.concurrency ?? 1));
-  const cacheDir = options.cacheDir;
   const startedAt = new Date().toISOString();
   const trialReports: TrialReport[] = [];
 
-  // Build the full list of (task, trial) pairs to run.
-  const jobs: Array<{ task: EvalTask; trial: number }> = [];
   for (const task of tasks) {
     for (let trial = 1; trial <= trials; trial++) {
-      jobs.push({ task, trial });
-    }
-  }
-
-  // Check cache for already-completed jobs.
-  const pendingJobs: Array<{ task: EvalTask; trial: number }> = [];
-  if (cacheDir) {
-    fs.mkdirSync(cacheDir, { recursive: true });
-    for (const job of jobs) {
-      const hash = taskHash(job.task);
-      const cpath = cachePath(cacheDir, job.task.id, hash, job.trial);
-      if (fs.existsSync(cpath)) {
-        try {
-          const cached = JSON.parse(fs.readFileSync(cpath, 'utf-8')) as TrialReport;
-          trialReports.push(cached);
-          continue;
-        } catch {
-          // Ignore corrupt cache entries and re-run.
-        }
-      }
-      pendingJobs.push(job);
-    }
-  } else {
-    pendingJobs.push(...jobs);
-  }
-
-  // Run pending jobs with bounded concurrency.
-  const running = new Set<Promise<void>>();
-  let jobIndex = 0;
-  const enqueue = (): Promise<void> => {
-    if (jobIndex >= pendingJobs.length) return Promise.resolve();
-    const job = pendingJobs[jobIndex++];
-    const p = (async () => {
       try {
-        const report = await runTrial(job.task, job.trial, options);
-        trialReports.push(report);
-        if (cacheDir) {
-          const hash = taskHash(job.task);
-          const cpath = cachePath(cacheDir, job.task.id, hash, job.trial);
-          try {
-            fs.writeFileSync(cpath, JSON.stringify(report, null, 2));
-          } catch {
-            /* ignore cache write failures */
-          }
-        }
+        trialReports.push(await runTrial(task, trial, options));
       } catch (err) {
         // A trial that throws should still be recorded as a failure.
         trialReports.push({
-          taskId: job.task.id,
-          category: job.task.category,
-          trial: job.trial,
+          taskId: task.id,
+          category: task.category,
+          trial,
           passed: false,
           durationMs: 0,
           toolCalls: [],
@@ -191,29 +123,8 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<EvalRe
           transcriptWarnings: [],
         });
       }
-    })();
-    running.add(p);
-    p.then(() => running.delete(p));
-    return p;
-  };
-
-  // Fill the concurrency window, then drain as jobs complete.
-  while (jobIndex < pendingJobs.length || running.size > 0) {
-    while (jobIndex < pendingJobs.length && running.size < concurrency) {
-      running.add(enqueue());
-    }
-    if (running.size > 0) {
-      await Promise.race(running);
-    } else {
-      break;
     }
   }
-
-  // Sort trials deterministically by task id, then trial number.
-  trialReports.sort((a, b) => {
-    if (a.taskId !== b.taskId) return a.taskId.localeCompare(b.taskId);
-    return a.trial - b.trial;
-  });
 
   const aggregates: TaskAggregate[] = tasks.map((task) => {
     const mine = trialReports.filter((r) => r.taskId === task.id);
