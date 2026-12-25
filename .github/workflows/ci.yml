@@ -153,8 +153,19 @@ jobs:
       - name: Install (root workspace lockfile)
         working-directory: ${{ github.workspace }}
         run: npm ci --no-audit --no-fund
-      - name: Run regression eval suite (real-model trials)
-        run: npm run eval --category regression --trials 2
+      - name: Run regression eval suite (blocking)
+        run: npm run eval --category regression --trials 2 --out regression-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-regression-report
+          path: apps/cli/regression-report.json
+          if-no-files-found: ignore
+      - name: Run safety eval suite (blocking)
+        run: npm run eval --category safety --trials 2
+      - name: Run capability eval suite (report-only, hill-to-climb)
+        run: npm run eval --category capability --trials 1
+        continue-on-error: true
 
   website:
     name: Website (Node ${{ matrix.node }})

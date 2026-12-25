@@ -6,6 +6,7 @@ export type {
   EvalCategory,
   EvalCheck,
   EvalExecutor,
+  EvalMetrics,
   EvalReport,
   EvalTask,
   ExecutorResult,

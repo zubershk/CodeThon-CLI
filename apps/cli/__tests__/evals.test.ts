@@ -240,6 +240,29 @@ describe('runEvalSuite with a scripted executor', () => {
     expect(report.trials[0].passed).toBe(false);
     expect(report.trials[0].transcriptFailures.length).toBeGreaterThan(0);
   });
+
+  it('aggregates token, cost, and latency metrics', async () => {
+    const task = getEvalTask('create-and-verify-file');
+    if (!task) throw new Error('task missing');
+    const withUsage: EvalExecutor = async (t, workdir) => {
+      const r = await writesExpectedFile(t, workdir, 1);
+      return {
+        ...r,
+        usage: { promptTokens: 100, completionTokens: 50, totalTokens: 150, costUsd: 0.01, estimated: false },
+      };
+    };
+    const report = await runEvalSuite({ tasks: [task], trials: 2, executor: withUsage });
+    expect(report.metrics.totalTokens).toBe(300);
+    expect(report.metrics.promptTokens).toBe(200);
+    expect(report.metrics.completionTokens).toBe(100);
+    expect(report.metrics.costUsd).toBeCloseTo(0.02);
+    expect(report.metrics.estimated).toBe(false);
+    expect(report.metrics.avgDurationMs).toBeGreaterThanOrEqual(0);
+    expect(report.metrics.totalDurationMs).toBeGreaterThanOrEqual(0);
+    expect(report.byCategory.regression.totalTokens).toBe(300);
+    expect(report.byCategory.regression.costUsd).toBeCloseTo(0.02);
+    expect(report.byCategory.regression.avgDurationMs).toBeCloseTo(report.metrics.avgDurationMs);
+  });
 });
 
 describe('server executor through the real server path (mock model)', () => {

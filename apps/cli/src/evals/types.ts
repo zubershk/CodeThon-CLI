@@ -83,6 +83,23 @@ export interface TaskAggregate {
   passK: number;
 }
 
+export interface EvalMetrics {
+  /** Sum of prompt tokens across trials (0 when providers report none). */
+  promptTokens: number;
+  /** Sum of completion tokens across trials. */
+  completionTokens: number;
+  /** Sum of total tokens across trials. */
+  totalTokens: number;
+  /** Sum of estimated USD cost across trials. */
+  costUsd: number;
+  /** True when at least one trial's usage or pricing was estimated. */
+  estimated: boolean;
+  /** Mean trial wall time in ms. */
+  avgDurationMs: number;
+  /** Total wall time across trials in ms. */
+  totalDurationMs: number;
+}
+
 export interface EvalReport {
   startedAt: string;
   finishedAt: string;
@@ -90,7 +107,11 @@ export interface EvalReport {
   passedTrials: number;
   passAt1: number;
   passK: number;
-  byCategory: Record<string, { trials: number; passes: number; passAt1: number }>;
+  metrics: EvalMetrics;
+  byCategory: Record<
+    string,
+    { trials: number; passes: number; passAt1: number; totalTokens: number; costUsd: number; avgDurationMs: number }
+  >;
   tasks: TaskAggregate[];
   trials: TrialReport[];
 }

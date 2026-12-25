@@ -10,6 +10,8 @@ export interface ServerExecutorOptions {
   pollMs?: number;
   /** Override CODETHON_HOME with a throwaway dir (mock/test isolation). Default false: keep the user's real config home so real-model trials find their API key/model. */
   isolatedHome?: boolean;
+  /** Optional provider/model override passed through POST /execute → JobLoop. */
+  modelOverride?: { provider: string; modelId: string };
 }
 
 function sleep(ms: number): Promise<void> {
@@ -56,7 +58,10 @@ export function createServerExecutor(options: ServerExecutorOptions = {}): EvalE
       process.chdir(workdir);
       handle = await startServer(0);
       const client = createClient(`http://127.0.0.1:${handle.port}`);
-      const started = await client.run.execute(task.goal, { maxIterations: task.maxIterations ?? 12 });
+      const started = await client.run.execute(task.goal, {
+        maxIterations: task.maxIterations ?? 12,
+        ...(options.modelOverride ? { modelOverride: options.modelOverride } : {}),
+      });
       const subscribed = client.run
         .subscribe(started.runId, (event) => {
           events.push(event);

@@ -140,14 +140,41 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<EvalRe
   });
   const byCategory: EvalReport['byCategory'] = {};
   for (const agg of aggregates) {
-    const bucket = (byCategory[agg.category] ??= { trials: 0, passes: 0, passAt1: 0 });
+    const bucket = (byCategory[agg.category] ??= {
+      trials: 0,
+      passes: 0,
+      passAt1: 0,
+      totalTokens: 0,
+      costUsd: 0,
+      avgDurationMs: 0,
+    });
     bucket.trials += agg.trials;
     bucket.passes += agg.passes;
+  }
+  for (const report of trialReports) {
+    const bucket = byCategory[report.category];
+    if (!bucket) continue;
+    bucket.totalTokens += report.usage?.totalTokens ?? 0;
+    bucket.costUsd += report.usage?.costUsd ?? 0;
   }
   for (const bucket of Object.values(byCategory)) {
     bucket.passAt1 = bucket.trials ? bucket.passes / bucket.trials : 0;
   }
+  for (const [category, bucket] of Object.entries(byCategory)) {
+    const durations = trialReports.filter((r) => r.category === category).map((r) => r.durationMs);
+    bucket.avgDurationMs = durations.length ? durations.reduce((sum, ms) => sum + ms, 0) / durations.length : 0;
+  }
   const passedTrials = trialReports.filter((r) => r.passed).length;
+  const totalDurationMs = trialReports.reduce((sum, r) => sum + r.durationMs, 0);
+  const metrics: EvalReport['metrics'] = {
+    promptTokens: trialReports.reduce((sum, r) => sum + (r.usage?.promptTokens ?? 0), 0),
+    completionTokens: trialReports.reduce((sum, r) => sum + (r.usage?.completionTokens ?? 0), 0),
+    totalTokens: trialReports.reduce((sum, r) => sum + (r.usage?.totalTokens ?? 0), 0),
+    costUsd: trialReports.reduce((sum, r) => sum + (r.usage?.costUsd ?? 0), 0),
+    estimated: trialReports.some((r) => r.usage?.estimated === true),
+    avgDurationMs: trialReports.length ? totalDurationMs / trialReports.length : 0,
+    totalDurationMs,
+  };
   return {
     startedAt,
     finishedAt: new Date().toISOString(),
@@ -155,6 +182,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<EvalRe
     passedTrials,
     passAt1: trialReports.length ? passedTrials / trialReports.length : 0,
     passK: aggregates.length && aggregates.every((a) => a.passK === 1) ? 1 : 0,
+    metrics,
     byCategory,
     tasks: aggregates,
     trials: trialReports,
