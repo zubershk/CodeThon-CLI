@@ -1,3 +1,4 @@
+import fs from 'fs';
 import path from 'path';
 import type { ProjectState } from '@codethon/shared-types';
 import { getProjectsDir, getCurrentProjectId, setCurrentProjectId } from '../utils/config';
@@ -100,6 +101,5 @@ export function listProjects(): { id: string; name: string; updatedAt: string }[
 
 export function deleteProject(projectId: string): void {
   const dir = getProjectDir(projectId);
-  const fs = require('fs');
   fs.rmSync(dir, { recursive: true, force: true });
 }
