@@ -14,6 +14,7 @@ import { SessionStore, summarizeStoreHealth, type StoreHealth } from '../session
 import { getModelInfo, resolveModelInfo, splitModelVariant } from '../llm/model-registry';
 import type { ProviderType } from '../llm/providers/index';
 import { loadMcpServers, type McpServerConfig } from '../mcp/mcp-config';
+import { getSecretBackendName } from '../utils/keychain';
 
 interface DoctorCheck {
   name: string;
@@ -172,7 +173,6 @@ export function checkConfig(): DoctorCheck {
 
 function checkSecretBackend(): DoctorCheck {
   try {
-    const { getSecretBackendName } = require('../utils/keychain');
     const name = getSecretBackendName();
     return { name: 'Secret storage', status: 'pass', message: name };
   } catch {

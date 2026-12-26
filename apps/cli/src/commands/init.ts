@@ -4,7 +4,7 @@ import { TECH_STACK_CATALOG } from '@codethon/shared-types';
 import { StateManager } from '../cil/state-manager';
 import { HealthScoreCalculator } from '../cil/health-score';
 import { logger, labelValue } from '../utils';
-import { getLLMConfig } from '../utils/config';
+import { getLLMConfig, setCurrentProjectId } from '../utils/config';
 import { listProjects } from '../memory/project-store';
 import { promptInput, promptMultiSelect, promptSelect } from '../utils/prompt';
 
@@ -33,7 +33,6 @@ export async function initCommand(): Promise<CommandResult> {
     });
 
     if (action !== 'new' && action !== 'select') {
-      const { setCurrentProjectId } = require('../utils/config');
       setCurrentProjectId(action);
       const project = state.getProject();
       if (project) {
@@ -57,7 +56,6 @@ export async function initCommand(): Promise<CommandResult> {
           value: p.id,
         })),
       });
-      const { setCurrentProjectId } = require('../utils/config');
       setCurrentProjectId(projectId);
       const project = state.getProject();
       if (project) {
