@@ -38,6 +38,14 @@ spctl --assess --type execute ct-darwin-arm64
 sha256sum -c SHA256SUMS                     # matches the signed bytes
 ```
 
+## Matrix coverage
+
+`sea-binary` builds on `windows-latest`, `ubuntu-latest`, `macos-latest`
+(arm64), `windows-11-arm`, and `ubuntu-24.04-arm`, so every installer asset
+except `ct-darwin-x64` (Intel Macs — no hosted Intel runner is used) is
+produced. The checksums job derives its expected line count from the number
+of `ct-*` assets instead of hardcoding it.
+
 ## Rollback
 
 Set `SEA_SIGNING_ENABLED=false` (repo variable) — the next tag ships tarball-only again. Removing the secrets reverts the matrix to unsigned/ad-hoc builds.

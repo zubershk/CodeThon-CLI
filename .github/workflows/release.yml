@@ -67,7 +67,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # ARM runners so the installers' arm64 assets (ct-windows-arm64.exe,
+        # ct-linux-arm64) actually exist; macos-latest is arm64 already.
+        os: [windows-latest, ubuntu-latest, macos-latest, windows-11-arm, ubuntu-24.04-arm]
     # Signing credentials are optional (ADR 0005/#192, docs/binary-signing.md):
     # absent secrets => unsigned/ad-hoc build, exactly as before.
     env:
@@ -172,7 +174,8 @@ jobs:
           ls -la
           cat SHA256SUMS
           lines="$(wc -l < SHA256SUMS)"
-          [ "$lines" -eq 3 ] || { echo "::error::expected 3 checksum lines, got $lines"; exit 1; }
+          files="$(find . -maxdepth 1 -name 'ct-*' | wc -l)"
+          [ "$lines" -eq "$files" ] || { echo "::error::expected $files checksum lines (one per asset), got $lines"; exit 1; }
           sha256sum -c SHA256SUMS
           echo "checksums verified OK"
       - uses: actions/upload-artifact@v4
