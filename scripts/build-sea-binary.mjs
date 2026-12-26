@@ -77,16 +77,20 @@ export function windowsSigntoolArgs({ pfxPath, password, exe }) {
   return args;
 }
 
-/** Newest x64 signtool.exe under Windows Kits (either Program Files root). */
+/** Newest signtool.exe under Windows Kits (either Program Files root).
+ * Prefers the host arch dir (arm64 runners ship arm64 Kits), then x64. */
 function findSigntool() {
   const roots = [];
   if (process.env['ProgramFiles(x86)']) roots.push(path.join(process.env['ProgramFiles(x86)'], 'Windows Kits', '10', 'bin'));
   if (process.env.ProgramFiles) roots.push(path.join(process.env.ProgramFiles, 'Windows Kits', '10', 'bin'));
+  const archDirs = process.arch === 'arm64' ? ['arm64', 'x64'] : ['x64', 'arm64'];
   for (const root of roots) {
     if (!fs.existsSync(root)) continue;
     for (const version of fs.readdirSync(root).sort().reverse()) {
-      const candidate = path.join(root, version, 'x64', 'signtool.exe');
-      if (fs.existsSync(candidate)) return candidate;
+      for (const arch of archDirs) {
+        const candidate = path.join(root, version, arch, 'signtool.exe');
+        if (fs.existsSync(candidate)) return candidate;
+      }
     }
   }
   return null;
