@@ -148,6 +148,9 @@ jobs:
     steps:
       - name: Check provider key availability
         id: keycheck
+        # Runs before checkout; the job default working-directory (apps/cli)
+        # does not exist yet, so pin to the workspace root.
+        working-directory: ${{ github.workspace }}
         shell: bash
         run: |
           if [ -z "$NVIDIA_API_KEY" ]; then

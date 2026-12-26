@@ -28,6 +28,13 @@ const executor = createServerExecutor({
 
 const npmCmd = 'cmd';
 
+// npm/npx are .cmd shims on Windows (need cmd /c); direct binaries elsewhere.
+function pkgRun(tool: string, args: string[], cwd: string, timeout: number) {
+  return process.platform === 'win32'
+    ? run('cmd', ['/c', tool, ...args], cwd, { timeout })
+    : run(tool, args, cwd, { timeout });
+}
+
 function runTestCommand(testFiles: string[], cwd: string, timeout = 120_000) {
   // Try node --test first (Node's built-in test runner)
   const nodeTest = run(process.execPath, ['--test', ...testFiles], cwd, { timeout });
@@ -38,7 +45,7 @@ function runTestCommand(testFiles: string[], cwd: string, timeout = 120_000) {
   // mocha exit code = number of failures, so detect a real run by its summary output.
   const mochaJs = run(process.execPath, [path.join(cwd, 'node_modules', 'mocha', 'bin', 'mocha.js'), '--color', ...testFiles], cwd, { timeout });
   if (/passing/.test(`${mochaJs.stdout || ''}${mochaJs.stderr || ''}`)) return mochaJs;
-  const mochaNpx = run('cmd', ['/c', 'npx', 'mocha', '--color', ...testFiles], cwd, { timeout });
+  const mochaNpx = pkgRun('npx', ['mocha', '--color', ...testFiles], cwd, timeout);
   if (/passing/.test(`${mochaNpx.stdout || ''}${mochaNpx.stderr || ''}`)) return mochaNpx;
   return nodeTest;
 }
@@ -56,16 +63,16 @@ for (const inst of instances) {
       continue;
     }
     // Install dependencies so tests that need should/sinon/etc. can run
-    const install1 = run('cmd', ['/c', 'npm', 'install'], wt, { timeout: 180_000 });
+    const install1 = pkgRun('npm', ['install'], wt, 180_000);
     const install1Err = typeof install1.stderr === 'string' ? install1.stderr : (Buffer.isBuffer(install1.stderr) ? install1.stderr.toString() : String(install1.stderr ?? ''));
     if (install1.status !== 0) {
       console.error(`[BENCH] ${inst.id}: npm install failed (${install1.status}): ${install1Err.slice(-200)}`);
     }
     // Explicitly install common test deps that older commander versions need
-    let install2 = run('cmd', ['/c', 'npm', 'install', 'should', 'sinon', 'mocha@11'], wt, { timeout: 180_000 });
+    let install2 = pkgRun('npm', ['install', 'should', 'sinon', 'mocha@11'], wt, 180_000);
     if (install2.status !== 0) {
       // Retry mocha alone (status null = spawn timeout kill on slow installs)
-      install2 = run('cmd', ['/c', 'npm', 'install', 'mocha@11'], wt, { timeout: 180_000 });
+      install2 = pkgRun('npm', ['install', 'mocha@11'], wt, 180_000);
     }
     const install2Err = typeof install2.stderr === 'string' ? install2.stderr : (Buffer.isBuffer(install2.stderr) ? install2.stderr.toString() : String(install2.stderr ?? ''));
     if (install2.status !== 0) {
