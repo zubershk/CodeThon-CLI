@@ -264,6 +264,44 @@ describe('runEvalSuite with a scripted executor', () => {
     expect(report.byCategory.regression.costUsd).toBeCloseTo(0.02);
     expect(report.byCategory.regression.avgDurationMs).toBeCloseTo(report.metrics.avgDurationMs);
   });
+
+  it('attaches a compact trace only when trace export is enabled', async () => {
+    const task = getTaskOrThrow('create-and-verify-file');
+    const withEvents: EvalExecutor = async (t, workdir) => {
+      const r = await writesExpectedFile(t, workdir, 1);
+      return {
+        ...r,
+        events: [
+          { type: 'status', data: { phase: 'plan', description: 'Iteration 1/150' } },
+          {
+            type: 'status',
+            data: {
+              phase: 'tool_call',
+              toolCall: { id: '1', tool: 'write_file', args: { path: 'ai-answer.txt', content: 'AI-OK' } },
+            },
+          },
+          {
+            type: 'status',
+            data: {
+              phase: 'tool_result',
+              toolResult: { id: '1', tool: 'write_file', output: 'Wrote ai-answer.txt (5 bytes)' },
+            },
+          },
+          { type: 'token', data: { text: 'streamed noise that must not enter the trace' } },
+        ],
+      };
+    };
+    const traced = await runEvalSuite({ tasks: [task], executor: withEvents, trace: true });
+    const trace = traced.trials[0]?.trace ?? [];
+    expect(trace.map((e) => e.kind)).toEqual(['status', 'tool_call', 'tool_result']);
+    expect(trace[1]?.tool).toBe('write_file');
+    expect(trace[1]?.args).toContain('ai-answer.txt');
+    expect(trace[2]?.outputHead).toContain('Wrote ai-answer.txt');
+    expect(JSON.stringify(trace)).not.toContain('streamed noise');
+
+    const untraced = await runEvalSuite({ tasks: [task], executor: withEvents });
+    expect(untraced.trials[0]?.trace).toBeUndefined();
+  });
 });
 
 describe('server executor through the real server path (mock model)', () => {

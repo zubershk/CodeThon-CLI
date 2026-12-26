@@ -53,6 +53,21 @@ export interface CheckOutcome {
   detail: string;
 }
 
+/** One compact entry in a trial trace (opt-in via --trace): enough to reconstruct
+ * why the agent picked each tool without dumping raw SSE/token streams. */
+export interface TrialTraceEntry {
+  kind: 'tool_call' | 'tool_result' | 'status';
+  tool?: string;
+  /** Tool-call args, JSON-stringified and truncated. */
+  args?: string;
+  /** Tool result error, when the call failed. */
+  error?: string;
+  /** First ~200 chars of the tool result output. */
+  outputHead?: string;
+  phase?: string;
+  description?: string;
+}
+
 /** Transcript-level grading result. Failures are hard violations; warnings are soft signals (efficiency, recovery, over-engineering). */
 export interface TranscriptGrade {
   failures: string[];
@@ -74,6 +89,8 @@ export interface TrialReport {
   transcriptFailures: string[];
   transcriptWarnings: string[];
   workdir?: string;
+  /** Compact execution trace (only when trace export is enabled). */
+  trace?: TrialTraceEntry[];
 }
 
 export interface TaskAggregate {

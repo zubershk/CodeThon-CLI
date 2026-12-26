@@ -12,6 +12,7 @@ interface CliOptions {
   category?: EvalCategory;
   keep: boolean;
   verbose?: boolean;
+  trace: boolean;
   out?: string;
   baseline?: string;
   model?: string;
@@ -19,13 +20,14 @@ interface CliOptions {
 }
 
 function parseArgs(argv: string[]): CliOptions {
-  const opts: CliOptions = { list: false, trials: 1, keep: false };
+  const opts: CliOptions = { list: false, trials: 1, keep: false, trace: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = argv[i + 1];
     if (arg === '--list') opts.list = true;
     else if (arg === '--keep') opts.keep = true;
     else if (arg === '--verbose') opts.verbose = true;
+    else if (arg === '--trace') opts.trace = true;
     else if (arg === '--trials' && next) opts.trials = Number.parseInt(next, 10) || 1;
     else if (arg === '--task' && next) opts.taskId = next;
     else if (arg === '--category' && next) opts.category = next as EvalCategory;
@@ -110,6 +112,7 @@ async function main(argv: string[]): Promise<number> {
       ...(modelOverride ? { modelOverride } : {}),
     }),
     keepWorkdirs: opts.keep,
+    trace: opts.trace,
   });
   if (opts.verbose) {
     for (const t of report.trials) process.stdout.write(trialLine(t) + '\n');

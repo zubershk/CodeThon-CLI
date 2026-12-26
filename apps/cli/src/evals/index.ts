@@ -1,6 +1,6 @@
 export { EVAL_TASKS, getEvalTask } from './tasks';
 export { gradeCheck, gradeTask } from './checks';
-export { gradeTranscript } from './transcript';
+export { gradeTranscript, summarizeTrace } from './transcript';
 export { runEvalSuite, type RunEvalSuiteOptions } from './runner';
 export { createServerExecutor, type ServerExecutorOptions } from './server-executor';
 export type {
@@ -16,4 +16,5 @@ export type {
   TaskId,
   TranscriptGrade,
   TrialReport,
+  TrialTraceEntry,
 } from './types';
