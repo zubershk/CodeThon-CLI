@@ -86,9 +86,19 @@ function clampMaxIssues(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 1000 ? Math.round(v) : DEFAULT_MAX_ISSUES;
 }
 
-/** `diagnostics.auto` (default off): auto-run after edits when exactly true. */
+/**
+ * `diagnostics.auto`: auto-run after edits when exactly true, never when
+ * exactly false. With no explicit flag, explicitly configured checks
+ * (`diagnostics.checks`) count as the opt-in — configuring a checker and
+ * then having to also flip a second flag is a footgun. Implicit checks
+ * (tsconfig-detected tsc) stay opt-in via `auto: true`, because spawning
+ * tsc after every edit is expensive on large repos.
+ */
 export function diagnosticsAuto(section: unknown): boolean {
-  return isRecord(section) && section.auto === true;
+  if (!isRecord(section)) return false;
+  if (section.auto === false) return false;
+  if (section.auto === true) return true;
+  return Array.isArray(section.checks) && section.checks.length > 0;
 }
 
 /** Load the raw `diagnostics` section from layered config (never throws). */

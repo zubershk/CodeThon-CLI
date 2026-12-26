@@ -21,6 +21,7 @@ import { ApprovalRuleStore, loadPermissionRules, PolicyApprovalPort } from '../u
 import type { ApprovalPort, ApprovalPortRequest } from '../utils/approval-port';
 import { truncateText } from '../ui/terminal-text';
 import { CODETHON_VERSION } from '../utils/version';
+import { expandFileMentions } from '../utils/file-mentions';
 import { maybeGenerateSessionTitle } from '../sessions/auto-title';
 import { discoverUserCommands, resolveUserCommandInvocation } from '../commands/markdown-commands';
 import { discoverSkills, resolveSkillInvocation } from '../skills/skills';
@@ -858,6 +859,9 @@ export class AcpServer {
         promptText = `${promptText}\n${imageNotes.join('\n')}`;
       }
     }
+
+    // @file mentions: inline workspace file contents before slash handling.
+    promptText = expandFileMentions(promptText, session.cwd);
 
     if (promptText.trim() === '/compact') {
       try {
