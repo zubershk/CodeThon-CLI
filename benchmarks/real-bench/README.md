@@ -31,9 +31,16 @@ Windows note: npm installs go through `cmd /c`, mocha runs via
 `node node_modules/mocha/bin/mocha.js --color`, pinned to `mocha@11`
 (mocha ≤10 crashes on Node 26 via yargs ESM loading).
 
-## Baseline (Windows, Node 26, 2026-12-26)
+## Baseline (2026-12-26)
 
-15/18 graded pass@1 (83%): commander 6/7, chalk 1/1, express 8/10.
-Excluded/failing for env reasons even with the gold patch applied:
-commander `7b023b1a` (Windows executable subcommands), express `4d713d2b`,
-`99a369f3`; `6cd404eb` + `246f6f5a` are `no_fail_to_pass` on this env.
+Windows/Node 26 locally: 15/18 graded (83%) — commander 6/7, chalk 1/1,
+express 8/10. Linux CI (`bench-real.yml`, run 51969393316): **15/17 graded
+(88%)** — commander 6/6, chalk 1/1, express 8/10. Commander `7b023b1a`
+passes on Linux (fails on Windows: executable subcommands). Express
+`4d713d2b` + `99a369f3` fail on both OSes even with the gold patch applied
+(gold-patch vs modern Node incompatibilities, not agent failures);
+`a6bcd2ec`, `6cd404eb`, `246f6f5a` are `no_fail_to_pass` in this env.
+
+Raw-agent mode (`BENCH_NO_GOLD=1`): 0/2–3 on commander with
+nemotron-3.5 even at 300s/task — see the read-only enforcement in
+`apps/cli/src/cil/job-loop.ts`; the bottleneck is model tool-use.
