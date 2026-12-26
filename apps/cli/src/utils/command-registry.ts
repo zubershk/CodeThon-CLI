@@ -10,6 +10,7 @@ export interface CommandEntry {
   requiresArg?: boolean;
   aliases?: string[];
   replOnly?: boolean;
+  cliOnly?: boolean;
 }
 
 export interface CommandCategory {
@@ -45,6 +46,14 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
         slash: '/doctor',
         description: 'Check Node, Git, config, auth, network, and local health.',
         category: 'Start',
+      },
+      {
+        name: 'mini',
+        usage: 'mini',
+        slash: '/mini',
+        description: 'Open the minimal scrollback REPL interface.',
+        category: 'Start',
+        cliOnly: true,
       },
     ],
   },
@@ -101,6 +110,14 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
         slash: '/model',
         description: 'Browse models and change the active model.',
         category: 'Configure',
+      },
+      {
+        name: 'models',
+        usage: 'models [provider] [--all]',
+        slash: '/models',
+        description: 'List available models across providers in provider/model format.',
+        category: 'Configure',
+        cliOnly: true,
       },
       {
         name: 'onboard',
@@ -191,10 +208,29 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
       },
       {
         name: 'run',
+        usage: 'run <goal> [--stream]',
+        slash: '/run <goal>',
+        description: 'Run a goal via the server (non-interactive, for scripts and CI).',
+        category: 'Build',
+        requiresAI: true,
+        requiresArg: true,
+        cliOnly: true,
+      },
+      {
+        name: 'shell',
+        usage: 'shell <cmd...>',
+        slash: '/shell <cmd>',
+        description: 'Run a shell command through CodeThon policy gates.',
+        category: 'Build',
+        cliOnly: true,
+      },
+      {
+        name: 'run',
         usage: 'run <cmd>',
         slash: '/run <cmd>',
         description: 'Run a shell command through CodeThon policy gates.',
         category: 'Build',
+        replOnly: true,
       },
       {
         name: 'scaffold',
@@ -425,6 +461,14 @@ export const COMMAND_CATEGORIES: CommandCategory[] = [
         category: 'Operate',
       },
       {
+        name: 'service',
+        usage: 'service [start|stop|status|set disabled <true|false>]',
+        slash: '/service',
+        description: 'Manage the background HTTP server lifecycle.',
+        category: 'Operate',
+        cliOnly: true,
+      },
+      {
         name: 'completion',
         usage: 'completion <shell>',
         slash: '/completion',
@@ -479,17 +523,20 @@ export const UNIQUE_COMMANDS: CommandEntry[] = Array.from(
   }, new Map<string, CommandEntry>()).values(),
 );
 
-export const AI_COMMAND_NAMES = new Set(UNIQUE_COMMANDS.filter((entry) => entry.requiresAI).map((entry) => entry.name));
+export const AI_COMMAND_NAMES = new Set(
+  UNIQUE_COMMANDS.filter((entry) => entry.requiresAI && !entry.cliOnly).map((entry) => entry.name),
+);
 
 export function getCommandByName(name: string): CommandEntry | undefined {
   const normalized = name.replace(/^\//, '').toLowerCase();
-  return UNIQUE_COMMANDS.find(
-    (entry) => entry.name === normalized || entry.aliases?.some((alias) => alias.toLowerCase() === normalized),
-  );
+  const matches = (entry: CommandEntry) =>
+    entry.name === normalized || entry.aliases?.some((alias) => alias.toLowerCase() === normalized);
+  // Prefer the REPL-visible entry when a name exists in both scopes (run).
+  return UNIQUE_COMMANDS.find((entry) => !entry.cliOnly && matches(entry)) ?? UNIQUE_COMMANDS.find(matches);
 }
 
 export function findCommandSuggestions(query: string): CommandEntry[] {
-  return findScopedCommandSuggestions(query, 'all');
+  return findScopedCommandSuggestions(query, 'repl');
 }
 
 /**
@@ -513,7 +560,12 @@ export function findSubmitSuggestions(query: string): CommandEntry[] {
 
 export function findScopedCommandSuggestions(query: string, scope: 'all' | 'cli' | 'repl' = 'all'): CommandEntry[] {
   const normalized = query.trim().replace(/^\//, '').toLowerCase();
-  const source = scope === 'cli' ? UNIQUE_COMMANDS.filter((entry) => !entry.replOnly) : UNIQUE_COMMANDS;
+  const source =
+    scope === 'cli'
+      ? UNIQUE_COMMANDS.filter((entry) => !entry.replOnly)
+      : scope === 'repl'
+        ? UNIQUE_COMMANDS.filter((entry) => !entry.cliOnly)
+        : UNIQUE_COMMANDS;
   if (!normalized) return source;
 
   const prefixMatches = source.filter(

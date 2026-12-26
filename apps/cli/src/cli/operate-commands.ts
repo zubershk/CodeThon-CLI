@@ -28,18 +28,12 @@ export function registerOperateCommands(program: Command, deps: OperateCommandsD
   program
     .command('serve')
     .description('Start the local HTTP API server (SSE /execute stream; JS client: createClient)')
-    .option('--port <port>', 'port to listen on (default: 4319)', '4319')
+    .option('--port <port>', 'port to listen on (default: 4096)', '4096')
     .action((opts: { port: string }) =>
       runHandler(async () => {
-        const { startServer } = await import('../server');
+        const { serveCommand } = await import('../server');
         const port = Number.parseInt(opts.port, 10);
-        const handle = await startServer(Number.isFinite(port) ? port : 4319);
-        console.log(`CodeThon API listening on http://127.0.0.1:${handle.port} (Ctrl+C to stop)`);
-        await new Promise<void>((resolve) => {
-          const stop = () => handle.close().then(() => resolve());
-          process.once('SIGINT', stop);
-          process.once('SIGTERM', stop);
-        });
+        await serveCommand(Number.isFinite(port) ? port : 4096);
         return { success: true, message: 'server stopped' };
       }),
     );

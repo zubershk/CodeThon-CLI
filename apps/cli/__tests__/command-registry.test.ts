@@ -7,6 +7,7 @@ import {
   findScopedCommandSuggestions,
   findSubmitSuggestions,
   firstPositionalArg,
+  getCommandByName,
   hasCliFlag,
   positionalArgs,
 } from '../src/utils/command-registry';
@@ -43,6 +44,23 @@ describe('command registry completeness', () => {
     expect(names('excecute')).toContain('execute');
     expect(names('docktor')).toContain('doctor');
     expect(names('excecute')[0]).toBe('execute');
+  });
+
+  it('exposes client-server commands only in the CLI scope', () => {
+    const cliUsages = findScopedCommandSuggestions('', 'cli').map((e) => e.usage);
+    expect(cliUsages).toContain('service [start|stop|status|set disabled <true|false>]');
+    expect(cliUsages).toContain('run <goal> [--stream]');
+    expect(cliUsages).toContain('shell <cmd...>');
+    expect(cliUsages).toContain('mini');
+    expect(cliUsages).toContain('models [provider] [--all]');
+
+    const replNames = findScopedCommandSuggestions('', 'repl').map((e) => e.name);
+    expect(replNames).not.toContain('service');
+    expect(replNames).not.toContain('mini');
+    expect(replNames).not.toContain('models');
+    expect(replNames).not.toContain('shell');
+    // REPL /run remains the shell-command entry.
+    expect(getCommandByName('run')?.usage).toBe('run <cmd>');
   });
 
   it('suggests nothing for unrelated input (no subsequence noise)', () => {

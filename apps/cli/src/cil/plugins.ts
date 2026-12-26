@@ -14,11 +14,107 @@ export interface Plugin {
   onLoad?: () => void | Promise<void>;
 }
 
+/** All lifecycle hooks a plugin can implement. Hooks return void unless
+ *  noted; returning a value replaces/defaults the result where documented.
+ *
+ *  Session lifecycle (3): onSessionStart, onSessionComplete, onSessionFail
+ *  Message lifecycle (2): onMessageCreate, onMessageUpdate
+ *  Tool lifecycle (4): beforeToolExecute, afterToolExecute, onToolCallStart,
+ *                      onToolCallComplete, onToolError
+ *  Permission lifecycle (3): onPermissionRequest, onPermissionGrant,
+ *                            onPermissionDeny
+ *  TUI lifecycle (2): onPromptAppend, onCommandExecute
+ *  Steering lifecycle (2): onSteeringQueue, onSteeringInject
+ *  LLM lifecycle (3): onModelCallStart, onModelCallComplete, onModelCallError
+ *  Checkpoint lifecycle (2): onCheckpointCreate, onCheckpointRestore
+ *  Approval lifecycle (3): onApprovalRequest, onApprovalGrant, onApprovalDeny
+ *  Command lifecycle (2): onCommandStart, onCommandComplete
+ *  Error lifecycle (1): onError
+ *  Total: 26 hooks
+ */
 export interface PluginHooks {
-  /** Return `{ skip: true, result }` to short-circuit execution entirely;
-   *  `{ skip: false }` or `undefined` to proceed to normal dispatch.     */
+  // ─── Session lifecycle ──────────────────────────────────────────────
+  onSessionStart?: (session: { sessionId: string; projectKey: string; goal?: string }) => void | Promise<void>;
+  onSessionComplete?: (session: {
+    sessionId: string;
+    success: boolean;
+    summary?: string;
+    elapsedMs?: number;
+  }) => void | Promise<void>;
+  onSessionFail?: (session: { sessionId: string; error: string; elapsedMs?: number }) => void | Promise<void>;
+
+  // ─── Message lifecycle ──────────────────────────────────────────────
+  onMessageCreate?: (message: {
+    messageId: string;
+    role: 'user' | 'assistant' | 'system' | 'tool';
+    content: string;
+  }) => void | Promise<void>;
+  onMessageUpdate?: (message: { messageId: string; content: string }) => void | Promise<void>;
+
+  // ─── Tool lifecycle ─────────────────────────────────────────────────
+  /** Return `{ skip: true, result }` to short-circuit; `{ skip: false }`
+   *  or `undefined` to proceed to normal dispatch. */
   beforeToolExecute?: (call: ToolCall) => { skip: true; result: ToolResult } | { skip: false } | undefined;
-  afterToolExecute?: (call: ToolCall, result: ToolResult) => Promise<ToolResult>;
+  afterToolExecute?: (call: ToolCall, result: ToolResult) => Promise<ToolResult> | ToolResult;
+  onToolCallStart?: (call: ToolCall) => void | Promise<void>;
+  onToolCallComplete?: (call: ToolCall, result: ToolResult) => void | Promise<void>;
+  onToolError?: (call: ToolCall, error: string) => void | Promise<void>;
+
+  // ─── Permission lifecycle ───────────────────────────────────────────
+  /** Return 'allow', 'deny', 'ask', or undefined to defer. */
+  onPermissionRequest?: (request: {
+    tool: string;
+    args: Record<string, unknown>;
+  }) => 'allow' | 'deny' | 'ask' | undefined;
+  onPermissionGrant?: (request: { tool: string }) => void | Promise<void>;
+  onPermissionDeny?: (request: { tool: string; reason: string }) => void | Promise<void>;
+
+  // ─── TUI lifecycle ──────────────────────────────────────────────────
+  onPromptAppend?: (text: string) => void | Promise<void>;
+  onCommandExecute?: (command: string, args: string[]) => void | Promise<void>;
+
+  // ─── Steering lifecycle ─────────────────────────────────────────────
+  onSteeringQueue?: (text: string) => void | Promise<void>;
+  onSteeringInject?: (text: string) => void | Promise<void>;
+
+  // ─── LLM lifecycle ──────────────────────────────────────────────────
+  onModelCallStart?: (request: { model: string; provider: string; messageCount: number }) => void | Promise<void>;
+  onModelCallComplete?: (response: {
+    model: string;
+    provider: string;
+    tokenCount?: number;
+    elapsedMs?: number;
+  }) => void | Promise<void>;
+  onModelCallError?: (request: { model: string; provider: string; error: string }) => void | Promise<void>;
+
+  // ─── Checkpoint lifecycle ───────────────────────────────────────────
+  onCheckpointCreate?: (checkpoint: {
+    checkpointId: string;
+    sessionId: string;
+    iteration: number;
+  }) => void | Promise<void>;
+  onCheckpointRestore?: (checkpoint: {
+    checkpointId: string;
+    sessionId: string;
+    iteration: number;
+  }) => void | Promise<void>;
+
+  // ─── Approval lifecycle ─────────────────────────────────────────────
+  onApprovalRequest?: (request: { tool: string; description: string }) => 'approve' | 'reject' | 'ask' | undefined;
+  onApprovalGrant?: (request: { tool: string }) => void | Promise<void>;
+  onApprovalDeny?: (request: { tool: string; reason: string }) => void | Promise<void>;
+
+  // ─── Command lifecycle ──────────────────────────────────────────────
+  onCommandStart?: (command: { name: string; args: string[] }) => void | Promise<void>;
+  onCommandComplete?: (command: {
+    name: string;
+    args: string[];
+    success: boolean;
+    elapsedMs?: number;
+  }) => void | Promise<void>;
+
+  // ─── Error lifecycle ────────────────────────────────────────────────
+  onError?: (error: Error, context: string) => void | Promise<void>;
 }
 
 export interface PluginConfigEntry {

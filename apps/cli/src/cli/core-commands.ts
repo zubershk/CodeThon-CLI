@@ -20,6 +20,7 @@ export interface CoreCommandsDeps extends Pick<
   | 'initCommand'
   | 'modelCommand'
   | 'modelListCommand'
+  | 'modelsListCommand'
   | 'configCommand'
   | 'roadmapCommand'
   | 'architectCommand'
@@ -41,6 +42,8 @@ export interface CoreCommandsDeps extends Pick<
   | 'autofixCommand'
   | 'executeCommand'
   | 'runCommand'
+  | 'shellCommand'
+  | 'miniCommand'
   | 'doctorCommand'
   | 'explainCommand'
   | 'summarizeCommand'
@@ -56,6 +59,7 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
     initCommand,
     modelCommand,
     modelListCommand,
+    modelsListCommand,
     configCommand,
     roadmapCommand,
     architectCommand,
@@ -77,6 +81,8 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
     autofixCommand,
     executeCommand,
     runCommand,
+    shellCommand,
+    miniCommand,
     doctorCommand,
     explainCommand,
     summarizeCommand,
@@ -105,6 +111,15 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
         if (action === 'list') return modelListCommand({ all: opts?.all ?? false, refresh: opts?.refresh ?? false });
         return modelCommand({ all: opts?.all ?? false });
       }),
+    );
+
+  program
+    .command('models')
+    .description('List available models across providers in provider/model format')
+    .argument('[provider]', 'optional provider filter (e.g. nvidia, openai, anthropic)')
+    .option('--all', 'include non-chat models')
+    .action((provider?: string, opts?: { all?: boolean }) =>
+      runHandler(() => modelsListCommand({ provider, all: opts?.all ?? false })),
     );
 
   program
@@ -322,15 +337,29 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
 
   program
     .command('run')
-    .description('Run a command with live terminal output')
+    .description('Run a goal via the server (non-interactive, for scripts and CI)')
+    .argument('<goal>', 'goal to execute')
+    .option('--stream', 'print SSE events to stderr as they happen')
+    .action((goal: string, opts?: { stream?: boolean }) =>
+      runHandler(() => runCommand(goal, { stream: opts?.stream ?? false })),
+    );
+
+  program
+    .command('shell')
+    .description('Run a shell command with live terminal output')
     .argument('[cmd...]', 'command to execute')
     .action((cmd: string[]) =>
       runHandler(() => {
         const askMode = program.getOptionValue('ask') as boolean;
         const dryRun = program.getOptionValue('dryRun') as boolean;
-        return runCommand(cmd, askMode, dryRun);
+        return shellCommand(cmd, askMode, dryRun);
       }),
     );
+
+  program
+    .command('mini')
+    .description('Minimal scrollback REPL interface')
+    .action(() => runHandler(() => miniCommand()));
 
   program
     .command('doctor')

@@ -1,6 +1,10 @@
 import http from 'node:http';
-import { JobLoop, type JobResult, type JobStatus } from './cil/job-loop';
+import { JobLoop, type JobResult, type JobStatus, type ResumeFromCheckpoint, type TurnUsage } from './cil/job-loop';
 import { AgentOrchestrator, augmentPromptWithDependencies } from './cil/agent-orchestrator';
+import { createDefaultApprovalPort } from './utils/approval-rules';
+import { canonicalProjectKey } from './utils/config';
+import { SessionStore } from './sessions/session-store';
+import type { AgentPreset } from './agents/agent-presets';
 
 export interface ServerHandle {
   server: http.Server;
@@ -23,7 +27,7 @@ function sendEvent(res: http.ServerResponse, obj: unknown) {
 
 async function readJsonObject(req: http.IncomingMessage): Promise<Record<string, unknown> | null> {
   try {
-    const parsed: unknown = JSON.parse(await readBody(req));
+    const parsed: unknown = JSON.parse((await readBody(req)).replace(/^\uFEFF/, ''));
     return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
       : null;
@@ -35,6 +39,70 @@ async function readJsonObject(req: http.IncomingMessage): Promise<Record<string,
 function sendJson(res: http.ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
+}
+
+function sumUsageRecords(store: SessionStore, sessionId: string): TurnUsage {
+  const totals: TurnUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, costUsd: 0, estimated: false };
+  const loaded = store.loadSession(sessionId);
+  if (!loaded) return totals;
+  for (const rec of loaded.records) {
+    if (rec.type !== 'usage') continue;
+    totals.promptTokens += typeof rec.data.promptTokens === 'number' ? rec.data.promptTokens : 0;
+    totals.completionTokens += typeof rec.data.completionTokens === 'number' ? rec.data.completionTokens : 0;
+    totals.totalTokens += typeof rec.data.totalTokens === 'number' ? rec.data.totalTokens : 0;
+    totals.costUsd += typeof rec.data.costUsd === 'number' ? rec.data.costUsd : 0;
+    if (rec.data.estimated === true) totals.estimated = true;
+  }
+  return totals;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function parseAgentPreset(value: unknown): AgentPreset | undefined {
+  if (!isRecord(value)) return undefined;
+  const name = typeof value.name === 'string' && value.name.trim() ? value.name : undefined;
+  const systemPrompt = typeof value.systemPrompt === 'string' ? value.systemPrompt : undefined;
+  if (!name && !systemPrompt && typeof value.model !== 'string') return undefined;
+  const permission =
+    value.permission === 'allow' || value.permission === 'ask' || value.permission === 'deny'
+      ? value.permission
+      : undefined;
+  return {
+    name: name ?? 'server-agent',
+    description: typeof value.description === 'string' ? value.description : '',
+    model: typeof value.model === 'string' && value.model.trim() ? value.model : undefined,
+    permission,
+    maxIterations:
+      typeof value.maxIterations === 'number' && Number.isFinite(value.maxIterations) && value.maxIterations > 0
+        ? Math.floor(value.maxIterations)
+        : undefined,
+    hidden: value.hidden === true,
+    systemPrompt: systemPrompt ?? '',
+    source: typeof value.source === 'string' && value.source.trim() ? value.source : 'server-request',
+    readonly: value.readonly === true ? true : undefined,
+  };
+}
+
+function resolveServerResume(
+  resume: { sessionId?: string } | undefined,
+): { resumeFrom: ResumeFromCheckpoint; goal: string } | null {
+  if (!resume) return null;
+  const store = new SessionStore(canonicalProjectKey(process.cwd()));
+  const checkpoint = resume.sessionId
+    ? JobLoop.loadStoredCheckpoint(store, resume.sessionId)
+    : JobLoop.findLatestResumableRunSession(store);
+  if (!checkpoint) return null;
+  return {
+    goal: checkpoint.goal,
+    resumeFrom: {
+      conversation: checkpoint.conversation,
+      iteration: checkpoint.iteration,
+      snapshot: checkpoint.snapshot,
+      usage: sumUsageRecords(store, checkpoint.sessionId),
+    },
+  };
 }
 
 /**
@@ -147,7 +215,39 @@ export function createServer() {
     // ─── Execute — start a run (server owns the JobLoop) ─────────────
     if (url.pathname === '/execute' && req.method === 'POST') {
       const body = await readJsonObject(req);
-      const goal = body && typeof body.goal === 'string' ? body.goal : null;
+      const resumeRequest =
+        body && body.resume && typeof body.resume === 'object' && !Array.isArray(body.resume)
+          ? (body.resume as { sessionId?: unknown })
+          : null;
+      if (body?.resume != null && !resumeRequest) {
+        sendJson(res, 400, { error: 'resume must be an object when provided' });
+        return;
+      }
+      if (resumeRequest && resumeRequest.sessionId !== undefined && typeof resumeRequest.sessionId !== 'string') {
+        sendJson(res, 400, { error: 'resume.sessionId must be a string when provided' });
+        return;
+      }
+
+      let resumeFrom: ResumeFromCheckpoint | undefined;
+      let resumedGoal = '';
+      if (resumeRequest) {
+        const resolved = resolveServerResume({
+          sessionId: typeof resumeRequest.sessionId === 'string' ? resumeRequest.sessionId : undefined,
+        });
+        if (!resolved) {
+          sendJson(res, 404, {
+            error: resumeRequest.sessionId
+              ? `No resumable checkpoint for session ${resumeRequest.sessionId}`
+              : 'No resumable execution session found',
+          });
+          return;
+        }
+        resumeFrom = resolved.resumeFrom;
+        resumedGoal = resolved.goal;
+      }
+
+      const requestedGoal = body && typeof body.goal === 'string' ? body.goal.trim() : '';
+      const goal = requestedGoal || resumedGoal.trim();
       if (!goal) {
         res.writeHead(400, { 'Content-Type': 'text/plain' });
         res.end('missing goal');
@@ -166,18 +266,92 @@ export function createServer() {
       };
       runs.set(runId, entry);
 
+      // Extract and validate execution options from request body.
+      if (body?.askMode !== undefined && typeof body.askMode !== 'boolean') {
+        runs.delete(runId);
+        sendJson(res, 400, { error: 'askMode must be a boolean when provided' });
+        return;
+      }
+      if (body?.dryRun !== undefined && typeof body.dryRun !== 'boolean') {
+        runs.delete(runId);
+        sendJson(res, 400, { error: 'dryRun must be a boolean when provided' });
+        return;
+      }
+      if (body?.executionContext !== undefined && typeof body.executionContext !== 'string') {
+        runs.delete(runId);
+        sendJson(res, 400, { error: 'executionContext must be a string when provided' });
+        return;
+      }
+      if (
+        body?.maxIterations !== undefined &&
+        (typeof body.maxIterations !== 'number' || !Number.isFinite(body.maxIterations) || body.maxIterations < 1)
+      ) {
+        runs.delete(runId);
+        sendJson(res, 400, { error: 'maxIterations must be a positive number when provided' });
+        return;
+      }
+      const askMode = body?.askMode === true;
+      const dryRun = body?.dryRun === true;
+      const maxIterations = typeof body?.maxIterations === 'number' ? Math.floor(body.maxIterations) : 150;
+
+      let modelOverride: { provider: string; modelId: string } | undefined;
+      if (body?.modelOverride !== undefined) {
+        if (
+          !isRecord(body.modelOverride) ||
+          typeof body.modelOverride.provider !== 'string' ||
+          !body.modelOverride.provider.trim() ||
+          typeof body.modelOverride.modelId !== 'string' ||
+          !body.modelOverride.modelId.trim()
+        ) {
+          runs.delete(runId);
+          sendJson(res, 400, { error: 'modelOverride must contain string provider and modelId' });
+          return;
+        }
+        modelOverride = {
+          provider: body.modelOverride.provider,
+          modelId: body.modelOverride.modelId,
+        };
+      }
+
+      let agentPreset: AgentPreset | undefined;
+      if (body?.agentPreset !== undefined) {
+        agentPreset = parseAgentPreset(body.agentPreset);
+        if (!agentPreset) {
+          runs.delete(runId);
+          sendJson(res, 400, { error: 'agentPreset must be an object with a name, model, or systemPrompt' });
+          return;
+        }
+      }
+      const executionContext =
+        body && typeof body.executionContext === 'string' && body.executionContext.trim()
+          ? body.executionContext
+          : undefined;
+
       // Fire the JobLoop in the background; clients poll /runs/:id or
       // subscribe to /events/:id for live updates. The server core owns
       // the loop lifecycle — the REPL/TUI is a thin client.
-      const loop = new JobLoop(process.cwd(), 40, false, false, false, {}, {});
+      const loop = new JobLoop(
+        process.cwd(),
+        maxIterations,
+        askMode,
+        dryRun,
+        false,
+        {},
+        {
+          approvalPort: createDefaultApprovalPort(process.cwd()),
+          modelOverride,
+          agentPreset,
+        },
+      );
       entry.loop = loop;
+      if (executionContext) loop.setExecutionContext(executionContext);
 
       void loop
         .execute(
           goal,
           (status: JobStatus) => {
-            if (status.done) {
-              entry.status = status.error ? 'failed' : 'completed';
+            if (status.done && status.error) {
+              entry.status = 'failed';
               entry.endTime = Date.now();
             }
             broadcastToRun(runId, { type: 'status', data: status });
@@ -185,9 +359,10 @@ export function createServer() {
           (text: string) => {
             broadcastToRun(runId, { type: 'token', data: { text } });
           },
+          resumeFrom,
         )
         .then((result: JobResult) => {
-          entry.status = 'completed';
+          entry.status = entry.cancelRequested ? 'cancelled' : result.success ? 'completed' : 'failed';
           entry.result = result;
           entry.endTime = Date.now();
           broadcastToRun(runId, { type: 'result', data: result });
@@ -382,4 +557,21 @@ export async function startServer(port = 0, host = '127.0.0.1'): Promise<ServerH
     port: portNum,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
+}
+
+const DEFAULT_SERVICE_PORT = 4096;
+
+/** `ct serve` — entry point for the background service process. */
+export async function serveCommand(port: number = DEFAULT_SERVICE_PORT): Promise<void> {
+  const { server, port: actualPort } = await startServer(port);
+  process.stdout.write(`CodeThon API listening on http://127.0.0.1:${actualPort} (Ctrl+C to stop)\n`);
+  // Print the port to stdout so the service launcher can capture it.
+  process.stdout.write(`PORT:${actualPort}\n`);
+
+  // Keep the process alive until killed.
+  const shutdown = () => {
+    server.close(() => process.exit(0));
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }

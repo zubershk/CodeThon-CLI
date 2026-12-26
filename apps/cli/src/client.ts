@@ -57,7 +57,18 @@ export interface BlackboardApi {
 
 export interface RunApi {
   /** Start a run: POST /execute returns { runId, status }. */
-  execute(goal: string): Promise<{ runId: string; status: string }>;
+  execute(
+    goal: string,
+    opts?: {
+      askMode?: boolean;
+      dryRun?: boolean;
+      maxIterations?: number;
+      modelOverride?: { provider: string; modelId: string };
+      agentPreset?: { name: string; model?: string; systemPrompt?: string };
+      executionContext?: string;
+      resume?: { sessionId?: string };
+    },
+  ): Promise<{ runId: string; status: string }>;
   /** Get run status: GET /runs/:runId. */
   get(runId: string): Promise<{ runId: string; goal: string; status: string; result?: JobResult; error?: string }>;
   /** List all runs: GET /runs. */
@@ -92,8 +103,19 @@ export function createClient(baseUrl: string): Client {
     return parsed;
   }
 
-  async function execute(goal: string): Promise<{ runId: string; status: string }> {
-    return request<{ runId: string; status: string }>('POST', '/execute', { goal });
+  async function execute(
+    goal: string,
+    opts?: {
+      askMode?: boolean;
+      dryRun?: boolean;
+      maxIterations?: number;
+      modelOverride?: { provider: string; modelId: string };
+      agentPreset?: { name: string; model?: string; systemPrompt?: string };
+      executionContext?: string;
+      resume?: { sessionId?: string };
+    },
+  ): Promise<{ runId: string; status: string }> {
+    return request<{ runId: string; status: string }>('POST', '/execute', { goal, ...opts });
   }
 
   async function getRun(

@@ -15,6 +15,7 @@
     "typecheck": "cd apps/cli && npm run typecheck",
     "smoke": "npm run build && node apps/cli/dist/index.js help",
     "pack:cli": "cd apps/cli && npm pack",
+    "bench:real": "cd apps/cli && node node_modules/vite-node/vite-node.mjs --config ../../benchmarks/real-bench/vite.config.mjs ../../benchmarks/real-bench/run-bench.ts",
     "clean": "if (Test-Path apps/cli/dist) { Remove-Item -Recurse -Force apps/cli/dist }"
   },
   "engines": {

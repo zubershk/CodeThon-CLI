@@ -1,5 +1,5 @@
 export { initCommand } from './init';
-export { modelCommand, modelListCommand } from './model';
+export { modelCommand, modelListCommand, modelsListCommand } from './model';
 export { configCommand } from './config';
 export { planCommand } from './plan';
 export { roadmapCommand } from './roadmap';
@@ -24,6 +24,8 @@ export { analyzeCommand } from './analyze';
 export { buildCommand } from './build';
 export { autofixCommand } from './autofix';
 export { runCommand } from './run';
+export { shellCommand } from './shell';
+export { miniCommand } from './mini';
 export { naturalLanguageCommand } from './nl';
 export { executeCommand } from './execute';
 export { replCommand } from './repl';

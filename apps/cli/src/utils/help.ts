@@ -79,9 +79,11 @@ export function showCategorizedReplHelp(): void {
   console.log('');
 
   for (const cat of COMMAND_CATEGORIES) {
+    const visible = cat.entries.filter((entry) => !entry.cliOnly);
+    if (visible.length === 0) continue;
     console.log(`  ${chalk.hex('#dfff72').bold(cat.title)}`);
     console.log(`  ${chalk.hex('#899691')(cat.description)}`);
-    for (const entry of cat.entries) {
+    for (const entry of visible) {
       const usage = formatSlashUsage(entry);
       const padding = ' '.repeat(Math.max(1, 26 - usage.length));
       console.log(`    ${chalk.hex('#82f7a6')(usage)}${padding}${chalk.hex('#899691')(entry.description)}`);

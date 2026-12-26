@@ -50,7 +50,7 @@ export class AgentRuntime {
 
   constructor(private readonly options: AgentRuntimeOptions) {
     this.meta = new SessionManager(options.cwd).create(options.command, options.goal);
-    this.journal = new ExecutionJournal(options.cwd, this.meta);
+    this.journal = new ExecutionJournal(this.meta);
     this.sessionStore = new SessionStore(canonicalProjectKey(options.cwd));
     this.sessionMeta = this.sessionStore.createSession({ kind: 'run', title: options.goal });
     this.bus = new RuntimeEventBus((event) => this.journal.append(event));

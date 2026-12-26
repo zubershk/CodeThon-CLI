@@ -290,4 +290,60 @@ describe('sessionsCommand (#77)', () => {
     }
     expect(result!.success).toBe(true);
   });
+
+  it('resume marks an existing session open without launching a nested REPL', async () => {
+    makeHome();
+    const repo = makeRepo();
+    process.chdir(repo);
+    try {
+      const store = new SessionStore();
+      const meta = store.createSession({ kind: 'repl', title: 'resume me', status: 'completed' });
+      store.appendRecord(meta.sessionId, 'message', { role: 'user', content: 'hello' });
+
+      const result = await sessionsCommand('resume', meta.sessionId);
+
+      expect(result.success).toBe(true);
+      expect(store.loadSession(meta.sessionId)!.meta.status).toBe('open');
+    } finally {
+      process.chdir(suiteCwd);
+    }
+  });
+
+  it('fork copies records up to the requested sequence', async () => {
+    makeHome();
+    const repo = makeRepo();
+    process.chdir(repo);
+    try {
+      const store = new SessionStore();
+      const meta = store.createSession({ kind: 'repl', title: 'fork me' });
+      store.appendRecord(meta.sessionId, 'message', { role: 'user', content: 'one' });
+      store.appendRecord(meta.sessionId, 'message', { role: 'assistant', content: 'two' });
+      store.appendRecord(meta.sessionId, 'message', { role: 'user', content: 'three' });
+
+      const result = await sessionsCommand('fork', `${meta.sessionId}@2`);
+
+      expect(result.success).toBe(true);
+      const forkId = result.data?.sessionId as string;
+      expect(forkId).toBeTruthy();
+      expect(forkId).not.toBe(meta.sessionId);
+      const forked = store.loadSession(forkId)!;
+      expect(forked.records.map((r) => r.data.content)).toEqual(['one', 'two']);
+      expect(store.loadSession(meta.sessionId)!.records).toHaveLength(3);
+    } finally {
+      process.chdir(suiteCwd);
+    }
+  });
+
+  it('unknown subcommands fail instead of silently listing sessions', async () => {
+    makeHome();
+    const repo = makeRepo();
+    process.chdir(repo);
+    try {
+      const result = await sessionsCommand('frobnicate');
+      expect(result.success).toBe(false);
+      expect(result.message).toContain('Unknown sessions subcommand');
+    } finally {
+      process.chdir(suiteCwd);
+    }
+  });
 });

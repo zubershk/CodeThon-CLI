@@ -2,6 +2,7 @@ import path from 'path';
 import type { CommandResult } from '@codethon/shared-types';
 import { SessionStore } from '../sessions/session-store';
 import { buildTranscript, formatTranscript, type TranscriptFormat } from '../sessions/transcript-export';
+import { parseForkSpec } from './repl-session';
 import { writeFileAtomic } from '../utils/file-utils';
 import { logger } from '../utils';
 
@@ -117,9 +118,13 @@ function listSessions(): CommandResult {
 }
 
 /**
- * List/prune/export sessions. Dual entry shape (no forked lists, #107):
- * CLI passes a boolean prune flag; the REPL spreads word args, so
- * `export` / `--prune` arrive as leading string arguments.
+ * List/prune/export/resume/fork sessions.
+ * CLI passes subcommands as leading string arguments.
+ * `ct sessions list` - list all sessions
+ * `ct sessions resume <id>` - resume a session (launches REPL)
+ * `ct sessions fork <id>[@<seq>]` - fork from a past session (launches REPL)
+ * `ct sessions export <id> [--format md|json] [--out <file>]` - export
+ * `ct sessions --prune` - prune expired sessions
  */
 export async function sessionsCommand(...args: unknown[]): Promise<CommandResult> {
   if (args[0] === true || args[0] === '--prune') return pruneSessions();
@@ -127,18 +132,116 @@ export async function sessionsCommand(...args: unknown[]): Promise<CommandResult
     const parsed = parseExportArgs(args.slice(1).map(String));
     return sessionsExportCommand(parsed.sessionId, { format: parsed.format, out: parsed.out });
   }
+  if (args[0] === 'resume') {
+    const sessionId = args[1] as string | undefined;
+    if (!sessionId) {
+      logger.warn('Usage: ct sessions resume <session-id>');
+      return { success: false, message: 'Missing session id' };
+    }
+    return sessionsResumeCommand(sessionId);
+  }
+  if (args[0] === 'fork') {
+    const forkSpec = args[1] as string | undefined;
+    if (!forkSpec) {
+      logger.warn('Usage: ct sessions fork <session-id>[@<seq>]');
+      return { success: false, message: 'Missing fork spec' };
+    }
+    return sessionsForkCommand(forkSpec);
+  }
+  if (args[0] === 'list') {
+    return listSessions();
+  }
+  if (args[0] !== undefined) {
+    const sub = String(args[0]);
+    logger.warn(`Unknown sessions subcommand: ${sub}. Try list, resume, fork, export, or --prune.`);
+    return { success: false, message: `Unknown sessions subcommand: ${sub}` };
+  }
   return listSessions();
+}
+
+async function sessionsResumeCommand(
+  sessionId: string | undefined,
+  opts: { launchRepl?: boolean } = {},
+): Promise<CommandResult> {
+  const launchRepl = opts.launchRepl === true;
+  if (!sessionId) {
+    logger.warn('Usage: ct sessions resume <session-id>');
+    return { success: false, message: 'Missing session id' };
+  }
+  const store = new SessionStore();
+  const loaded = store.loadSession(sessionId);
+  if (!loaded) {
+    logger.warn(`Session not found: ${sessionId}`);
+    return { success: false, message: `Session not found: ${sessionId}` };
+  }
+  store.updateMeta(sessionId, { status: 'open' });
+  if (launchRepl) {
+    const { replCommand } = await import('./repl');
+    await replCommand(false, false, { resumeId: sessionId });
+    return { success: true, message: `Resumed session ${sessionId}`, data: { sessionId, status: 'open' } };
+  }
+  logger.success(`Session ${sessionId} marked as resumed`);
+  logger.info(`Run: ct --resume ${sessionId}`);
+  return { success: true, message: `Session ${sessionId} marked as resumed`, data: { sessionId, status: 'open' } };
+}
+
+async function sessionsForkCommand(
+  forkSpec: string | undefined,
+  opts: { launchRepl?: boolean } = {},
+): Promise<CommandResult> {
+  const launchRepl = opts.launchRepl === true;
+  if (!forkSpec) {
+    logger.warn('Usage: ct sessions fork <session-id>[@<seq>]');
+    return { success: false, message: 'Missing fork spec' };
+  }
+  const { sessionId, uptoSeq } = parseForkSpec(forkSpec);
+  const store = new SessionStore();
+  const loaded = store.loadSession(sessionId);
+  if (!loaded) {
+    logger.warn(`Session not found: ${sessionId}`);
+    return { success: false, message: `Session not found: ${sessionId}` };
+  }
+  const meta = store.forkSession(sessionId, {
+    uptoSeq,
+    title: loaded.meta.title ? `Fork of ${loaded.meta.title}` : undefined,
+  });
+  logger.success(`Forked session ${sessionId} → ${meta.sessionId}${uptoSeq ? ` at seq ${uptoSeq}` : ''}`);
+  if (launchRepl) {
+    const { replCommand } = await import('./repl');
+    await replCommand(false, false, { resumeId: meta.sessionId });
+  } else {
+    logger.info(`Run: ct --resume ${meta.sessionId}`);
+  }
+  return {
+    success: true,
+    message: `Forked session ${sessionId}`,
+    data: { sessionId: meta.sessionId, forkedFrom: sessionId, uptoSeq },
+  };
 }
 
 /** Commander entry for `ct sessions`: [export <id>] [--prune] [--export] [--format] [--out]. */
 export async function sessionsCliCommand(
   args: string[],
-  opts: { prune?: boolean; export?: boolean; format?: string; out?: string },
+  opts: { prune?: boolean; export?: boolean; format?: string; out?: string; resume?: boolean; fork?: boolean },
 ): Promise<CommandResult> {
+  if (opts.resume || args[0] === 'resume') {
+    const sessionId = args[0] === 'resume' ? args[1] : args[0];
+    return sessionsResumeCommand(sessionId, { launchRepl: true });
+  }
+  if (opts.fork || args[0] === 'fork') {
+    const forkSpec = args[0] === 'fork' ? args[1] : args[0];
+    return sessionsForkCommand(forkSpec, { launchRepl: true });
+  }
   if (opts.export || args[0] === 'export') {
     const sessionId = args[0] === 'export' ? args[1] : args[0];
     return sessionsExportCommand(sessionId, { format: opts.format ?? 'md', out: opts.out });
   }
   if (opts.prune || args[0] === '--prune') return pruneSessions();
+  if (args[0] === 'list') return listSessions();
+  if (args[0] !== undefined) {
+    const sub = String(args[0]);
+    logger.warn(`Unknown sessions subcommand: ${sub}. Try list, resume, fork, export, or --prune.`);
+    return { success: false, message: `Unknown sessions subcommand: ${sub}` };
+  }
   return listSessions();
 }

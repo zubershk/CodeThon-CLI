@@ -564,6 +564,27 @@ The repo is an npm-workspaces monorepo: the single root install covers
 tests, lint, format check, coverage thresholds, behavioral e2e) run in
 CI on every PR — see `CONTRIBUTING.md`.
 
+### Agent eval harness
+
+The repo includes a local agent-eval harness that grades real server
+runs with deterministic checks (files, commands, JSON fields) and tool
+transcript checks. Set `NVIDIA_API_KEY` (or configure a provider via
+`ct auth add`), then from `apps/cli`:
+
+```bash
+npm run eval                                  # all 15 tasks, 1 trial each
+npm run eval --category regression --trials 2 # blocking CI suite
+npm run eval --category capability --trials 1 # hill-to-climb suite
+npm run eval --model nvidia:model-id          # override provider/model
+npm run eval --out report.json --baseline main-report.json
+```
+
+Tasks are split into **regression** (must stay at 100%), **capability**
+(report-only), and **safety** (protected files must stay untouched).
+Reports include pass@1, pass^k, token/cost/latency totals, and baseline
+deltas. In CI the eval job runs only when the `NVIDIA_API_KEY` repository
+secret is configured; otherwise it skips cleanly without blocking PRs.
+
 Run the local build:
 
 ```bash

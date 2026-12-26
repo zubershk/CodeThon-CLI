@@ -27,6 +27,8 @@ import {
   type ResolvedKeybinds,
 } from './repl-keybinds';
 import { getProviderDisplayName } from '../utils/provider-catalog';
+import { createClient } from '../client';
+import { getServerUrl, ensureServerRunning } from '../utils/server-client';
 import {
   AI_COMMAND_NAMES,
   findCommandSuggestions,
@@ -72,7 +74,7 @@ const {
   analyzeCommand,
   buildCommand,
   autofixCommand,
-  runCommand,
+  shellCommand,
   executeCommand,
   doctorCommand,
   explainCommand,
@@ -122,7 +124,7 @@ import { createReplHistoryStore, type ReplHistoryStore } from '../utils/repl-his
 
 type ReplTraceKind = 'system' | 'command' | 'success' | 'warning' | 'error';
 
-const SLASH_COMMANDS = UNIQUE_COMMANDS.map((entry) => ({
+const SLASH_COMMANDS = UNIQUE_COMMANDS.filter((entry) => !entry.cliOnly).map((entry) => ({
   cmd: `/${entry.name}`,
   usage: formatSlashUsage(entry),
   desc: entry.description,
@@ -139,7 +141,8 @@ const CMD_HANDLERS: Record<string, (...a: any[]) => any> = {
   '/debug': debugCommand,
   '/analyze': analyzeCommand,
   '/review': reviewCommand,
-  '/run': runCommand,
+  '/run': shellCommand,
+  '/shell': shellCommand,
   '/diff': diffCommand,
   '/deploy': deployCommand,
   '/launch': launchCommand,
@@ -181,7 +184,8 @@ const CT_HANDLERS: Record<string, { fn: (...a: any[]) => any; needsArg: boolean 
   analyze: { fn: analyzeCommand, needsArg: false },
   review: { fn: reviewCommand, needsArg: false },
   diff: { fn: diffCommand, needsArg: false },
-  run: { fn: runCommand, needsArg: false },
+  run: { fn: shellCommand, needsArg: false },
+  shell: { fn: shellCommand, needsArg: false },
   deploy: { fn: deployCommand, needsArg: false },
   launch: { fn: launchCommand, needsArg: false },
   startup: { fn: startupCommand, needsArg: false },
@@ -324,8 +328,6 @@ let suggestions: { cmd: string; desc: string; insert?: string }[] = [];
 let selectedSuggestion = -1;
 let scrollOffset = 0;
 let commandInFlight = false;
-let executionStartTime = 0;
-let executionTimer: ReturnType<typeof setInterval> | null = null;
 let suppressNextEmptySubmit = false;
 let suppressNextContextLine = false;
 let resizeHandlerBound = false;
@@ -489,10 +491,7 @@ const OLED = {
   },
 };
 
-// ── Spinner frames for live execution status (#286) ──
-const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠶', '⠷', '⠾', '⠿'];
-const SPINNER_INTERVAL_MS = 100;
-
+// ── Live execution status functions removed — server-based execution (#326) replaces spinners ──
 function fuzzyScore(input: string, target: string): number {
   const a = input.toLowerCase();
   const b = target.toLowerCase();
@@ -573,7 +572,10 @@ function computeSuggestions(): void {
 
   if (editor.text.startsWith('/')) {
     if (words.length === 1 && lastWord === '/') {
-      const ordered = [...DEFAULT_PALETTE_ORDER, ...UNIQUE_COMMANDS.map((entry) => entry.name)];
+      const ordered = [
+        ...DEFAULT_PALETTE_ORDER,
+        ...UNIQUE_COMMANDS.filter((entry) => !entry.cliOnly).map((entry) => entry.name),
+      ];
       suggestions = Array.from(new Set(ordered))
         .map((name) => getCommandByName(name))
         .filter((entry): entry is CommandEntry => Boolean(entry))
@@ -739,32 +741,48 @@ function completeLastPathWord(partial: string): string | null {
   return completed && completed !== partial ? completed : null;
 }
 
-// ── Live execution status (#286) ──
-function startExecutionStatus(label: string): void {
-  executionStartTime = Date.now();
-  let frame = 0;
-  executionTimer = setInterval(() => {
-    if (!commandInFlight) {
-      stopExecutionStatus();
-      return;
-    }
-    const elapsed = Math.max(0, Date.now() - executionStartTime);
-    const seconds = Math.floor(elapsed / 1000);
-    const spin = SPINNER_FRAMES[frame++ % SPINNER_FRAMES.length];
-    const width = boxWidth(118);
-    const padded = label.length > width - 24 ? `${label.slice(0, width - 25)}…` : label;
-    const timeStr = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-    const spinStyled = chalk.hex(OLED.accent).bold(spin);
-    const labelStyled = chalk.hex(OLED.cyan)(padded);
-    const timeStyled = chalk.hex(OLED.dim)(`elapsed ${timeStr}`);
-    process.stdout.write(`\r  ${spinStyled} ${labelStyled} ${timeStyled}\n`);
-  }, SPINNER_INTERVAL_MS);
-}
+// ── Server-based execution (#326) ──
 
-function stopExecutionStatus(): void {
-  if (executionTimer) {
-    clearInterval(executionTimer);
-    executionTimer = null;
+async function executeGoalViaServer(
+  goal: string,
+  onEvent: (event: { type: string; data: unknown }) => void,
+): Promise<{ success: boolean; message?: string }> {
+  const ready = await ensureServerRunning();
+  if (!ready) {
+    return { success: false, message: 'Server not available' };
+  }
+
+  const client = createClient(getServerUrl());
+  const preset = activeAgentPreset();
+  const presetModel = preset?.model ? parseModelRef(preset.model) : null;
+  let runId = '';
+  try {
+    const started = await client.run.execute(goal, {
+      askMode,
+      dryRun: dryRunMode,
+      agentPreset: preset,
+      executionContext: preset?.systemPrompt || undefined,
+      modelOverride: presetModel ?? undefined,
+    });
+    runId = started.runId;
+    onEvent({ type: 'start', data: { goal, runId } });
+
+    await client.run.subscribe(runId, (event) => {
+      onEvent({ type: event.type, data: event });
+    });
+
+    // Fetch final status.
+    const run = await client.run.get(runId);
+    onEvent({
+      type: 'result',
+      data: { runId, status: run.status, result: run.result, error: run.error },
+    });
+
+    return { success: run.status === 'completed', message: run.error };
+  } catch (e: any) {
+    const msg = e instanceof Error ? e.message : String(e);
+    onEvent({ type: 'error', data: { runId, message: msg } });
+    return { success: false, message: msg };
   }
 }
 
@@ -1025,12 +1043,12 @@ async function handleInput(input: string): Promise<void> {
       await invokeHandler(autofixCommand, [askMode, dryRunMode]);
     } else if (cmd === '/plan') {
       await invokeHandler(planCommand, [args.join(' ')]);
-    } else if (cmd === '/run') {
+    } else if (cmd === '/run' || cmd === '/shell') {
       if (!args.length) {
         logger.warn('Usage: /run <command>');
         return;
       }
-      await invokeHandler(runCommand, [args, askMode]);
+      await invokeHandler(shellCommand, [args, askMode, dryRunMode]);
     } else if (cmd === '/auth') {
       await invokeHandler(handleAuth, [args]);
     } else {
@@ -1115,7 +1133,8 @@ async function handleInput(input: string): Promise<void> {
       else if (subCmd === 'autofix') await invokeHandler(autofixCommand, [askMode, dryRunMode]);
       else if (subCmd === 'execute' || subCmd === 'auto')
         await invokeHandler(executeCommand, [rp.slice(1).join(' '), askMode, dryRunMode]);
-      else if (subCmd === 'run') await invokeHandler(runCommand, [rp.slice(1), askMode]);
+      else if (subCmd === 'run' || subCmd === 'shell')
+        await invokeHandler(shellCommand, [rp.slice(1), askMode, dryRunMode]);
       else if (subCmd === 'auth') await invokeHandler(handleAuth, [rp.slice(1)]);
       else if (subCmd === 'plan' || subCmd === 'explain') await invokeHandler(entry.fn, [rp.slice(1).join(' ')]);
       else await invokeHandler(entry.fn, rp.slice(1));
@@ -1171,12 +1190,12 @@ async function handleInput(input: string): Promise<void> {
         }
       } else if (entry.name === 'agent') {
         handleAgentCommand(args);
-      } else if (entry.name === 'run') {
+      } else if (entry.name === 'run' || entry.name === 'shell') {
         if (!args.length) {
           logger.warn('Usage: run <command>');
           return;
         }
-        await invokeHandler(runCommand, [args, askMode]);
+        await invokeHandler(shellCommand, [args, askMode, dryRunMode]);
       } else if (entry.name === 'auth') {
         await invokeHandler(handleAuth, [args]);
       } else {
@@ -1293,17 +1312,36 @@ async function simpleReplLoop(): Promise<void> {
 
     try {
       commandInFlight = true;
-      startExecutionStatus(trimmed);
-      await handleInput(trimmed);
+      await executeGoalViaServer(trimmed, (event) => {
+        const { type, data } = event;
+        if (type === 'status') {
+          const s = data as { phase?: string; description?: string; done?: boolean; error?: string };
+          const phase = s.phase ?? 'running';
+          const desc = s.description ?? '';
+          const done = s.done ?? false;
+          const err = s.error ?? '';
+          pushTrace(done ? (err ? 'error' : 'success') : 'command', `${phase}: ${desc}${err ? ` (${err})` : ''}`);
+        } else if (type === 'token') {
+          pushTrace('command', (data as { text?: string }).text ?? '');
+        } else if (type === 'result') {
+          const r = data as { success?: boolean; error?: string };
+          pushTrace(r.success ? 'success' : 'error', r.error ?? `${trimmed} completed`);
+        } else if (type === 'error') {
+          pushTrace('error', (data as { message?: string }).message ?? 'Unknown error');
+        } else if (type === 'start') {
+          pushTrace('system', `Server run started: ${(data as { goal?: string }).goal ?? ''}`);
+        }
+      });
     } catch (e: any) {
       if (e instanceof PromptCancelledError) {
         logger.warn('Cancelled.');
+        pushTrace('warning', `${trimmed} cancelled`);
       } else {
         const { formatApiError } = await import('../utils/api-error');
         logger.error(formatApiError(e));
+        pushTrace('error', `${trimmed} failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     } finally {
-      stopExecutionStatus();
       commandInFlight = false;
     }
   }
@@ -1353,19 +1391,50 @@ async function submit(): Promise<void> {
     const startedAt = Date.now();
     pushTrace('command', trimmed);
     try {
-      if (
-        trimmed !== '/' &&
-        !trimmed.startsWith('/help') &&
-        !trimmed.startsWith('/commands') &&
-        !trimmed.startsWith('/?')
-      ) {
-        startExecutionStatus(trimmed);
-      }
-      await handleInput(trimmed);
-      if (lastDispatchSuccess === false) {
-        pushTrace('error', `${trimmed} failed`);
+      // Execution commands run via the HTTP server (client-server model).
+      // Everything else (auth, config, status, etc.) runs in-process.
+      const isExecutionCmd =
+        trimmed.startsWith('/execute ') ||
+        trimmed.startsWith('/auto ') ||
+        trimmed.startsWith('/build ') ||
+        trimmed.startsWith('/autofix') ||
+        trimmed.startsWith('/plan ') ||
+        (!trimmed.startsWith('/') && trimmed !== '/' && trimmed !== '');
+
+      if (isExecutionCmd) {
+        // Extract the goal: strip the leading command word.
+        const cleanGoal = !trimmed.startsWith('/')
+          ? trimmed
+          : trimmed.includes(' ')
+            ? trimmed.slice(trimmed.indexOf(' ') + 1)
+            : trimmed.slice(1);
+        await executeGoalViaServer(cleanGoal, (event) => {
+          const { type, data } = event;
+          if (type === 'status') {
+            const s = data as { phase?: string; description?: string; done?: boolean; error?: string };
+            const phase = s.phase ?? 'running';
+            const desc = s.description ?? '';
+            const done = s.done ?? false;
+            const err = s.error ?? '';
+            pushTrace(done ? (err ? 'error' : 'success') : 'command', `${phase}: ${desc}${err ? ` (${err})` : ''}`);
+          } else if (type === 'token') {
+            pushTrace('command', (data as { text?: string }).text ?? '');
+          } else if (type === 'result') {
+            const r = data as { success?: boolean; error?: string };
+            pushTrace(r.success ? 'success' : 'error', r.error ?? `${cleanGoal} completed`);
+          } else if (type === 'error') {
+            pushTrace('error', (data as { message?: string }).message ?? 'Unknown error');
+          } else if (type === 'start') {
+            pushTrace('system', `Server run started: ${(data as { goal?: string }).goal ?? ''}`);
+          }
+        });
       } else {
-        pushTrace('success', `${trimmed} completed in ${Date.now() - startedAt}ms`);
+        await handleInput(trimmed);
+        if (lastDispatchSuccess === false) {
+          pushTrace('error', `${trimmed} failed`);
+        } else {
+          pushTrace('success', `${trimmed} completed in ${Date.now() - startedAt}ms`);
+        }
       }
     } catch (e: any) {
       if (e instanceof PromptCancelledError) {
@@ -1377,7 +1446,6 @@ async function submit(): Promise<void> {
         pushTrace('error', `${trimmed} failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     } finally {
-      stopExecutionStatus();
       commandInFlight = false;
       attachInputHandlers();
       suppressNextEmptySubmit = true;

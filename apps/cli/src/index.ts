@@ -23,6 +23,7 @@ const {
   initCommand,
   modelCommand,
   modelListCommand,
+  modelsListCommand,
   configCommand,
   planCommand,
   roadmapCommand,
@@ -47,6 +48,8 @@ const {
   buildCommand,
   autofixCommand,
   runCommand,
+  shellCommand,
+  miniCommand,
   executeCommand,
   doctorCommand,
   explainCommand,
@@ -84,6 +87,7 @@ import { registerAuthCommands } from './cli/auth-commands';
 import { registerInspectCommands } from './cli/inspect-commands';
 import { registerCoreCommands } from './cli/core-commands';
 import { setTerminalTitle } from './ui/terminal-title';
+import { serviceCommand } from './commands/service';
 
 // Lazy prompt/config loading (startup performance): inquirer (via prompt)
 // and conf (via config) cost hundreds of ms to initialize; --version,
@@ -289,6 +293,7 @@ registerCoreCommands(program, {
   initCommand,
   modelCommand,
   modelListCommand,
+  modelsListCommand,
   configCommand,
   roadmapCommand,
   architectCommand,
@@ -310,6 +315,8 @@ registerCoreCommands(program, {
   autofixCommand,
   executeCommand,
   runCommand,
+  shellCommand,
+  miniCommand,
   doctorCommand,
   explainCommand,
   summarizeCommand,
@@ -349,6 +356,23 @@ registerAuthCommands(program, {
   authRemoveCommand,
   authLogoutCommand,
 });
+
+program
+  .command('service')
+  .description('Manage the background HTTP server')
+  .argument('[sub]', 'subcommand: start | stop | status | set disabled <true|false>')
+  .argument('[args...]', 'arguments for the subcommand')
+  .action(async (sub: string | undefined, args: string[]) => {
+    try {
+      const result = await serviceCommand(
+        [sub, ...(args || [])].filter((a): a is string => typeof a === 'string' && a.length > 0),
+      );
+      if (!result.success) process.exitCode = 1;
+    } catch (e: any) {
+      logger.error(e instanceof Error ? e.message : String(e));
+      process.exitCode = 1;
+    }
+  });
 
 // Override unknown command behavior
 program.exitOverride();

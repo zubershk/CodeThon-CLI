@@ -64,12 +64,12 @@ export class ExecutionLedger {
       return;
     }
 
-    if (result.tool === 'write_file') {
+    if (result.tool === 'write_file' || result.tool === 'edit_file') {
       const artifact = this.parseWriteArtifact(result.output);
       if (artifact) this.upsertArtifact(artifact);
       this.checks.push({
         tool: result.tool,
-        label: 'file write',
+        label: result.tool === 'write_file' ? 'file write' : 'file edit',
         success: true,
         detail: artifact ? `${artifact.dryRun ? 'would write' : 'wrote'} ${artifact.path}` : 'file saved',
       });
@@ -178,8 +178,9 @@ export class ExecutionLedger {
 
   evaluateCompletion(elapsed: number): ExecutionReceipt | null {
     const a = this.assessCompletion();
-    if (a.realArtifacts.length === 0) return null;
     if (a.blockingErrors.length > 0) return null;
+
+    if (a.realArtifacts.length === 0) return null;
 
     if (a.hasVerificationIntent && a.successfulVerifier) {
       return this.buildReceipt(
@@ -281,10 +282,15 @@ export class ExecutionLedger {
     if (dryRunMatch) {
       return { path: dryRunMatch[1].trim(), bytes: Number(dryRunMatch[2]), dryRun: true };
     }
-
     const wroteMatch = firstLine.match(/^Wrote\s+(.+?)\s+\((\d+)\s+bytes\)/i);
-    if (!wroteMatch) return null;
-    return { path: wroteMatch[1].trim(), bytes: Number(wroteMatch[2]), dryRun: false };
+    if (wroteMatch) {
+      return { path: wroteMatch[1].trim(), bytes: Number(wroteMatch[2]), dryRun: false };
+    }
+    const editedMatch = firstLine.match(/^Edited\s+(.+?)\s+\(\d+ replacement\)/i);
+    if (editedMatch) {
+      return { path: editedMatch[1].trim(), bytes: 0, dryRun: false };
+    }
+    return null;
   }
 
   private upsertArtifact(artifact: ExecutionArtifact): void {

@@ -1,9 +1,10 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  // Two entries: the CLI binary and the importable JS SDK client
-  // (codethon-cli/client), which the READMEs document.
-  entry: ['src/index.ts', 'src/client.ts'],
+  // Entries: the CLI binary, the importable JS SDK client
+  // (codethon-cli/client), which the READMEs document, and the eval
+  // runner (`npm run eval`, real-model trials against dist/eval.js).
+  entry: ['src/index.ts', 'src/client.ts', 'src/evals/eval.ts'],
   format: ['esm'],
   outDir: 'dist',
   clean: true,
