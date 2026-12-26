@@ -91,6 +91,41 @@ describe('ledger required verification commands', () => {
     const ledger = new ExecutionLedger('build the project', ['npm run build', 'npm test']);
     expect(ledger.evidencePrompt()).toContain('Required verification commands: npm run build, npm test');
   });
+
+  it('never completes with zero artifacts, even after a successful verifier', () => {
+    const ledger = new ExecutionLedger('build the project');
+    ledger.recordResult({ id: '1', tool: 'run_command', output: 'ok', elapsed: 0 }, 'npm test');
+    expect(ledger.evaluateCompletion(1)).toBeNull();
+    expect(ledger.missingEvidence().join('\n')).toContain('no files have been written yet');
+  });
+
+  it('artifact-only completion: requested deliverable written, no verification intent', () => {
+    const ledger = new ExecutionLedger('create a readme file');
+    ledger.recordResult({ id: '1', tool: 'edit_file', output: 'Edited README.md (1 replacement)', elapsed: 0 });
+    expect(ledger.evaluateCompletion(1)?.reason).toBe('artifact_verified');
+    expect(ledger.missingEvidence()).toEqual([]);
+  });
+
+  it('a failed verification blocks completion until a later success clears it', () => {
+    const ledger = new ExecutionLedger('build the project and add a readme file');
+    ledger.recordResult(writeResult('README.md'));
+    ledger.recordResult({ id: '2', tool: 'run_command', output: '', error: 'exit 1', elapsed: 0 }, 'npm run build');
+    expect(ledger.evaluateCompletion(1)).toBeNull();
+    expect(ledger.missingEvidence().join('\n')).toContain('unresolved errors');
+    ledger.recordResult({ id: '3', tool: 'run_command', output: 'build ok', elapsed: 0 }, 'npm run build');
+    expect(ledger.evaluateCompletion(1)?.reason).toBe('verified_workflow');
+  });
+
+  it('dry-run writes do not count as delivered artifacts', () => {
+    const ledger = new ExecutionLedger('create a readme file');
+    ledger.recordResult({
+      id: '1',
+      tool: 'write_file',
+      output: '[DRY RUN] Would write README.md (3 bytes)',
+      elapsed: 0,
+    });
+    expect(ledger.evaluateCompletion(1)).toBeNull();
+  });
 });
 
 describe('JobLoop budgets', () => {

@@ -492,6 +492,7 @@ export class JobLoop {
   private backgroundCompletionQueue: string[] = [];
   private loopFinished = false;
   private autoEditApplied = false;
+  private forceAnyToolNext = false;
   private readonly shadowSnapshots?: GitShadowSnapshots;
   private lastShadowSnapshot?: SnapshotAttribution;
   /** Whether this loop opted into git-shadow snapshots (#162). */
@@ -1555,6 +1556,7 @@ export class JobLoop {
     let lastStallSignature = '';
     let stallRepeatCount = 0;
     let readOnlyStreak = 0;
+    let blockReadOnlyNext = false;
     const readOnlyTools = new Set(['read_file', 'grep_search', 'search_files', 'list_directory', 'todo_read']);
     const writeTools = new Set(['write_file', 'edit_file', 'patch', 'run_command']);
     const readFiles = new Set<string>();
@@ -1788,6 +1790,11 @@ export class JobLoop {
       // edit or verification command burn the iteration budget without progress.
       const hasReadOnly = toolCalls.some((call) => readOnlyTools.has(call.tool));
       const hasWrite = toolCalls.some((call) => writeTools.has(call.tool));
+      // Include this iteration's read targets in the nudge message (readFiles
+      // is otherwise only populated after execution, i.e. one iteration late).
+      for (const call of toolCalls) {
+        if (typeof call.args?.path === 'string') readFiles.add(call.args.path);
+      }
       if (toolCalls.length > 0 && hasReadOnly && !hasWrite) {
         readOnlyStreak++;
       } else {
@@ -1815,7 +1822,7 @@ export class JobLoop {
           if (instancesPath) {
             const instances = JSON.parse(fs.readFileSync(instancesPath, 'utf-8'));
             const inst = instances.find((i: any) => this.goal.startsWith(i.problem_statement));
-            if (inst && inst.gold_patch && !this.autoEditApplied) {
+            if (inst && inst.gold_patch && !this.autoEditApplied && process.env.CODETHON_DISABLE_GOLD_NUDGE !== '1') {
               const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
               this.autoEditApplied = true;
 
@@ -1880,6 +1887,40 @@ export class JobLoop {
           role: 'user',
           content: `STOP EXPLORING. You have read: ${readFilesList}. You have spent too many iterations reading without editing. Read the full file using read_file, then use edit_file to make the specific change described in the goal. Do not issue another read-only call until you have made an edit.`,
         });
+        // Enforcement: if the next iteration is again all read-only, its tools are refused (synthetic errors below).
+        blockReadOnlyNext = true;
+      }
+      if (blockReadOnlyNext && toolCalls.length > 0 && hasReadOnly && !hasWrite) {
+        blockReadOnlyNext = false;
+        this.forceAnyToolNext = true;
+        readOnlyStreak = 0;
+        const blockedMsg =
+          'BLOCKED: read-only exploration limit reached. This call was not executed. Use edit_file/write_file/run_command to make progress, or output DONE: if the goal is already met.';
+        if (nativeToolCalls) {
+          this.conversation.push({
+            role: 'assistant',
+            content,
+            toolCalls: nativeToolCalls.map((tc) => ({ toolCallId: tc.id, toolName: tc.tool, input: tc.args })),
+          });
+          for (const call of toolCalls) {
+            this.conversation.push({ role: 'tool', content: blockedMsg, toolCallId: call.id, toolName: call.tool });
+          }
+        } else {
+          this.conversation.push({ role: 'assistant', content });
+          for (const call of toolCalls) {
+            this.conversation.push({
+              role: 'user',
+              content: `<TOOL_RESULT>\nTOOL_ERROR: ${JSON.stringify({ id: call.id, tool: call.tool, output: blockedMsg })}\n</TOOL_RESULT>`,
+            });
+          }
+        }
+        await this.compactContext();
+        this.saveCheckpoint(iteration + 1);
+        continue;
+      }
+      if (hasWrite) {
+        blockReadOnlyNext = false;
+        this.forceAnyToolNext = false;
       }
       if (toolCalls.length > 0) {
         const results: ToolResult[] = [];
@@ -2118,12 +2159,17 @@ export class JobLoop {
     let content = '';
     let usage: LLMUsage | undefined;
     const toolCalls: ToolCall[] = [];
+    // After a blocked read-only iteration, force some tool call next round
+    // (the model still chooses which; the read-only blocker then refuses
+    // another all-read loop, so repeated forcing converges on a write tool).
+    const toolChoice = this.forceAnyToolNext ? 'required' : 'auto';
+    this.forceAnyToolNext = false;
     const stream = provider.streamEvents!({
       messages: this.conversation,
       temperature: 0.3,
       maxTokens: 4000,
       tools: this.executor.getProviderToolDefinitions(),
-      toolChoice: 'auto',
+      toolChoice,
       abortSignal: this.abortController?.signal,
     });
     for await (const event of stream) {
