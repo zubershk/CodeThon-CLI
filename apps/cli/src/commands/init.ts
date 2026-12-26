@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import chalk from 'chalk';
 import type { CommandResult } from '@codethon/shared-types';
 import { TECH_STACK_CATALOG } from '@codethon/shared-types';
@@ -7,6 +9,61 @@ import { logger, labelValue } from '../utils';
 import { getLLMConfig, setCurrentProjectId } from '../utils/config';
 import { listProjects } from '../memory/project-store';
 import { promptInput, promptMultiSelect, promptSelect } from '../utils/prompt';
+
+export interface AgentsMdProject {
+  idea: string;
+  stack: string;
+  timeline: string;
+  experienceLevel: string;
+  model: string;
+}
+
+/** Deterministic AGENTS.md scaffold from the /init questionnaire answers. */
+export function renderAgentsMd(p: AgentsMdProject): string {
+  return [
+    `# ${p.idea}`,
+    '',
+    '## Project',
+    '',
+    `- Stack: ${p.stack}`,
+    `- Timeline: ${p.timeline}`,
+    `- Experience level: ${p.experienceLevel}`,
+    `- Default model: ${p.model}`,
+    '',
+    '## Working agreements',
+    '',
+    '- Read this file and `CLAUDE.md` (if present) before changing code.',
+    '- Prefer small, targeted edits over whole-file rewrites.',
+    '- Run the project build/typecheck and the relevant tests after every change.',
+    '- Do not modify files outside the scope of the requested task.',
+    '',
+    '## Commands',
+    '',
+    '<!-- Fill in the exact build / test / lint commands for this repo. -->',
+    '',
+    '```sh',
+    '# build: TODO',
+    '# test:  TODO',
+    '# lint:  TODO',
+    '```',
+    '',
+  ].join('\n');
+}
+
+/**
+ * Write AGENTS.md into `cwd` from the init answers, unless AGENTS.md or
+ * CLAUDE.md already exists there (never clobber user-authored instructions).
+ * Returns true when a file was written. Never throws.
+ */
+export function writeAgentsMdIfMissing(cwd: string, p: AgentsMdProject): boolean {
+  try {
+    if (fs.existsSync(path.join(cwd, 'AGENTS.md')) || fs.existsSync(path.join(cwd, 'CLAUDE.md'))) return false;
+    fs.writeFileSync(path.join(cwd, 'AGENTS.md'), renderAgentsMd(p), 'utf-8');
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export async function initCommand(): Promise<CommandResult> {
   logger.section('CodeThon CLI — Project Initialization');
@@ -124,6 +181,17 @@ export async function initCommand(): Promise<CommandResult> {
 
   // ── Init Project ──
   state.initProject(idea, userStack, timeline, experienceLevel, modelId);
+  if (
+    writeAgentsMdIfMissing(process.cwd(), {
+      idea,
+      stack: userStack,
+      timeline,
+      experienceLevel,
+      model: `${llm.provider} · ${modelId}`,
+    })
+  ) {
+    logger.info('Wrote AGENTS.md — edit it to persist build commands and rules for future sessions.');
+  }
 
   logger.section('Project Initialized');
 

@@ -73,3 +73,18 @@ Not adopted: Docker/Testcontainers/E2B sandboxes. Local temp workdirs +
 ephemeral CI VMs were sufficient for this harness's threat model (test
 clones of public repos); revisit if running untrusted instance code
 becomes necessary.
+
+## Architecture pillars audit (2026-12-26)
+
+Against the five-pillar comparison with Claude Code / Codex CLI:
+
+| Pillar | Present | Gap |
+|--------|---------|-----|
+| Context & retrieval | Auto-compaction (`ContextManager`), AGENTS.md/CLAUDE.md loader with nested discovery, `read_file` offsets + line numbers, ripgrep-backed search | — |
+| Tooling & edits | Exact unique-match `edit_file` + patch hunks, format-on-edit, background commands with timeouts/output caps | Diagnostics auto-run now defaults on when checks are explicitly configured (implicit tsconfig checks stay opt-in) |
+| UX & terminal | Ask mode + saved approval rules, plan/build/custom presets via Tab cycling (Shift+Tab alias), slash commands (`/init`, `/diff`, `/undo`, `/compact` via ACP), Ctrl+C mid-stream abort, `@agent` mentions | `@file` mentions only just landed (REPL + ACP expansion) |
+| Security & sandboxing | Git shadow snapshots for `/undo`, approval policies + permission rules, localhost-only server | No OS-level sandbox (Seatbelt/Landlock/bubblewrap) — commands run unsandboxed on the host by design decision, not yet implemented |
+| Extensibility | MCP client (stdio + HTTP routes), `task` subagent delegation with isolated context | — |
+
+`/init` now also scaffolds `AGENTS.md` from the questionnaire answers
+(never clobbering an existing AGENTS.md/CLAUDE.md).

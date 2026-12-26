@@ -121,6 +121,7 @@ import {
   backspace,
 } from './repl-editor';
 import { createReplHistoryStore, type ReplHistoryStore } from '../utils/repl-history';
+import { expandFileMentions } from '../utils/file-mentions';
 
 type ReplTraceKind = 'system' | 'command' | 'success' | 'warning' | 'error';
 
@@ -1253,7 +1254,7 @@ async function handleInput(input: string): Promise<void> {
     if (!(await ensureReplAiReady('AI request'))) {
       return;
     }
-    await invokeHandler(() => runReplNlTurn(trimmed), []);
+    await invokeHandler(() => runReplNlTurn(expandFileMentions(trimmed, process.cwd())), []);
   }
 }
 
@@ -1312,7 +1313,7 @@ async function simpleReplLoop(): Promise<void> {
 
     try {
       commandInFlight = true;
-      await executeGoalViaServer(trimmed, (event) => {
+      await executeGoalViaServer(expandFileMentions(trimmed, process.cwd()), (event) => {
         const { type, data } = event;
         if (type === 'status') {
           const s = data as { phase?: string; description?: string; done?: boolean; error?: string };
@@ -1665,6 +1666,11 @@ export function handleKeypress(str: string, key: any): void {
   }
 
   if (key.name === 'tab') {
+    // Shift+Tab: cycle the active agent preset (build/plan/custom) from any input.
+    if (key.shift) {
+      cycleActiveAgent();
+      return;
+    }
     // Empty input: cycle the active agent (#198) instead of completing.
     if (editor.text.trim() === '') {
       cycleActiveAgent();

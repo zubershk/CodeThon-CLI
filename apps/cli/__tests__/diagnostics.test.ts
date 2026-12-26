@@ -303,8 +303,8 @@ describe('diagnostics tool via ToolExecutor (#169)', () => {
     expect(result.error).toContain('File not found');
   }, 20_000);
 
-  it('auto-run is off by default: write output carries no diagnostics suffix', async () => {
-    const executor = executorWith({ checks: [tscCheck()] });
+  it('auto-run stays off when no checks are configured (implicit tsc is opt-in)', async () => {
+    const executor = executorWith({});
     const result = await executor.execute({
       id: 'd4',
       tool: 'write_file',
@@ -313,6 +313,17 @@ describe('diagnostics tool via ToolExecutor (#169)', () => {
     expect(result.error).toBeUndefined();
     expect(result.output).toContain('Wrote a.txt');
     expect(result.output).not.toContain('diagnostics');
+  }, 20_000);
+
+  it('auto-run defaults on when checks are explicitly configured (no auto flag)', async () => {
+    const executor = executorWith({ checks: [tscCheck()] });
+    const result = await executor.execute({
+      id: 'd4b',
+      tool: 'write_file',
+      args: { path: 'a.txt', content: 'hello' },
+    } as any);
+    expect(result.error).toBeUndefined();
+    expect(result.output).toContain('diagnostics: 2 issue(s)');
   }, 20_000);
 
   it('auto-run on: issue count + first issue appended to the write result', async () => {
