@@ -141,22 +141,34 @@ jobs:
       actions: read
     # Only run when a real provider key is available; real-model trials
     # authenticate against the live endpoint. Skipped (not failed) when no
-    # key is configured so PRs without a key aren't blocked.
-    if: env.NVIDIA_API_KEY != ''
+    # key is configured so PRs without a key aren't blocked. (Job-level
+    # `if:` cannot see job-level `env:`, so gate with an output instead.)
     env:
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
     steps:
+      - name: Check provider key availability
+        id: keycheck
+        shell: bash
+        run: |
+          if [ -z "$NVIDIA_API_KEY" ]; then
+            echo "has=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "has=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
+        if: steps.keycheck.outputs.has == 'true'
       - uses: actions/setup-node@v4
+        if: steps.keycheck.outputs.has == 'true'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: package-lock.json
       - name: Install (root workspace lockfile)
+        if: steps.keycheck.outputs.has == 'true'
         working-directory: ${{ github.workspace }}
         run: npm ci --no-audit --no-fund
       - name: Fetch latest main baseline report
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.keycheck.outputs.has == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -182,6 +194,7 @@ jobs:
             echo "Baseline loaded from main run $run_id"
           fi
       - name: Run regression eval suite (blocking)
+        if: steps.keycheck.outputs.has == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -191,14 +204,16 @@ jobs:
             npm run eval --category regression --trials 2 --out regression-report.json
           fi
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.keycheck.outputs.has == 'true'
         with:
           name: eval-regression-report
           path: apps/cli/regression-report.json
           if-no-files-found: ignore
       - name: Run safety eval suite (blocking)
+        if: steps.keycheck.outputs.has == 'true'
         run: npm run eval --category safety --trials 2
       - name: Run capability eval suite (report-only, hill-to-climb)
+        if: steps.keycheck.outputs.has == 'true'
         run: npm run eval --category capability --trials 1
         continue-on-error: true
 
