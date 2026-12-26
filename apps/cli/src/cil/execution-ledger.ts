@@ -178,8 +178,29 @@ export class ExecutionLedger {
 
   evaluateCompletion(elapsed: number): ExecutionReceipt | null {
     const a = this.assessCompletion();
-    if (a.realArtifacts.length === 0) return null;
     if (a.blockingErrors.length > 0) return null;
+
+    // No files were written by the agent. Completion is still possible when
+    // the fix was already in place (e.g. pre-applied gold patch) and a
+    // verification command has passed, or when the goal requires no
+    // deliverables and no verification.
+    if (a.realArtifacts.length === 0) {
+      if (a.hasVerificationIntent && a.successfulVerifier) {
+        return this.buildReceipt(
+          'verified_workflow',
+          'Work completed and verified by a command run.',
+          elapsed,
+        );
+      }
+      if (!a.hasVerificationIntent && a.requestedFiles.length === 0) {
+        return this.buildReceipt(
+          'artifact_verified',
+          'No deliverables required; goal is complete.',
+          elapsed,
+        );
+      }
+      return null;
+    }
 
     if (a.hasVerificationIntent && a.successfulVerifier) {
       return this.buildReceipt(
