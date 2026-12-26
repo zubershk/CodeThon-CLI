@@ -1,4 +1,52 @@
-import type { EvalTask, TranscriptGrade } from './types';
+import type { EvalTask, TranscriptGrade, TrialTraceEntry } from './types';
+
+const head = (value: unknown, max: number): string => {
+  const text = typeof value === 'string' ? value : JSON.stringify(value ?? '');
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+};
+
+/**
+ * Reduce raw server SSE events to a compact, human-readable trial trace:
+ * tool calls (name + truncated args), tool results (error / output head),
+ * and phase transitions. Token streams are dropped (noise, and the usage
+ * totals already live in the report metrics).
+ */
+export function summarizeTrace(events: unknown[]): TrialTraceEntry[] {
+  const trace: TrialTraceEntry[] = [];
+  let lastPhase = '';
+  for (const event of events) {
+    if (event === null || typeof event !== 'object') continue;
+    const record = event as Record<string, unknown>;
+    const data = record.data as Record<string, unknown> | undefined;
+    if (!data || typeof data !== 'object') continue;
+
+    const toolCall = data.toolCall as Record<string, unknown> | undefined;
+    if (toolCall && typeof toolCall.tool === 'string') {
+      trace.push({ kind: 'tool_call', tool: toolCall.tool, args: head(toolCall.args, 300) });
+      continue;
+    }
+    const toolResult = data.toolResult as Record<string, unknown> | undefined;
+    if (toolResult && typeof toolResult.tool === 'string') {
+      trace.push({
+        kind: 'tool_result',
+        tool: toolResult.tool,
+        ...(typeof toolResult.error === 'string' && toolResult.error ? { error: head(toolResult.error, 200) } : {}),
+        outputHead: head(toolResult.output, 200),
+      });
+      continue;
+    }
+    const phase = typeof data.phase === 'string' ? data.phase : undefined;
+    if (phase && phase !== lastPhase) {
+      lastPhase = phase;
+      trace.push({
+        kind: 'status',
+        phase,
+        ...(typeof data.description === 'string' ? { description: head(data.description, 120) } : {}),
+      });
+    }
+  }
+  return trace;
+}
 
 /** Transcript-level grading: required / forbidden tool use, efficiency, recovery, over-engineering. */
 export function gradeTranscript(task: EvalTask, toolCalls: string[], events?: unknown[]): TranscriptGrade {

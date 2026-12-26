@@ -45,6 +45,13 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+      - name: PTY smoke (ubuntu + Node 22)
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 22
+        env:
+          CODETHON_PTY_TESTS: '1'
+        run: |
+          npm install --no-save node-pty
+          npx vitest run __tests__/pty-smoke.test.ts
       - name: Behavioural e2e (brutal -Fast)
         if: matrix.os == 'windows-latest' && matrix.node == '22'
         shell: pwsh

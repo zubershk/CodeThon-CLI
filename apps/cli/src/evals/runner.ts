@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EVAL_TASKS } from './tasks';
-import { gradeTask, gradeTranscript } from './grade';
+import { gradeTask, gradeTranscript, summarizeTrace } from './grade';
 import { writeFile } from '../utils/file-utils';
 import type { EvalExecutor, EvalReport, EvalTask, TaskAggregate, TrialReport } from './types';
 
@@ -17,6 +17,8 @@ export interface RunEvalSuiteOptions {
   keepWorkdirs?: boolean;
   /** Per-trial timeout in ms (default: task.timeoutMs or 180_000). */
   timeoutMs?: number;
+  /** Attach a compact per-trial execution trace (tool calls/results/phases) to each TrialReport. */
+  trace?: boolean;
 }
 
 function writeSetup(workdir: string, task: EvalTask): void {
@@ -84,6 +86,7 @@ async function runTrial(
     transcriptFailures,
     transcriptWarnings,
     workdir: options.keepWorkdirs ? workdir : undefined,
+    ...(options.trace ? { trace: summarizeTrace(events) } : {}),
   };
   if (!options.keepWorkdirs) fs.rmSync(workdir, { recursive: true, force: true });
   return report;
