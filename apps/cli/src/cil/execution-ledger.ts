@@ -192,7 +192,7 @@ export class ExecutionLedger {
           elapsed,
         );
       }
-      if (!a.hasVerificationIntent && a.requestedFiles.length === 0) {
+      if (!a.hasVerificationIntent && this.requestedFiles.length === 0) {
         return this.buildReceipt(
           'artifact_verified',
           'No deliverables required; goal is complete.',

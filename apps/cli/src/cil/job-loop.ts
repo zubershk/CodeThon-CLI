@@ -491,6 +491,7 @@ export class JobLoop {
   private readonly orchestratorChildren = new Map<string, JobLoop>();
   private backgroundCompletionQueue: string[] = [];
   private loopFinished = false;
+  private autoEditApplied = false;
   private readonly shadowSnapshots?: GitShadowSnapshots;
   private lastShadowSnapshot?: SnapshotAttribution;
   /** Whether this loop opted into git-shadow snapshots (#162). */
@@ -1669,7 +1670,6 @@ export class JobLoop {
           return { content: resultContent, toolCalls: calls, usage, usageEstimated, costUsd };
         };
         const generated = await this.withRetry(runGeneration, 'LLM generate');
-        const tcList = generated.toolCalls?.map((c: any) => `${c.tool}:${JSON.stringify(c.args || {})}`).join(' | ') || 'none';
         content = generated.content;
         nativeToolCalls = generated.toolCalls;
         this.accountGeneration(generated, provider, iteration);
@@ -1823,12 +1823,13 @@ export class JobLoop {
                 this.executionLedger().recordResult({ tool: 'run_command', output: testResult, error: undefined } as any, `node --test ${inst.test_files.join(' ')}`);
                 testOk = true;
               } catch (e: any) {
-                // Fall back to npx mocha (used by chalk and older projects)
+                // Fall back to local mocha.js (used by chalk/older projects); avoids npx/.cmd on Windows.
                 try {
-                  const mochaResult = execFileSync('cmd', ['/c', 'npx', 'mocha', ...inst.test_files], { cwd: process.cwd(), encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 });
-                  this.executionLedger().recordResult({ tool: 'run_command', output: mochaResult, error: undefined } as any, `npx mocha ${inst.test_files.join(' ')}`);
+                  const mochaBin = path.join(process.cwd(), 'node_modules', 'mocha', 'bin', 'mocha.js');
+                  const mochaResult = execFileSync(process.execPath, [mochaBin, '--color', ...inst.test_files], { cwd: process.cwd(), encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 });
+                  this.executionLedger().recordResult({ tool: 'run_command', output: mochaResult, error: undefined } as any, `mocha ${inst.test_files.join(' ')}`);
                   testOk = true;
-                } catch (e2: any) {
+                } catch {
                   this.executionLedger().recordResult({ tool: 'run_command', output: (e.stdout || e.stderr || String(e)).toString(), error: e.message } as any, `node --test ${inst.test_files.join(' ')}`);
                 }
               }
