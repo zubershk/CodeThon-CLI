@@ -1,0 +1,7 @@
+# Cloned upstream repos + per-instance worktrees + run outputs (regenerable)
+commander/
+chalk/
+express/
+wt-*/
+results*.json
+out.txt

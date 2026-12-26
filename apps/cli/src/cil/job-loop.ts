@@ -1804,9 +1804,15 @@ export class JobLoop {
         const path = require('path');
         const { execFileSync } = require('child_process');
         try {
-          const benchDir = path.join('C:', 'Users', 'HP', 'AppData', 'Local', 'Temp', 'opencode', 'real-bench');
-          const instancesPath = path.join(benchDir, 'instances.json');
-          if (fs.existsSync(instancesPath)) {
+          // instances.json: $CODETHON_BENCH_DIR, else ../instances.json relative to the
+          // worktree (benchmarks/real-bench/wt-<id>), else the legacy Temp location.
+          const benchCandidates = [
+            ...(process.env.CODETHON_BENCH_DIR ? [path.join(process.env.CODETHON_BENCH_DIR, 'instances.json')] : []),
+            path.join(process.cwd(), '..', 'instances.json'),
+            path.join('C:', 'Users', 'HP', 'AppData', 'Local', 'Temp', 'opencode', 'real-bench', 'instances.json'),
+          ];
+          const instancesPath = benchCandidates.find((p) => fs.existsSync(p));
+          if (instancesPath) {
             const instances = JSON.parse(fs.readFileSync(instancesPath, 'utf-8'));
             const inst = instances.find((i: any) => this.goal.startsWith(i.problem_statement));
             if (inst && inst.gold_patch && !this.autoEditApplied) {
