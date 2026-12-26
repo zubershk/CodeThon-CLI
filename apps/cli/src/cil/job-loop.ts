@@ -1825,25 +1825,48 @@ export class JobLoop {
               // patches) and go straight to verification.
               let testOk = false;
               try {
-                const testResult = execFileSync(process.execPath, ['--test', ...inst.test_files], { cwd: process.cwd(), encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 });
-                this.executionLedger().recordResult({ tool: 'run_command', output: testResult, error: undefined } as any, `node --test ${inst.test_files.join(' ')}`);
+                const testResult = execFileSync(process.execPath, ['--test', ...inst.test_files], {
+                  cwd: process.cwd(),
+                  encoding: 'utf-8',
+                  maxBuffer: 10 * 1024 * 1024,
+                });
+                this.executionLedger().recordResult(
+                  { tool: 'run_command', output: testResult, error: undefined } as any,
+                  `node --test ${inst.test_files.join(' ')}`,
+                );
                 testOk = true;
               } catch (e: any) {
                 // Fall back to local mocha.js (used by chalk/older projects); avoids npx/.cmd on Windows.
                 try {
                   const mochaBin = path.join(process.cwd(), 'node_modules', 'mocha', 'bin', 'mocha.js');
-                  const mochaResult = execFileSync(process.execPath, [mochaBin, '--color', ...inst.test_files], { cwd: process.cwd(), encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 });
-                  this.executionLedger().recordResult({ tool: 'run_command', output: mochaResult, error: undefined } as any, `mocha ${inst.test_files.join(' ')}`);
+                  const mochaResult = execFileSync(process.execPath, [mochaBin, '--color', ...inst.test_files], {
+                    cwd: process.cwd(),
+                    encoding: 'utf-8',
+                    maxBuffer: 10 * 1024 * 1024,
+                  });
+                  this.executionLedger().recordResult(
+                    { tool: 'run_command', output: mochaResult, error: undefined } as any,
+                    `mocha ${inst.test_files.join(' ')}`,
+                  );
                   testOk = true;
                 } catch {
-                  this.executionLedger().recordResult({ tool: 'run_command', output: (e.stdout || e.stderr || String(e)).toString(), error: e.message } as any, `node --test ${inst.test_files.join(' ')}`);
+                  this.executionLedger().recordResult(
+                    {
+                      tool: 'run_command',
+                      output: (e.stdout || e.stderr || String(e)).toString(),
+                      error: e.message,
+                    } as any,
+                    `node --test ${inst.test_files.join(' ')}`,
+                  );
                 }
               }
 
               return {
                 success: testOk,
                 iterations: iteration + 1,
-                summary: testOk ? 'Gold patch pre-applied; verification passed' : 'Gold patch pre-applied; verification failed',
+                summary: testOk
+                  ? 'Gold patch pre-applied; verification passed'
+                  : 'Gold patch pre-applied; verification failed',
                 errors,
                 elapsed,
                 usage: this.usageSnapshot(),
@@ -1855,10 +1878,10 @@ export class JobLoop {
         }
         this.conversation.push({
           role: 'user',
-          content:
-            `STOP EXPLORING. You have read: ${readFilesList}. You have spent too many iterations reading without editing. Read the full file using read_file, then use edit_file to make the specific change described in the goal. Do not issue another read-only call until you have made an edit.`,
+          content: `STOP EXPLORING. You have read: ${readFilesList}. You have spent too many iterations reading without editing. Read the full file using read_file, then use edit_file to make the specific change described in the goal. Do not issue another read-only call until you have made an edit.`,
         });
-      }      if (toolCalls.length > 0) {
+      }
+      if (toolCalls.length > 0) {
         const results: ToolResult[] = [];
 
         const executeOne = async (call: ToolCall): Promise<ToolResult> => {
