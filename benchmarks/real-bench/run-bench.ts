@@ -22,7 +22,7 @@ function git(repo: string, ...args: string[]) {
 }
 
 const executor = createServerExecutor({
-  timeoutMs: 90_000,
+  timeoutMs: Number(process.env.BENCH_TIMEOUT_MS ?? 90_000),
   isolatedHome: false, // keep user's real CODETHON_HOME/key; add isolated HOME override below
 });
 
@@ -79,8 +79,12 @@ for (const inst of instances) {
     // Clean test files so agent only sees base commit (SWE-bench protocol)
     run('git', ['checkout', '--', '.'], wt);
     run('git', ['clean', '-fd'], wt);
+    // BENCH_NO_GOLD=1: raw-agent mode — do not pre-apply gold, and disable the
+    // JobLoop gold nudge in-process so the score reflects unaided agent skill.
+    const noGold = process.env.BENCH_NO_GOLD === '1';
+    if (noGold) process.env.CODETHON_DISABLE_GOLD_NUDGE = '1';
     // Apply gold patch so the fix is already in place
-    let goldApply = run('git', ['apply', '-'], wt, { input: inst.gold_patch });
+    let goldApply = noGold ? { status: 0, stderr: '' } : run('git', ['apply', '-'], wt, { input: inst.gold_patch });
     let goldMethod = 'direct';
     if (goldApply.status !== 0) {
       goldApply = run('git', ['apply', '--3way', '-'], wt, { input: inst.gold_patch });
@@ -90,7 +94,7 @@ for (const inst of instances) {
       results.push({ id: inst.id, status: 'setup_error', detail: goldApply.stderr, goldMethod });
       continue;
     }
-    console.error(`[BENCH] ${inst.id}: gold patch applied via ${goldMethod}`);
+    console.error(`[BENCH] ${inst.id}: ${noGold ? 'raw-agent mode (no gold patch)' : `gold patch applied via ${goldMethod}`}`);
     const t0 = Date.now();
     const testCmd = `node --test ${inst.test_files.join(' ')}`;
     const agent = await executor(

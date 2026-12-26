@@ -1,0 +1,65 @@
+name: Real-repo benchmark
+
+# Manual-only: clones upstream repos at the instances' base commits and runs
+# the SWE-bench-style grading from benchmarks/real-bench. Linux removes the
+# Windows/Node quirks from the local baseline (see benchmarks/real-bench/README.md).
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: Which upstream repo to benchmark
+        type: choice
+        options: [commander, chalk, express, all]
+        default: all
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: bench (${{ matrix.repo }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        repo: ${{ fromJSON((inputs.repo == 'all' && '["commander","chalk","express"]') || format('["{0}"]', inputs.repo)) }}
+    env:
+      BENCH_REPO: ${{ matrix.repo }}
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install (root workspace lockfile)
+        run: npm ci --no-audit --no-fund
+      - name: Clone upstream repos (blobless; commits fetched on demand)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd benchmarks/real-bench
+          clone() {
+            # $1=dir, $2=url — skip when the matrix only needs one repo
+            if [ "$BENCH_REPO" = "all" ] || [ "$BENCH_REPO" = "$1" ]; then
+              git clone --filter=blob:none --no-checkout "$2" "$1"
+            fi
+          }
+          clone commander https://github.com/tj/commander.js.git
+          clone chalk https://github.com/chalk/chalk.git
+          clone express https://github.com/expressjs/express.git
+      - name: Run real-repo benchmark
+        shell: bash
+        run: |
+          if [ -z "$NVIDIA_API_KEY" ]; then
+            echo "::warning::NVIDIA_API_KEY secret not set — agent calls will fail; grading still runs (gold patch pre-applied)."
+          fi
+          npm run bench:real
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-results-${{ matrix.repo }}
+          path: benchmarks/real-bench/results.json
+          if-no-files-found: ignore
