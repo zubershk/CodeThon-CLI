@@ -2328,16 +2328,27 @@ export class ToolExecutor {
       if (result.error) {
         // Check if this is a transient error worth retrying
         const errMsg = result.error.message;
-        const isTransient = errMsg.includes('ETIMEDOUT') || errMsg.includes('ECONNREFUSED') || errMsg.includes('EAGAIN');
+        const isTransient =
+          errMsg.includes('ETIMEDOUT') || errMsg.includes('ECONNREFUSED') || errMsg.includes('EAGAIN');
         if (!isTransient) {
-        return { id: call.id, tool: call.tool, output: result.stderr?.trim() || '', error: this.buildCommandError(cmd, result.code ?? 1, result.stderr?.trim() || '') };
+          return {
+            id: call.id,
+            tool: call.tool,
+            output: result.stderr?.trim() || '',
+            error: this.buildCommandError(cmd, result.code ?? 1, result.stderr?.trim() || ''),
+          };
         }
         // Fall through to retry logic for transient errors
       }
 
       if (result.code !== 0) {
         const stderr = result.stderr?.trim() || result.stdout?.trim() || '';
-        return { id: call.id, tool: call.tool, output: stderr, error: this.buildCommandError(cmd, result.code ?? 1, stderr) };
+        return {
+          id: call.id,
+          tool: call.tool,
+          output: stderr,
+          error: this.buildCommandError(cmd, result.code ?? 1, stderr),
+        };
       }
 
       return { id: call.id, tool: call.tool, output: result.stdout?.trim() || '(no output)' };
@@ -2345,14 +2356,19 @@ export class ToolExecutor {
       const errMsg = e.message || '';
       const isTransient = errMsg.includes('ETIMEDOUT') || errMsg.includes('ECONNREFUSED') || errMsg.includes('EAGAIN');
       if (!isTransient) {
-        return { id: call.id, tool: call.tool, output: e.message, error: this.buildCommandError(cmd, e.status || 1, e.message) };
+        return {
+          id: call.id,
+          tool: call.tool,
+          output: e.message,
+          error: this.buildCommandError(cmd, e.status || 1, e.message),
+        };
       }
       // Fall through to retry logic for transient errors
     }
 
     // Retry up to 2 more times for transient errors
     for (let retry = 0; retry < 2; retry++) {
-      await new Promise(resolve => setTimeout(resolve, 500 * (retry + 1)));
+      await new Promise((resolve) => setTimeout(resolve, 500 * (retry + 1)));
 
       try {
         const result = await this.runProcess(spawnBin, args, {
@@ -2363,24 +2379,41 @@ export class ToolExecutor {
 
         if (result.error) {
           const errMsg = result.error.message;
-          const isStillTransient = errMsg.includes('ETIMEDOUT') || errMsg.includes('ECONNREFUSED') || errMsg.includes('EAGAIN');
+          const isStillTransient =
+            errMsg.includes('ETIMEDOUT') || errMsg.includes('ECONNREFUSED') || errMsg.includes('EAGAIN');
           if (!isStillTransient) {
-            return { id: call.id, tool: call.tool, output: result.stderr?.trim() || '', error: this.buildCommandError(cmd, result.code || 1, result.stderr?.trim() || '') };
+            return {
+              id: call.id,
+              tool: call.tool,
+              output: result.stderr?.trim() || '',
+              error: this.buildCommandError(cmd, result.code || 1, result.stderr?.trim() || ''),
+            };
           }
           continue; // Retry again
         }
 
         if (result.code !== 0) {
           const stderr = result.stderr?.trim() || result.stdout?.trim() || '';
-          return { id: call.id, tool: call.tool, output: stderr, error: this.buildCommandError(cmd, result.code ?? 1, stderr) };
+          return {
+            id: call.id,
+            tool: call.tool,
+            output: stderr,
+            error: this.buildCommandError(cmd, result.code ?? 1, stderr),
+          };
         }
 
         return { id: call.id, tool: call.tool, output: result.stdout?.trim() || '(no output)' };
       } catch (e: any) {
         const errMsg = e.message || '';
-        const isStillTransient = errMsg.includes('ETIMEDOUT') || errMsg.includes('ECONNREFUSED') || errMsg.includes('EAGAIN');
+        const isStillTransient =
+          errMsg.includes('ETIMEDOUT') || errMsg.includes('ECONNREFUSED') || errMsg.includes('EAGAIN');
         if (!isStillTransient || retry >= 1) {
-          return { id: call.id, tool: call.tool, output: e.message, error: this.buildCommandError(cmd, e.status || 1, e.message) };
+          return {
+            id: call.id,
+            tool: call.tool,
+            output: e.message,
+            error: this.buildCommandError(cmd, e.status || 1, e.message),
+          };
         }
         // Retry again
       }
