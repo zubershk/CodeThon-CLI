@@ -26,8 +26,8 @@ jobs:
       run:
         working-directory: apps/cli
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.1.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -85,7 +85,7 @@ jobs:
         with:
           name: cli-tarball
           path: dist-artifacts
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4.1.0
         with:
           node-version: 22
       - name: Install tarball into a fresh project and exercise the binary
@@ -125,8 +125,8 @@ jobs:
       run:
         working-directory: apps/cli
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.1.0
         with:
           node-version: 22
           cache: npm
@@ -165,9 +165,9 @@ jobs:
           else
             echo "has=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.2.2
         if: steps.keycheck.outputs.has == 'true'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4.1.0
         if: steps.keycheck.outputs.has == 'true'
         with:
           node-version: 22
@@ -238,7 +238,7 @@ jobs:
       run:
         working-directory: website
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.2.2
         with:
           fetch-depth: 0
       # Keep the required check reporting, but only install/build when
@@ -269,7 +269,7 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
             echo "Website changes detected in $range."
           fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4.1.0
         if: steps.changed.outputs.changed == 'true'
         with:
           node-version: ${{ matrix.node }}
