@@ -30,7 +30,7 @@ export default defineConfig({
     maxWorkers: 1,
     coverage: {
       provider: 'v8',
-      reporter: ['text-summary', 'json-summary', 'html'],
+      reporter: ['text-summary', 'json-summary', 'html', 'json'],
       include: ['src/**/*.ts'],
       // Vendor shims are thin type/adapter mirrors exercised through
       // the real modules; counting them would distort the ratchet.

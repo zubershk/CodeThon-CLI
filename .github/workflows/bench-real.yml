@@ -38,8 +38,8 @@ jobs:
       BENCH_NO_GOLD: ${{ inputs.no_gold }}
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.1.0
         with:
           node-version: 22
           cache: npm
@@ -67,7 +67,7 @@ jobs:
             echo "::warning::NVIDIA_API_KEY secret not set — agent calls will fail; grading still runs (gold patch pre-applied)."
           fi
           npm run bench:real
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4.2.2
         if: always()
         with:
           name: bench-results-${{ matrix.repo }}
