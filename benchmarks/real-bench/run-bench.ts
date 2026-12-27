@@ -35,8 +35,6 @@ const executor = createServerExecutor({
   modelOverride: benchModelOverride(),
 });
 
-const npmCmd = 'cmd';
-
 // npm/npx are .cmd shims on Windows (need cmd /c); direct binaries elsewhere.
 function pkgRun(tool: string, args: string[], cwd: string, timeout: number) {
   return process.platform === 'win32'
