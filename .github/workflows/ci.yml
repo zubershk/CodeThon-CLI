@@ -69,7 +69,7 @@ jobs:
       - name: Pack tarball artifact
         if: matrix.os == 'ubuntu-latest' && matrix.node == 22
         run: npm pack
-      - uses: actions/upload-artifact@v4.2.2
+      - uses: actions/upload-artifact@v4
         if: matrix.os == 'ubuntu-latest' && matrix.node == 22
         with:
           name: cli-tarball
@@ -213,7 +213,7 @@ jobs:
           else
             npm run eval --category regression --trials 2 --out regression-report.json
           fi
-      - uses: actions/upload-artifact@v4.2.2
+      - uses: actions/upload-artifact@v4
         if: always() && steps.keycheck.outputs.has == 'true'
         with:
           name: eval-regression-report

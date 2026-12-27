@@ -54,7 +54,7 @@ jobs:
           fi
       - name: Pack (tarball)
         run: npm pack
-      - uses: actions/upload-artifact@v4.2.2
+      - uses: actions/upload-artifact@v4
         with:
           name: release-tarball
           path: apps/cli/*.tgz
@@ -146,7 +146,7 @@ jobs:
           "$BIN" doctor > doctor.txt 2>&1 || true
           grep -q "CodeThon Doctor" doctor.txt || { echo "::error::doctor output missing header"; cat doctor.txt; exit 1; }
           echo "SEA smoke OK"
-      - uses: actions/upload-artifact@v4.2.2
+      - uses: actions/upload-artifact@v4
         with:
           name: ct-binary-${{ matrix.os }}
           path: |
@@ -178,7 +178,7 @@ jobs:
           [ "$lines" -eq "$files" ] || { echo "::error::expected $files checksum lines (one per asset), got $lines"; exit 1; }
           sha256sum -c SHA256SUMS
           echo "checksums verified OK"
-      - uses: actions/upload-artifact@v4.2.2
+      - uses: actions/upload-artifact@v4
         with:
           name: ct-release-assets
           path: release-assets/*
