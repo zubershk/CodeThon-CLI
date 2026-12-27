@@ -2330,14 +2330,14 @@ export class ToolExecutor {
         const errMsg = result.error.message;
         const isTransient = errMsg.includes('ETIMEDOUT') || errMsg.includes('ECONNREFUSED') || errMsg.includes('EAGAIN');
         if (!isTransient) {
-          return { id: call.id, tool: call.tool, output: result.stderr?.trim() || '', error: this.buildCommandError(cmd, result.code || 1, result.stderr?.trim() || '') };
+        return { id: call.id, tool: call.tool, output: result.stderr?.trim() || '', error: this.buildCommandError(cmd, result.code ?? 1, result.stderr?.trim() || '') };
         }
         // Fall through to retry logic for transient errors
       }
 
       if (result.code !== 0) {
         const stderr = result.stderr?.trim() || result.stdout?.trim() || '';
-        return { id: call.id, tool: call.tool, output: stderr, error: this.buildCommandError(cmd, result.code, stderr) };
+        return { id: call.id, tool: call.tool, output: stderr, error: this.buildCommandError(cmd, result.code ?? 1, stderr) };
       }
 
       return { id: call.id, tool: call.tool, output: result.stdout?.trim() || '(no output)' };
@@ -2372,7 +2372,7 @@ export class ToolExecutor {
 
         if (result.code !== 0) {
           const stderr = result.stderr?.trim() || result.stdout?.trim() || '';
-          return { id: call.id, tool: call.tool, output: stderr, error: this.buildCommandError(cmd, result.code, stderr) };
+          return { id: call.id, tool: call.tool, output: stderr, error: this.buildCommandError(cmd, result.code ?? 1, stderr) };
         }
 
         return { id: call.id, tool: call.tool, output: result.stdout?.trim() || '(no output)' };
