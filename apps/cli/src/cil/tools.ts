@@ -4,6 +4,7 @@ import { spawn, type ChildProcess } from 'child_process';
 import { createContext, runInContext } from 'node:vm';
 import { randomUUID } from 'crypto';
 import { sanitizeEnv } from '../utils/env';
+import { applySandbox, resolveSandboxMode } from '../utils/sandbox';
 import { buildFileDiffApproval } from '../utils/approval';
 import type { ApprovalPort } from '../utils/approval-port';
 import { createDefaultApprovalPort } from '../utils/approval-rules';
@@ -2278,9 +2279,9 @@ export class ToolExecutor {
       'docker',
       'docker-compose',
     ]);
-    const needsShell = isWin && winCmdWrappers.has(first);
-    const spawnBin = needsShell ? `${first}.cmd` : first;
-    const args = parts.slice(1);
+    let needsShell = isWin && winCmdWrappers.has(first);
+    let spawnBin = needsShell ? `${first}.cmd` : first;
+    let args = parts.slice(1);
 
     // workdir (#196): project-relative only — escapes are refused, never clamped.
     const workdirArg = typeof call.args.workdir === 'string' ? call.args.workdir : '';
@@ -2291,6 +2292,15 @@ export class ToolExecutor {
         return { id: call.id, tool: call.tool, output: '', error: 'workdir must be inside the project root' };
       }
       cwd = resolved;
+    }
+
+    // OS sandbox (pillar 4): network off, writes confined to the project root.
+    // Opt-in via CODETHON_SANDBOX=seatbelt|bwrap; off/unsupported = passthrough.
+    const sandboxed = applySandbox(resolveSandboxMode(process.env, process.platform), spawnBin, args, cwd);
+    if (sandboxed.bin !== spawnBin) {
+      spawnBin = sandboxed.bin;
+      args = sandboxed.args;
+      needsShell = false;
     }
 
     // Background (#196): return a handle immediately; poll/cancel via command_status.
