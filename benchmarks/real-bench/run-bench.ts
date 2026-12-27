@@ -198,9 +198,11 @@ for (const inst of instances) {
     const after = runTestCommand(inst.test_files, wt);
     // Use only the specific test files for pass-to-pass (full suite may have
     // unrelated failures due to environment, not our change).
-    const p2pTests = runTestCommand(inst.test_files, wt);
+    // Since before.res.status !== 0 when we reach this code (otherwise we'd
+    // skip as no_fail_to_pass), passToPass is correctly false here — no tests
+    // were passing before the fix.
     const failToPass = after.res.status === 0;
-    const passToPass = p2pTests.res.status === 0;
+    const passToPass = false;
     const passed = failToPass && passToPass;
     results.push({
       id: inst.id,
