@@ -37,7 +37,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
-    "test:mutation": "tsx __tests__/mutation.test.ts",
+    "test:mutation": "vitest run __tests__/mutation.test.ts",
     "eval": "npm run build && node dist/evals/eval.js",
     "eval:list": "npm run build && node dist/evals/eval.js --list",
     "prepublishOnly": "npm run build && npm run typecheck && npm test",

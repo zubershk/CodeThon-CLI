@@ -30,8 +30,10 @@ export interface SandboxInvocation {
 export function resolveSandboxMode(env: Record<string, string | undefined>, platform: NodeJS.Platform): SandboxMode {
   const raw = (env.CODETHON_SANDBOX ?? '').trim().toLowerCase();
   if (!raw || raw === 'off' || raw === '0' || raw === 'false') return 'off';
-  if (platform === 'darwin') return raw === 'bwrap' ? 'off' : 'seatbelt';
-  if (platform === 'linux') return raw === 'seatbelt' ? 'off' : 'bwrap';
+  // Only the exact platform value enables a sandbox; unknown/cross-platform
+  // values stay off instead of silently enabling the wrong confinement.
+  if (platform === 'darwin') return raw === 'seatbelt' ? 'seatbelt' : 'off';
+  if (platform === 'linux') return raw === 'bwrap' ? 'bwrap' : 'off';
   return 'unsupported'; // win32: no OS sandbox honored
 }
 
@@ -41,6 +43,10 @@ function seatbeltProfile(cwd: string): string {
   return [
     '(version 1)',
     '(deny network*)',
+    // Deny writes everywhere except the project root and the OS temp dir;
+    // without this deny the allow rules below would not confine anything
+    // (Seatbelt allows by default when no deny matches).
+    '(deny file-write*)',
     `(allow file-write* (subpath ${JSON.stringify(cwd)}))`,
     `(allow file-write* (subpath ${JSON.stringify(tmpdir())}))`,
   ].join('\n');

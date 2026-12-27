@@ -17,6 +17,9 @@ describe('resolveSandboxMode', () => {
     expect(resolveSandboxMode({ CODETHON_SANDBOX: 'seatbelt' }, 'linux')).toBe('off');
     // Windows has no honored sandbox.
     expect(resolveSandboxMode({ CODETHON_SANDBOX: 'seatbelt' }, 'win32')).toBe('unsupported');
+    // Unknown values never enable a sandbox.
+    expect(resolveSandboxMode({ CODETHON_SANDBOX: 'garbage' }, 'darwin')).toBe('off');
+    expect(resolveSandboxMode({ CODETHON_SANDBOX: 'garbage' }, 'linux')).toBe('off');
   });
 
   it('case-insensitive', () => {
@@ -34,6 +37,7 @@ describe('buildSandboxInvocation', () => {
     expect(inv.args[0]).toBe('-p');
     const profile = inv.args[1] as string;
     expect(profile).toContain('(deny network*)');
+    expect(profile).toContain('(deny file-write*)');
     expect(profile).toContain('(subpath "/repo/proj")');
     expect(inv.args.slice(-4)).toEqual(['--', 'npm', 'run', 'build']);
   });
