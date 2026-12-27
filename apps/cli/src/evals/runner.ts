@@ -47,10 +47,7 @@ async function runTrial(
   let events: unknown[] = [];
   let hardError = false;
   try {
-    const result = await Promise.race([
-      options.executor(task, workdir, trial),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`timeout after ${timeoutMs}ms`)), timeoutMs)),
-    ]);
+    const result = await options.executor(task, workdir, trial);
     summary = result.summary;
     error = result.error;
     iterations = result.iterations;
