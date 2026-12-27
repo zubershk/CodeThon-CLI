@@ -11,6 +11,14 @@ on:
         type: choice
         options: [commander, chalk, express, all]
         default: all
+      timeout_ms:
+        description: Per-instance agent timeout in ms
+        type: number
+        default: '300000'
+      no_gold:
+        description: Run raw-agent mode (no gold patch pre-applied)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,6 +34,8 @@ jobs:
         repo: ${{ fromJSON((inputs.repo == 'all' && '["commander","chalk","express"]') || format('["{0}"]', inputs.repo)) }}
     env:
       BENCH_REPO: ${{ matrix.repo }}
+      BENCH_TIMEOUT_MS: ${{ inputs.timeout_ms }}
+      BENCH_NO_GOLD: ${{ inputs.no_gold }}
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
     steps:
       - uses: actions/checkout@v4

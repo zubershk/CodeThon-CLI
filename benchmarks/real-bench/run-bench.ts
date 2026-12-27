@@ -44,19 +44,81 @@ function pkgRun(tool: string, args: string[], cwd: string, timeout: number) {
     : run(tool, args, cwd, { timeout });
 }
 
-function runTestCommand(testFiles: string[], cwd: string, timeout = 120_000) {
-  // Try node --test first (Node's built-in test runner)
-  const nodeTest = run(process.execPath, ['--test', ...testFiles], cwd, { timeout });
-  if (nodeTest.status === 0) return nodeTest;
-  // Fall back to mocha (used by chalk and older projects).
-  // mocha exit codes: 0=pass, 1=test failures (valid run), 2=syntax error, 9=misc failure.
-  // --color: ancient supports-color (chalk 0.5) only enables output with it when not a TTY.
-  // mocha exit code = number of failures, so detect a real run by its summary output.
-  const mochaJs = run(process.execPath, [path.join(cwd, 'node_modules', 'mocha', 'bin', 'mocha.js'), '--color', ...testFiles], cwd, { timeout });
-  if (/passing/.test(`${mochaJs.stdout || ''}${mochaJs.stderr || ''}`)) return mochaJs;
-  const mochaNpx = pkgRun('npx', ['mocha', '--color', ...testFiles], cwd, timeout);
-  if (/passing/.test(`${mochaNpx.stdout || ''}${mochaNpx.stderr || ''}`)) return mochaNpx;
-  return nodeTest;
+type TestRunner = 'ava' | 'mocha' | 'node-test';
+type TestRun = ReturnType<typeof run>;
+interface TestCommandResult {
+  res: TestRun;
+  /** Shell-runnable label for this runner — reused as the agent's verification command. */
+  label: string;
+}
+
+/**
+ * Detect the runner a test file actually belongs to. Probing runners in a
+ * fixed order is wrong: `node --test` on an AVA/mocha file can pass vacuously
+ * or crash on an undefined `describe`, which previously misclassified
+ * instances and sent the agent a verification command that could never pass
+ * (every such instance then burned the whole executor timeout).
+ */
+function preferredRunner(testFiles: string[], cwd: string): TestRunner {
+  const src = testFiles
+    .map((f) => {
+      try {
+        return fs.readFileSync(path.join(cwd, f), 'utf-8');
+      } catch {
+        return '';
+      }
+    })
+    .join('\n');
+  let pkg: any = {};
+  try {
+    pkg = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf-8'));
+  } catch {
+    /* no package.json — fall back to source signals only */
+  }
+  const deps: Record<string, string> = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
+  if (deps.ava || /['"]ava['"]/.test(src)) return 'ava';
+  if (/node:test/.test(src)) return 'node-test';
+  if (deps.mocha || /['"]mocha['"]/.test(src) || /\bdescribe\s*\(/.test(src)) return 'mocha';
+  return 'node-test';
+}
+
+function outOf(res: TestRun): string {
+  return `${res.stdout || ''}${res.stderr || ''}`;
+}
+
+const RECOGNIZED: Record<TestRunner, RegExp> = {
+  // Node's test reporter prints a summary ("pass N" / "fail N") or TAP lines.
+  'node-test': /(?:pass|fail)\s+\d+|^(?:ok|not ok)\s+\d+/m,
+  // Mocha prints "N passing" / "N failing" (exit code is the failure count).
+  mocha: /passing|failing/,
+  // AVA prints "N test(s) passed/failed" and per-test marks.
+  ava: /\d+\s+tests?\s+(passed|failed|rejected)|[✔✘]/,
+};
+
+function runWithRunner(runner: TestRunner, testFiles: string[], cwd: string, timeout: number): TestCommandResult {
+  const files = testFiles.join(' ');
+  if (runner === 'ava') {
+    return { res: pkgRun('npx', ['ava', ...testFiles], cwd, timeout), label: `npx ava ${files}` };
+  }
+  if (runner === 'mocha') {
+    // --color: ancient supports-color only enables output with it when not a TTY.
+    const mochaJs = run(process.execPath, [path.join(cwd, 'node_modules', 'mocha', 'bin', 'mocha.js'), '--color', ...testFiles], cwd, { timeout });
+    if (RECOGNIZED.mocha.test(outOf(mochaJs))) return { res: mochaJs, label: `npx mocha --color ${files}` };
+    return { res: pkgRun('npx', ['mocha', '--color', ...testFiles], cwd, timeout), label: `npx mocha --color ${files}` };
+  }
+  return { res: run(process.execPath, ['--test', ...testFiles], cwd, { timeout }), label: `node --test ${files}` };
+}
+
+function runTestCommand(testFiles: string[], cwd: string, timeout = 120_000): TestCommandResult {
+  const preferred = preferredRunner(testFiles, cwd);
+  const order: TestRunner[] = [preferred, 'node-test', 'mocha', 'ava'].filter((r, i, a) => a.indexOf(r) === i);
+  let fallback: TestCommandResult | undefined;
+  for (const runner of order) {
+    const candidate = runWithRunner(runner, testFiles, cwd, timeout);
+    if (!fallback) fallback = candidate;
+    if (RECOGNIZED[runner].test(outOf(candidate.res))) return candidate;
+  }
+  return fallback as TestCommandResult;
 }
 const results: any[] = [];
 for (const inst of instances) {
@@ -88,7 +150,7 @@ for (const inst of instances) {
       console.error(`[BENCH] ${inst.id}: npm install should/sinon/mocha failed (${install2.status}): ${install2Err.slice(-200)}`);
     }
     const before = runTestCommand(inst.test_files, wt);
-    if (before.status === 0) {
+    if (before.res.status === 0) {
       results.push({ id: inst.id, status: 'no_fail_to_pass' });
       continue;
     }
@@ -97,7 +159,7 @@ for (const inst of instances) {
     run('git', ['clean', '-fd'], wt);
     // BENCH_NO_GOLD=1: raw-agent mode — do not pre-apply gold, and disable the
     // JobLoop gold nudge in-process so the score reflects unaided agent skill.
-    const noGold = process.env.BENCH_NO_GOLD === '1';
+    const noGold = process.env.BENCH_NO_GOLD === '1' || process.env.BENCH_NO_GOLD === 'true';
     if (noGold) process.env.CODETHON_DISABLE_GOLD_NUDGE = '1';
     // Apply gold patch so the fix is already in place
     let goldApply = noGold ? { status: 0, stderr: '' } : run('git', ['apply', '-'], wt, { input: inst.gold_patch });
@@ -112,7 +174,9 @@ for (const inst of instances) {
     }
     console.error(`[BENCH] ${inst.id}: ${noGold ? 'raw-agent mode (no gold patch)' : `gold patch applied via ${goldMethod}`}`);
     const t0 = Date.now();
-    const testCmd = `node --test ${inst.test_files.join(' ')}`;
+    // The exact runner that produced a recognizable result in the before-run,
+    // so the agent verifies with a command that can actually pass.
+    const testCmd = before.label;
     const agent = await executor(
       {
         id: inst.id,
@@ -135,8 +199,8 @@ for (const inst of instances) {
     // Use only the specific test files for pass-to-pass (full suite may have
     // unrelated failures due to environment, not our change).
     const p2pTests = runTestCommand(inst.test_files, wt);
-    const failToPass = after.status === 0;
-    const passToPass = p2pTests.status === 0;
+    const failToPass = after.res.status === 0;
+    const passToPass = p2pTests.res.status === 0;
     const passed = failToPass && passToPass;
     results.push({
       id: inst.id,
@@ -147,7 +211,7 @@ for (const inst of instances) {
       durationMs,
       usage: agent.usage,
       summary: agent.summary,
-      testTail: passed ? (after.stdout || '').slice(-400) : ((after.stdout || '') + '\n' + (after.stderr || '')).slice(-2000),
+      testTail: passed ? (after.res.stdout || '').slice(-400) : ((after.res.stdout || '') + '\n' + (after.res.stderr || '')).slice(-2000),
     });
     process.stdout.write(
       `${inst.id}: ${passed ? 'PASS' : 'FAIL'} (f2p=${failToPass}, p2p=${passToPass}, ${Math.round(durationMs / 1000)}s, tokens=${agent.usage?.totalTokens ?? 0})\n`,
