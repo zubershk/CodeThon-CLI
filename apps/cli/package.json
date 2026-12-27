@@ -37,8 +37,10 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
+    "test:mutation": "tsx __tests__/mutation.test.ts",
     "eval": "npm run build && node dist/evals/eval.js",
     "eval:list": "npm run build && node dist/evals/eval.js --list",
+    "eval:benchmark": "npm run build && NVIDIA_API_KEY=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 node dist/evals/run-bench.js",
     "prepublishOnly": "npm run build && npm run typecheck && npm test",
     "prepack": "npm run build && npm run typecheck && npm test"
   },
