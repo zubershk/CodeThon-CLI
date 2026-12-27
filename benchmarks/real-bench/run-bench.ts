@@ -21,9 +21,18 @@ function git(repo: string, ...args: string[]) {
   });
 }
 
+function benchModelOverride(): { provider: string; modelId: string } | undefined {
+  const raw = process.env.BENCH_MODEL;
+  if (!raw) return undefined;
+  const idx = raw.indexOf(':');
+  if (idx <= 0 || idx === raw.length - 1) throw new Error(`BENCH_MODEL must be provider:modelId (got "${raw}")`);
+  return { provider: raw.slice(0, idx), modelId: raw.slice(idx + 1) };
+}
+
 const executor = createServerExecutor({
   timeoutMs: Number(process.env.BENCH_TIMEOUT_MS ?? 90_000),
   isolatedHome: false, // keep user's real CODETHON_HOME/key; add isolated HOME override below
+  modelOverride: benchModelOverride(),
 });
 
 const npmCmd = 'cmd';
