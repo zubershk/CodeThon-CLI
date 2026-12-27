@@ -28,13 +28,20 @@ function parseArgs(argv: string[]): CliOptions {
     else if (arg === '--keep') opts.keep = true;
     else if (arg === '--verbose') opts.verbose = true;
     else if (arg === '--trace') opts.trace = true;
-    else if (arg === '--trials' && next) opts.trials = Number.parseInt(next, 10) || 1;
-    else if (arg === '--task' && next) opts.taskId = next;
+    else if (arg === '--trials' && next) {
+      const parsed = Number.parseInt(next, 10);
+      if (Number.isNaN(parsed)) throw new Error(`Invalid value for --trials: "${next}"`);
+      opts.trials = parsed;
+    } else if (arg === '--task' && next) opts.taskId = next;
     else if (arg === '--category' && next) opts.category = next as EvalCategory;
     else if (arg === '--out' && next) opts.out = next;
     else if (arg === '--baseline' && next) opts.baseline = next;
     else if (arg === '--model' && next) opts.model = next;
-    else if (arg === '--timeout' && next) opts.timeoutMs = Number.parseInt(next, 10) || undefined;
+    else if (arg === '--timeout' && next) {
+      const parsed = Number.parseInt(next, 10);
+      if (Number.isNaN(parsed)) throw new Error(`Invalid value for --timeout: "${next}"`);
+      opts.timeoutMs = parsed;
+    }
   }
   return opts;
 }
