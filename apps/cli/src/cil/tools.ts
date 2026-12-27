@@ -2325,15 +2325,137 @@ export class ToolExecutor {
         shell: needsShell,
       });
 
-      if (result.error) throw result.error;
+      if (result.error) {
+        // Check if this is a transient error worth retrying
+        const errMsg = result.error.message;
+        const isTransient =
+          errMsg.includes('ETIMEDOUT') || errMsg.includes('ECONNREFUSED') || errMsg.includes('EAGAIN');
+        if (!isTransient) {
+          return {
+            id: call.id,
+            tool: call.tool,
+            output: result.stderr?.trim() || '',
+            error: this.buildCommandError(cmd, result.code ?? 1, result.stderr?.trim() || ''),
+          };
+        }
+        // Fall through to retry logic for transient errors
+      }
+
       if (result.code !== 0) {
         const stderr = result.stderr?.trim() || result.stdout?.trim() || '';
-        return { id: call.id, tool: call.tool, output: stderr, error: `Exit code: ${result.code}` };
+        return {
+          id: call.id,
+          tool: call.tool,
+          output: stderr,
+          error: this.buildCommandError(cmd, result.code ?? 1, stderr),
+        };
       }
+
       return { id: call.id, tool: call.tool, output: result.stdout?.trim() || '(no output)' };
     } catch (e: any) {
-      return { id: call.id, tool: call.tool, output: e.message, error: `Exit code: ${e.status || 1}` };
+      const errMsg = e.message || '';
+      const isTransient = errMsg.includes('ETIMEDOUT') || errMsg.includes('ECONNREFUSED') || errMsg.includes('EAGAIN');
+      if (!isTransient) {
+        return {
+          id: call.id,
+          tool: call.tool,
+          output: e.message,
+          error: this.buildCommandError(cmd, e.status || 1, e.message),
+        };
+      }
+      // Fall through to retry logic for transient errors
     }
+
+    // Retry up to 2 more times for transient errors
+    for (let retry = 0; retry < 2; retry++) {
+      await new Promise((resolve) => setTimeout(resolve, 500 * (retry + 1)));
+
+      try {
+        const result = await this.runProcess(spawnBin, args, {
+          cwd,
+          timeout,
+          shell: needsShell,
+        });
+
+        if (result.error) {
+          const errMsg = result.error.message;
+          const isStillTransient =
+            errMsg.includes('ETIMEDOUT') || errMsg.includes('ECONNREFUSED') || errMsg.includes('EAGAIN');
+          if (!isStillTransient) {
+            return {
+              id: call.id,
+              tool: call.tool,
+              output: result.stderr?.trim() || '',
+              error: this.buildCommandError(cmd, result.code || 1, result.stderr?.trim() || ''),
+            };
+          }
+          continue; // Retry again
+        }
+
+        if (result.code !== 0) {
+          const stderr = result.stderr?.trim() || result.stdout?.trim() || '';
+          return {
+            id: call.id,
+            tool: call.tool,
+            output: stderr,
+            error: this.buildCommandError(cmd, result.code ?? 1, stderr),
+          };
+        }
+
+        return { id: call.id, tool: call.tool, output: result.stdout?.trim() || '(no output)' };
+      } catch (e: any) {
+        const errMsg = e.message || '';
+        const isStillTransient =
+          errMsg.includes('ETIMEDOUT') || errMsg.includes('ECONNREFUSED') || errMsg.includes('EAGAIN');
+        if (!isStillTransient || retry >= 1) {
+          return {
+            id: call.id,
+            tool: call.tool,
+            output: e.message,
+            error: this.buildCommandError(cmd, e.status || 1, e.message),
+          };
+        }
+        // Retry again
+      }
+    }
+
+    // If we get here, all retries failed with transient errors
+    return { id: call.id, tool: call.tool, output: '', error: `Command failed after retries: ${cmd}` };
+  }
+
+  /**
+   * Build a helpful error message when a command fails.
+   * Provides context about what went wrong and suggestions for fixing it.
+   */
+  private buildCommandError(cmd: string, code: number, stderr: string): string {
+    const stderrLines = stderr.split('\n').filter(Boolean).slice(0, 5);
+    const stderrStr = stderrLines.length > 0 ? `\nstderr: ${stderrLines.join('\n')}` : '';
+    const first = cmd.split(/\s+/)[0];
+
+    // Common error patterns with actionable suggestions
+    if (code === 127) {
+      return `Command not found: "${cmd}". The command "${first}" may not be installed or not in PATH. Try running "which ${first}" to check if it's available.${stderrStr}`;
+    }
+    if (code === 126) {
+      return `Permission denied: "${cmd}". The command exists but is not executable. Check file permissions with "ls -la".${stderrStr}`;
+    }
+    if (stderr.includes('ENOENT')) {
+      return `File not found error. A file or directory referenced in the command doesn't exist.${stderrStr}\nSuggestion: Verify the file path exists and is spelled correctly.`;
+    }
+    if (stderr.includes('EACCES')) {
+      return `Permission denied. You don't have permission to access a file or directory.${stderrStr}\nSuggestion: Check file permissions with "ls -la" and ensure you have write access.`;
+    }
+    if (stderr.includes('Cannot find module') || stderr.includes('module not found')) {
+      return `Module not found. A required npm package is missing.${stderrStr}\nSuggestion: Run "npm install" to install missing dependencies.`;
+    }
+    if (stderr.includes('SyntaxError') || stderr.includes('ParseError') || stderr.includes('Unexpected token')) {
+      return `Syntax error in the code.${stderrStr}\nSuggestion: Check for syntax errors like missing brackets, semicolons, quotes, or parentheses.`;
+    }
+    if (stderr.includes('TS')) {
+      return `TypeScript compilation error.${stderrStr}\nSuggestion: Fix the TypeScript type errors before running again.`;
+    }
+
+    return `Command failed with exit code ${code}.${stderrStr}`;
   }
 
   async undoLastWrite(): Promise<string[]> {
