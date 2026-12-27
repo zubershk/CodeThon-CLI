@@ -35,8 +35,7 @@ describe('buildSandboxInvocation', () => {
     const profile = inv.args[1] as string;
     expect(profile).toContain('(deny network*)');
     expect(profile).toContain('(subpath "/repo/proj")');
-    expect(inv.args.slice(-3)).toEqual(['--', 'npm', 'run']);
-    expect(inv.args[inv.args.length - 1]).toBe('build');
+    expect(inv.args.slice(-4)).toEqual(['--', 'npm', 'run', 'build']);
   });
 
   it('bwrap: unshare-net, ro-bind /, rw bind of cwd, private /tmp', () => {

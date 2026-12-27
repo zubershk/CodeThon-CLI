@@ -30,7 +30,7 @@ export default defineConfig({
     maxWorkers: 1,
     coverage: {
       provider: 'v8',
-      reporter: ['text-summary', 'json-summary'],
+      reporter: ['text-summary', 'json-summary', 'html'],
       include: ['src/**/*.ts'],
       // Vendor shims are thin type/adapter mirrors exercised through
       // the real modules; counting them would distort the ratchet.
@@ -54,9 +54,6 @@ export default defineConfig({
         branches: 49,
         statements: 53,
       },
-      // Historical coverage tracking for test decay detection
-      // (requires vitest 5+ or custom reporter; here we document the approach)
-      reporter: ['text-summary', 'json-summary', 'html'],
       reportOnError: false,
     },
   },

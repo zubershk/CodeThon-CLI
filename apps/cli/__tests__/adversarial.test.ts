@@ -1,6 +1,6 @@
 /**
  * Adversarial test patterns for CodeThon CLI test quality.
- * 
+ *
  * These tests verify that the test suite is robust against common
  * test quality issues identified through adversarial review:
  * - Mock drift (mock return shapes not matching real implementations)
@@ -121,9 +121,10 @@ describe('Adversarial Test Review - Test Isolation', () => {
     for (const tf of testFiles) {
       const content = fs.readFileSync(tf, 'utf-8');
       // Check for global variable modifications outside of test setup
-      // Heuristic: assignment to variables declared with 'let' or 'const' 
+      // Heuristic: assignment to variables declared with 'let' or 'const'
       // outside of typical test setup blocks
-      const assignPattern = /(?:beforeEach|afterEach|it|describe)\s*\([^)]*\)\s*\{[^}]*\}[a-zA-Z_$][a-zA-Z0-9_$]*\s*=/gm;
+      const assignPattern =
+        /(?:beforeEach|afterEach|it|describe)\s*\([^)]*\)\s*\{[^}]*\}[a-zA-Z_$][a-zA-Z0-9_$]*\s*=/gm;
       const matches = content.match(assignPattern) || [];
       globalModifications += matches.length;
     }
@@ -177,13 +178,11 @@ describe('Adversarial Test Review - Coverage Adequacy', () => {
       let lowCoverageFiles = 0;
       const files = coverage?.paths || {};
       const fileEntries = Object.entries(files);
-      
+
       for (const [filePath, branches] of fileEntries) {
         // Type guard: ensure branches is an array before calling .filter
         if (!Array.isArray(branches)) continue;
-        const uncoveredBranches = branches.filter(
-          (b: any) => !b?.fn && !b?.met
-        );
+        const uncoveredBranches = branches.filter((b: any) => !b?.fn && !b?.met);
         if (uncoveredBranches.length > 0) {
           const totalBranches = branches.length || 0;
           const coveragePct = (1 - uncoveredBranches.length / totalBranches) * 100;
@@ -195,9 +194,6 @@ describe('Adversarial Test Review - Coverage Adequacy', () => {
       }
 
       console.log(`Files with < 50% branch coverage: ${lowCoverageFiles}`);
-      // Flag if more than 20% of files have low branch coverage
-      const totalFiles = Object.keys(files).length;
-      const lowPct = totalFiles > 0 ? (lowCoverageFiles / totalFiles) * 100 : 0;
       // Always pass - informational; raise thresholds as coverage improves
       expect(true).toBe(true);
     } else {
