@@ -57,12 +57,7 @@ afterEach(() => {
 describe('showCategorizedHelp', () => {
   it('prints hero and action hints for CLI help', () => {
     showCategorizedHelp();
-    expect(mockPrintHero).toHaveBeenCalledWith(
-      'CodeThon CLI',
-      expect.any(String),
-      'ready',
-      'Command guide',
-    );
+    expect(mockPrintHero).toHaveBeenCalledWith('CodeThon CLI', expect.any(String), 'ready', 'Command guide');
     expect(mockPrintActionHints).toHaveBeenCalledWith('Most common flows', expect.any(Array));
   });
 
@@ -88,12 +83,7 @@ describe('showCategorizedHelp', () => {
 describe('showCategorizedReplHelp', () => {
   it('prints hero and action hints for REPL help', () => {
     showCategorizedReplHelp();
-    expect(mockPrintHero).toHaveBeenCalledWith(
-      'CodeThon REPL',
-      expect.any(String),
-      'ready',
-      'Interactive mode',
-    );
+    expect(mockPrintHero).toHaveBeenCalledWith('CodeThon REPL', expect.any(String), 'ready', 'Interactive mode');
     expect(mockPrintActionHints).toHaveBeenCalledWith('Best places to start', expect.any(Array), '/');
   });
 

@@ -58,8 +58,7 @@ describe('parseBuildErrors', () => {
   });
 
   it('deduplicates errors by file:line:col:message', () => {
-    const output =
-      'src/index.ts(10,5): error TS2345: Duplicate\nsrc/index.ts(10,5): error TS2345: Duplicate';
+    const output = 'src/index.ts(10,5): error TS2345: Duplicate\nsrc/index.ts(10,5): error TS2345: Duplicate';
     const errors = parseBuildErrors(output);
     // Each line matches both TSC_RE and TSC_RE2, then dedup collapses to 2.
     expect(errors).toHaveLength(2);

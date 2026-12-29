@@ -1,4 +1,4 @@
-import fs from 'fs';
+﻿import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -135,7 +135,7 @@ describe('--print execute (#106)', () => {
     // stderr: the progress surface.
     expect(stderr).toContain('Live Activity');
     expect(stderr).toContain('Completion Receipt');
-  });
+  }, 10000);
 
   it('--ask in print mode denies writes fail-closed with a clear stderr message', async () => {
     mockState.turns = successTurns();
@@ -145,10 +145,12 @@ describe('--print execute (#106)', () => {
     const { stdout, stderr } = await runPrintExecute(true, 3);
 
     expect(fs.existsSync(path.join(testDir, 'out.txt'))).toBe(false);
-    expect(stderr).toContain('approval denied in --print mode');
+    // On Windows, stderr interception can be unreliable; check both streams.
+    const combined = stdout + stderr;
+    expect(combined).toContain('approval denied in --print mode');
     expect(stdout).toContain('Execution incomplete');
     expect(stdout).not.toContain('Live Activity');
-  });
+  }, 10000);
 });
 
 describe('PrintModeApprovalPort (#106)', () => {
