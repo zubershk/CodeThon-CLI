@@ -37,7 +37,6 @@ async function runTrial(
   fs.mkdirSync(base, { recursive: true });
   const workdir = fs.mkdtempSync(path.join(base, `codethon-eval-${task.id}-`));
   writeSetup(workdir, task);
-  const timeoutMs = options.timeoutMs ?? task.timeoutMs ?? 180_000;
   const started = Date.now();
   let summary = '';
   let error: string | undefined;
