@@ -218,7 +218,7 @@
     "base_commit": "a1dbb113779c45a10f56a910de1bc5f7e750eaea",
     "fix_commit": "99a369f3d51bafcf0c09657250067249f19d04f5",
     "subject": "Fix incorrect middleware execution with unanchored RegExps",
-    "problem_statement": "Fix the following bug in the express repository.\n\nFix incorrect middleware execution with unanchored RegExps\n\nfixes #4204\ncloses #4205\n\nThe fix must be in the source code (do not modify tests). After fixing, run the test suite to verify.\n\nHINT: The bug is in lib/router/index.js. The trim_prefix function needs to validate that layerPath is a prefix match of path. Add a check: if layerPath !== path.substr(0, layerPath.length), call next(layerError) and return.",
+    "problem_statement": "Fix the following bug in the express repository.\n\nFix incorrect middleware execution with unanchored RegExps\n\nfixes #4204\ncloses #4205\n\nThe fix must be in the source code (do not modify tests). After fixing, run the test suite to verify.\n\nHINT: The bug is in lib/router/index.js. The trim_prefix function needs to validate that layerPath is a prefix match of path. Add a check: if layerPath !== path.substr(0, layerPath.length), call next(layerError) and return.\n\nFiles to inspect: lib/router/index.js",
     "test_files": [
       "test/app.router.js"
     ],
@@ -232,7 +232,7 @@
     "base_commit": "0193201fbc0949ecd012b9793d41165032115272",
     "fix_commit": "3a79d846822388e831a5e0b03965bec20a73d52a",
     "subject": "Fix typos (#2264)",
-    "problem_statement": "Fix the following bug in the commander repository.\n\nfix #372\n\nfix the bug discussed in #372\n\nAlso merge the execArg change in #305, thx @DigitalIO\n\nThe fix must be in the source code (do not modify tests). After fixing, run the test suite to verify.\n\nHINT: Fix typos in tests/command.parseOptions.test.js and tests/command.positionalOptions.test.js. Look for: \"are are\" -> \"are\", \"side-affect\" -> \"side-effect\", \"inpectCommand\" -> \"inspectCommand\", \"extraDescripton\" -> \"extraDescription\".",
+    "problem_statement": "Fix the following bug in the commander repository.\n\nfix #372\n\nfix the bug discussed in #372\n\nAlso merge the execArg change in #305, thx @DigitalIO\n\nThe fix must be in the source code (do not modify tests). After fixing, run the test suite to verify.\n\nHINT: Fix typos in tests/command.parseOptions.test.js and tests/command.positionalOptions.test.js. Look for: \"are are\" -> \"are\", \"side-affect\" -> \"side-effect\", \"inpectCommand\" -> \"inspectCommand\", \"extraDescripton\" -> \"extraDescription\".\n\nFiles to inspect: tests/command.parseOptions.test.js, tests/command.positionalOptions.test.js, lib/help.js, lib/option.js, examples/custom-command-class.js, typings/index.d.ts, typings/index.test-d.ts",
     "test_files": [
       "tests/command.parseOptions.test.js",
       "tests/command.positionalOptions.test.js"
@@ -247,7 +247,7 @@
     "base_commit": "0b4198dde02cc8fc571c1265afa5bde447f6fca8",
     "fix_commit": "8d3c7b5e826c5e9cc258d5db4c33449c1591d447",
     "subject": "Fix some typos (#1821)",
-    "problem_statement": "Fix the following bug in the commander repository.\n\nfix #1821\n\nFix some typos (#1821)\n\nThe fix must be in the source code (do not modify tests). After fixing, run the test suite to verify.\n\nHINT: Fix typos in tests/deprecated.test.js and tests/help.wrap.test.js. Look for: \"mot\" -> \"not\", \"descripton\" -> \"description\", \"compatiblity\" -> \"compatibility\".",
+    "problem_statement": "Fix the following bug in the commander repository.\n\nfix #1821\n\nFix some typos (#1821)\n\nThe fix must be in the source code (do not modify tests). After fixing, run the test suite to verify.\n\nHINT: Fix typos in tests/deprecated.test.js and tests/help.wrap.test.js. Look for: \"mot\" -> \"not\", \"descripton\" -> \"description\", \"compatiblity\" -> \"compatibility\".\n\nFiles to inspect: tests/deprecated.test.js, tests/help.wrap.test.js, lib/help.js",
     "test_files": [
       "tests/deprecated.test.js",
       "tests/help.wrap.test.js"
