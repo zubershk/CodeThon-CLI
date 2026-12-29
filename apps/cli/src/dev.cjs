@@ -26,7 +26,9 @@ function build() {
 
 function restart() {
   if (child) {
-    try { child.kill('SIGTERM'); } catch {}
+    try {
+      child.kill('SIGTERM');
+    } catch {}
     child = null;
   }
   if (!fs.existsSync(distFile)) {

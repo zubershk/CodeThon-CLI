@@ -60,19 +60,19 @@ CodeThon stores configuration in the user's home directory, not inside the npm p
 
 Everything below ships today in the terminal CLI:
 
-| Area | Capability |
-|---|---|
-| **Build** | Autonomous execute loop with verified completion receipts; self-healing builds (`/build`, `/autofix`) |
-| **Agents** | Subagents (foreground/background), dependency-ordered supervisor fleets, agent presets, plan mode |
-| **Isolation** | Git worktrees for parallel agents; git-shadow snapshots with `/undo` and `/redo` |
-| **Tools** | Guarded shell (allowlist + blocked patterns), atomic multi-file patches, structured questions, image reads for vision models, diagnostics, todos |
-| **Code Mode** | `execute` runs JavaScript in a sandbox (only `fetch` + `tools`) to compose calls without context bloat |
-| **Sessions** | Persistent REPL sessions, resume/continue/fork, export (md/json) |
-| **Integrations** | MCP servers, Agent Client Protocol (`ct acp`) for editors, HTTP API + SSE (`ct serve`) with a JS SDK |
-| **Extensibility** | Markdown agent presets, slash commands, skills |
-| **Providers** | OpenAI, Anthropic, NVIDIA, Groq, DeepSeek, Together, Ollama, LM Studio, any OpenAI-compatible endpoint; `ct model sync` for the external catalog |
-| **UX** | Themes, configurable keybinds, opt-in fullscreen (`--tui`), screen-reader/NO_COLOR/reduced-motion degradation |
-| **Distribution** | npm (primary); standalone SEA binaries with checksum-verified installers |
+| Area              | Capability                                                                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Build**         | Autonomous execute loop with verified completion receipts; self-healing builds (`/build`, `/autofix`)                                            |
+| **Agents**        | Subagents (foreground/background), dependency-ordered supervisor fleets, agent presets, plan mode                                                |
+| **Isolation**     | Git worktrees for parallel agents; git-shadow snapshots with `/undo` and `/redo`                                                                 |
+| **Tools**         | Guarded shell (allowlist + blocked patterns), atomic multi-file patches, structured questions, image reads for vision models, diagnostics, todos |
+| **Code Mode**     | `execute` runs JavaScript in a sandbox (only `fetch` + `tools`) to compose calls without context bloat                                           |
+| **Sessions**      | Persistent REPL sessions, resume/continue/fork, export (md/json)                                                                                 |
+| **Integrations**  | MCP servers, Agent Client Protocol (`ct acp`) for editors, HTTP API + SSE (`ct serve`) with a JS SDK                                             |
+| **Extensibility** | Markdown agent presets, slash commands, skills                                                                                                   |
+| **Providers**     | OpenAI, Anthropic, NVIDIA, Groq, DeepSeek, Together, Ollama, LM Studio, any OpenAI-compatible endpoint; `ct model sync` for the external catalog |
+| **UX**            | Themes, configurable keybinds, opt-in fullscreen (`--tui`), screen-reader/NO_COLOR/reduced-motion degradation                                    |
+| **Distribution**  | npm (primary); standalone SEA binaries with checksum-verified installers                                                                         |
 
 ## Full documentation
 
@@ -99,18 +99,18 @@ The chorded editor actions below are remappable via the layered-config
 shown are the historical chords; with no `keybinds` config the editor behaves
 exactly as before.
 
-| Action | Default chord(s) | Effect |
-|---|---|---|
-| `palette` | `ctrl+k` | Open the command palette |
-| `exit` | `ctrl+d` | Exit the REPL when the editor is empty |
-| `newline` | `shift+enter` | Insert a newline |
-| `deleteWordBack` | `ctrl+w`, `alt+backspace` | Delete the word before the cursor |
-| `wordLeft` | `alt+b` | Move one word left |
-| `wordRight` | `alt+f` | Move one word right |
-| `deleteWordForward` | `alt+d` | Delete the word after the cursor |
-| `killToStart` | `ctrl+u` | Delete everything before the cursor |
-| `home` | `ctrl+a` | Move to the start (the `Home` key always works too) |
-| `end` | `ctrl+e` | Move to the end (the `End` key always works too) |
+| Action              | Default chord(s)          | Effect                                              |
+| ------------------- | ------------------------- | --------------------------------------------------- |
+| `palette`           | `ctrl+k`                  | Open the command palette                            |
+| `exit`              | `ctrl+d`                  | Exit the REPL when the editor is empty              |
+| `newline`           | `shift+enter`             | Insert a newline                                    |
+| `deleteWordBack`    | `ctrl+w`, `alt+backspace` | Delete the word before the cursor                   |
+| `wordLeft`          | `alt+b`                   | Move one word left                                  |
+| `wordRight`         | `alt+f`                   | Move one word right                                 |
+| `deleteWordForward` | `alt+d`                   | Delete the word after the cursor                    |
+| `killToStart`       | `ctrl+u`                  | Delete everything before the cursor                 |
+| `home`              | `ctrl+a`                  | Move to the start (the `Home` key always works too) |
+| `end`               | `ctrl+e`                  | Move to the end (the `End` key always works too)    |
 
 ```jsonc
 // codethon.jsonc — example: move the palette off ctrl+k
@@ -140,26 +140,26 @@ enabled — it never overrides this degradation contract. Every named theme
 (`oled-dark`, `contrast`, `mono`) renders for real; there is no theme toggle
 command because the palette is config, not a mode.
 
-| Flag / variable | Effect |
-|---|---|
-| `-o, --output json` | stdout carries exactly one JSON document; progress goes to stderr |
-| `-p, --print` | `execute`/`build` only: progress to stderr, final summary only to stdout; approvals deny fail-closed. Combining with `--output json` is an error |
-| `--debug` / `CODETHON_DEBUG=1` | Enables verbose debug diagnostics (stderr) |
-| `NO_COLOR` (any value, even empty) | Disables color |
-| `FORCE_COLOR` | Forces color (see precedence above) |
-| `TERM=dumb`, non-TTY, `CI=true` | Plain output; animation off under CI/dumb |
-| `CODETHON_REDUCED_MOTION=1` | Disables spinner animation and the completion bell |
-| `CODETHON_SCREEN_READER=1` | Plain type-named event lines, no box drawing, milestone-only updates, no bell/spinner |
-| `CODETHON_NOTIFY=0` | Disables the completion bell |
-| `CODETHON_PROMPT_CACHE=0` | Disables Anthropic prompt-cache breakpoints |
-| `CODETHON_THEME=<name>` | Palette override (`oled-dark`/`contrast`/`mono`); wins over `theme` in `codethon.jsonc`; unknown values warn once and fall back to `oled-dark`; still no color under `NO_COLOR`/`TERM=dumb`/screen-reader |
-| `CODETHON_BASE_URL` / `<PROVIDER>_BASE_URL` (e.g. `OPENAI_BASE_URL`) | Custom provider endpoint; wins over the persisted `baseURL` user config |
-| `CODETHON_CONTEXT_WINDOW` | Context-window override for models not in the registry |
-| `CODETHON_MODEL_SUPPORTS_TOOLS=0\|1` | Force tool-calling capability for custom models |
-| `CODETHON_MODEL_CATALOG_URL` | External catalog URL for `ct model sync` (default `https://models.dev/api.json`) |
-| `CODETHON_MODEL_SUPPORTS_IMAGES=0\|1` | Force image-input capability for custom models (wins over the registry flag; unset = registry) |
-| `CODETHON_TUI=fullscreen` / `--tui` | Opt-in fullscreen execute renderer (alt-screen; completion receipt left in scrollback). Never in `--print` mode. Default: scrollback |
-| `--no-tui` | Force scrollback output (the default) |
+| Flag / variable                                                      | Effect                                                                                                                                                                                                    |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-o, --output json`                                                  | stdout carries exactly one JSON document; progress goes to stderr                                                                                                                                         |
+| `-p, --print`                                                        | `execute`/`build` only: progress to stderr, final summary only to stdout; approvals deny fail-closed. Combining with `--output json` is an error                                                          |
+| `--debug` / `CODETHON_DEBUG=1`                                       | Enables verbose debug diagnostics (stderr)                                                                                                                                                                |
+| `NO_COLOR` (any value, even empty)                                   | Disables color                                                                                                                                                                                            |
+| `FORCE_COLOR`                                                        | Forces color (see precedence above)                                                                                                                                                                       |
+| `TERM=dumb`, non-TTY, `CI=true`                                      | Plain output; animation off under CI/dumb                                                                                                                                                                 |
+| `CODETHON_REDUCED_MOTION=1`                                          | Disables spinner animation and the completion bell                                                                                                                                                        |
+| `CODETHON_SCREEN_READER=1`                                           | Plain type-named event lines, no box drawing, milestone-only updates, no bell/spinner                                                                                                                     |
+| `CODETHON_NOTIFY=0`                                                  | Disables the completion bell                                                                                                                                                                              |
+| `CODETHON_PROMPT_CACHE=0`                                            | Disables Anthropic prompt-cache breakpoints                                                                                                                                                               |
+| `CODETHON_THEME=<name>`                                              | Palette override (`oled-dark`/`contrast`/`mono`); wins over `theme` in `codethon.jsonc`; unknown values warn once and fall back to `oled-dark`; still no color under `NO_COLOR`/`TERM=dumb`/screen-reader |
+| `CODETHON_BASE_URL` / `<PROVIDER>_BASE_URL` (e.g. `OPENAI_BASE_URL`) | Custom provider endpoint; wins over the persisted `baseURL` user config                                                                                                                                   |
+| `CODETHON_CONTEXT_WINDOW`                                            | Context-window override for models not in the registry                                                                                                                                                    |
+| `CODETHON_MODEL_SUPPORTS_TOOLS=0\|1`                                 | Force tool-calling capability for custom models                                                                                                                                                           |
+| `CODETHON_MODEL_CATALOG_URL`                                         | External catalog URL for `ct model sync` (default `https://models.dev/api.json`)                                                                                                                          |
+| `CODETHON_MODEL_SUPPORTS_IMAGES=0\|1`                                | Force image-input capability for custom models (wins over the registry flag; unset = registry)                                                                                                            |
+| `CODETHON_TUI=fullscreen` / `--tui`                                  | Opt-in fullscreen execute renderer (alt-screen; completion receipt left in scrollback). Never in `--print` mode. Default: scrollback                                                                      |
+| `--no-tui`                                                           | Force scrollback output (the default)                                                                                                                                                                     |
 
 Legacy variables `CODETHON_FULLSCREEN` and `CODETHON_COMMAND_WORKSPACE`
 have no effect (the workspace surface they gated was removed); setting them
