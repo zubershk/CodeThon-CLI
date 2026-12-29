@@ -37,7 +37,6 @@ async function runTrial(
   fs.mkdirSync(base, { recursive: true });
   const workdir = fs.mkdtempSync(path.join(base, `codethon-eval-${task.id}-`));
   writeSetup(workdir, task);
-  const timeoutMs = options.timeoutMs ?? task.timeoutMs ?? 180_000;
   const started = Date.now();
   let summary = '';
   let error: string | undefined;
@@ -47,10 +46,7 @@ async function runTrial(
   let events: unknown[] = [];
   let hardError = false;
   try {
-    const result = await Promise.race([
-      options.executor(task, workdir, trial),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`timeout after ${timeoutMs}ms`)), timeoutMs)),
-    ]);
+    const result = await options.executor(task, workdir, trial);
     summary = result.summary;
     error = result.error;
     iterations = result.iterations;
