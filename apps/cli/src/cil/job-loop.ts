@@ -1,6 +1,6 @@
 import { createProvider, LLMRouter, CostTracker } from '../llm/index';
 import type { LLMProvider, LLMMessage, LLMUsage, MessageImagePart } from '../llm/index';
-import { getLLMConfig, validateProviderConfig } from '../utils/config';
+import { getLLMConfig, validateProviderConfig, type LLMConfig } from '../utils/config';
 import { getDefaultModelId, getModelInfo, resolveModelInfo, splitModelVariant } from '../llm/model-registry';
 import { estimateTokens } from '../llm/token-counter';
 import { ContextManager, estimateMessagesTokens } from '../context/context-manager';
@@ -666,7 +666,7 @@ export class JobLoop {
           baseURL: config.baseURL,
           variant: config.variant,
           temperature: config.temperature,
-          maxTokens: config.maxTokens,
+          maxTokens: this.resolveMaxTokens(config),
         });
       } catch (e: any) {
         this.providerInitError = e.message || String(e);
@@ -997,6 +997,14 @@ export class JobLoop {
     };
   }
 
+  /** Effective generation cap: for a model override, use the registry cap instead of the configured default. */
+  private resolveMaxTokens(config: LLMConfig): number | undefined {
+    if (!this.modelOverride) return config.maxTokens;
+    const providerType = (this.modelOverride.provider ?? config.provider) as ProviderType;
+    const modelId = splitModelVariant(this.modelOverride.modelId).modelId;
+    return Math.max(config.maxTokens ?? 0, resolveModelInfo(providerType, modelId).maxOutputTokens);
+  }
+
   private ensureProvider(): LLMProvider {
     if (this.provider) return this.provider;
     if (this.providerInitError) {
@@ -1012,7 +1020,7 @@ export class JobLoop {
       baseURL: config.baseURL,
       variant: config.variant,
       temperature: config.temperature,
-      maxTokens: config.maxTokens,
+      maxTokens: this.resolveMaxTokens(config),
     });
     return this.provider;
   }

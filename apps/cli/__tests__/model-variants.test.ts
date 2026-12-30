@@ -19,7 +19,7 @@ vi.mock('../src/utils/config', async (importOriginal: any) => {
 });
 
 import { getModelInfo, splitModelVariant, validateModelVariant } from '../src/llm/model-registry';
-import { AiSdkProvider, variantProviderOptions } from '../src/llm/providers/ai-sdk';
+import { AiSdkProvider, mergedProviderOptions, variantProviderOptions } from '../src/llm/providers/ai-sdk';
 import { getLLMConfig, setLLMConfig } from '../src/utils/config';
 import { AcpServer } from '../src/acp/acp-server';
 
@@ -94,7 +94,7 @@ describe('AiSdkProvider variant handling (#165)', () => {
 
   it('variantProviderOptions maps only supported providers', () => {
     expect(variantProviderOptions('openai', 'high')).toEqual({ openai: { reasoningEffort: 'high' } });
-    expect(variantProviderOptions('nvidia', 'high')).toEqual({ openai: { reasoningEffort: 'high' } });
+    expect(variantProviderOptions('nvidia', 'high')).toEqual({ nvidia: { reasoningEffort: 'high' } });
     expect(variantProviderOptions('nvidia', undefined)).toBeUndefined();
     expect(variantProviderOptions('anthropic', 'high')).toBeUndefined();
     expect(variantProviderOptions('openai', undefined)).toBeUndefined();
@@ -111,6 +111,32 @@ describe('AiSdkProvider variant handling (#165)', () => {
     });
     expect(nvidia.variant).toBe('high');
     expect(nvidia.variantApplied).toBe(true);
+  });
+
+  it('nvidia provider options include required chat_template_kwargs for tool calling', () => {
+    const chatTemplateKwargs = { enable_thinking: true, force_nonempty_content: true };
+    expect(mergedProviderOptions('nvidia', false, 'high')).toEqual({
+      nvidia: { reasoningEffort: 'high', chat_template_kwargs: chatTemplateKwargs },
+    });
+    expect(mergedProviderOptions('nvidia', false)).toEqual({
+      nvidia: { chat_template_kwargs: chatTemplateKwargs },
+    });
+    expect(mergedProviderOptions('nvidia', false, 'none')).toEqual({
+      nvidia: { reasoningEffort: 'none', chat_template_kwargs: chatTemplateKwargs },
+    });
+    expect(mergedProviderOptions('openai', false, 'high')).toEqual({ openai: { reasoningEffort: 'high' } });
+    expect(mergedProviderOptions('openai', false)).toBeUndefined();
+    expect(mergedProviderOptions('ollama', false)).toBeUndefined();
+  });
+
+  it('nemotron-3-ultra-550b-a55b registry declares NVIDIA reasoning variants and limits', () => {
+    const info = getModelInfo('nvidia', 'nemotron-3-ultra-550b-a55b');
+    expect(info?.variants).toEqual(['none', 'medium', 'high']);
+    expect(info?.maxOutputTokens).toBe(32768);
+    expect(info?.contextWindow).toBe(1000000);
+    expect(validateModelVariant('nvidia', 'nemotron-3-ultra-550b-a55b', 'low')).toContain(
+      'Available: none, medium, high',
+    );
   });
 });
 

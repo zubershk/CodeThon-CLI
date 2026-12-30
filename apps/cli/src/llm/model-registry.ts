@@ -251,12 +251,12 @@ export const MODEL_REGISTRY: ModelInfo[] = [
     provider: 'nvidia',
     modelId: 'nemotron-3-ultra-550b-a55b',
     displayName: 'Nemotron 3 Ultra 550B A55B',
-    contextWindow: 128000,
-    maxOutputTokens: 8192,
+    contextWindow: 1000000,
+    maxOutputTokens: 32768,
     pricing: { input: 0, output: 0 },
     supportsTools: true,
     supportsStructuredOutputs: true,
-    variants: ['low', 'medium', 'high'],
+    variants: ['none', 'medium', 'high'],
   },
   // Ollama (examples; detected local models are dynamic)
   {
