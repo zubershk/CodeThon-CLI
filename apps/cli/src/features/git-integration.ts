@@ -241,7 +241,7 @@ Return only the branch name, nothing else.`;
       const headerMatch = headerLine.match(/^([0-9a-f]{40})\s+(\d+)\s+(\d+)\s+(\d+)$/);
       if (!headerMatch) continue;
 
-      const [, , originalLine, finalLine, lineCount] = headerMatch;
+      const [, _originalLine, finalLine, _lineCount] = headerMatch;
 
       let author = '';
       let authorTime = '';
