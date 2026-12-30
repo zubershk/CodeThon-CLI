@@ -137,16 +137,18 @@ function toProviderError(error: unknown, displayName: string): Error {
  * via CODETHON_PROMPT_CACHE=0.
  */
 /**
- * Variant → providerOptions mapping (#165). Only OpenAI variants are
- * wired today (declared in the registry); other providers return
- * undefined and callers surface `variantApplied=false` honestly.
+ * Variant → providerOptions mapping (#165). OpenAI and NVIDIA (an
+ * OpenAI-compatible provider) variants are wired today via
+ * `providerOptions.openai.reasoningEffort`, which the SDK sends as
+ * `reasoning_effort`; other providers return undefined and callers
+ * surface `variantApplied=false` honestly.
  */
 export function variantProviderOptions(
   providerType: ProviderType,
   variant: string | undefined,
 ): { openai: { reasoningEffort: string } } | undefined {
   if (!variant) return undefined;
-  if (providerType === 'openai') return { openai: { reasoningEffort: variant } };
+  if (providerType === 'openai' || providerType === 'nvidia') return { openai: { reasoningEffort: variant } };
   return undefined;
 }
 
