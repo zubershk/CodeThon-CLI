@@ -24,6 +24,20 @@ export interface ReviewComment {
   suggestion?: string;
 }
 
+export interface BlameLine {
+  line: number;
+  author: string;
+  time: string;
+  summary: string;
+  content: string;
+}
+
+export interface StashEntry {
+  index: number;
+  message: string;
+  date: string;
+}
+
 export class GitIntegration {
   private projectRoot: string;
   private router: LLMRouter;
@@ -203,6 +217,153 @@ Return only the branch name, nothing else.`;
       return result.response.trim().replace(/\s+/g, '-').toLowerCase().slice(0, 50);
     } catch {
       return `auto-${Date.now()}`;
+    }
+  }
+
+  /**
+   * Get blame (line-by-line author info) for a file.
+   * Returns parsed blame lines with author, date, summary, and content.
+   */
+  async getBlame(filePath: string): Promise<BlameLine[]> {
+    const result = this.git(['blame', '--line-porcelain', filePath]);
+    if (result.status !== 0 || !result.stdout) {
+      return [];
+    }
+
+    const lines: BlameLine[] = [];
+    const blocks = result.stdout.split('\n\n');
+
+    for (const block of blocks) {
+      const linesInBlock = block.split('\n');
+      if (linesInBlock.length < 2) continue;
+
+      const headerLine = linesInBlock[0];
+      const headerMatch = headerLine.match(/^([0-9a-f]{40})\s+(\d+)\s+(\d+)\s+(\d+)$/);
+      if (!headerMatch) continue;
+
+      const [, _originalLine, finalLine, _lineCount] = headerMatch;
+
+      let author = '';
+      let authorTime = '';
+      let summary = '';
+
+      for (const line of linesInBlock.slice(1)) {
+        if (line.startsWith('author ')) {
+          author = line.slice(7).trim();
+        } else if (line.startsWith('author-time ')) {
+          authorTime = line.slice(12).trim();
+        } else if (line.startsWith('summary ')) {
+          summary = line.slice(8).trim();
+        } else if (line.startsWith('previous ')) {
+          break;
+        }
+      }
+
+      const contentLine = linesInBlock[linesInBlock.length - 1];
+      const content = contentLine.startsWith('\t') ? contentLine.slice(1) : contentLine;
+
+      lines.push({
+        line: parseInt(finalLine, 10),
+        author,
+        time: this.formatTimestamp(authorTime),
+        summary,
+        content,
+      });
+    }
+
+    return lines;
+  }
+
+  /**
+   * List all stash entries.
+   */
+  listStashes(): StashEntry[] {
+    const result = this.git(['stash', 'list']);
+    if (!result.stdout) return [];
+
+    const entries: StashEntry[] = [];
+    for (const line of result.stdout.split('\n').filter(Boolean)) {
+      const match = line.match(/stash@\{(\d+)\}: (.+)/);
+      if (match) {
+        entries.push({
+          index: parseInt(match[1], 10),
+          message: match[2],
+          date: '',
+        });
+      }
+    }
+    return entries;
+  }
+
+  /**
+   * Stash current changes with an optional message.
+   */
+  stashSave(message?: string): { success: boolean; message: string } {
+    const args = ['stash', 'push'];
+    if (message) {
+      args.push('-m', message);
+    }
+    const result = this.git(args);
+    if (result.status !== 0) {
+      return { success: false, message: result.stderr || 'Failed to stash changes' };
+    }
+    return { success: true, message: result.stdout.trim() || 'Changes stashed' };
+  }
+
+  /**
+   * Pop (apply and drop) the most recent stash entry.
+   */
+  stashPop(index?: number): { success: boolean; message: string } {
+    const args = ['stash', 'pop'];
+    if (index !== undefined) {
+      args.push(`stash@${index}`);
+    }
+    const result = this.git(args);
+    if (result.status !== 0) {
+      return { success: false, message: result.stderr || 'Failed to pop stash' };
+    }
+    return { success: true, message: result.stdout.trim() || 'Stash popped' };
+  }
+
+  /**
+   * Apply (without dropping) the most recent stash entry.
+   */
+  stashApply(index?: number): { success: boolean; message: string } {
+    const args = ['stash', 'apply'];
+    if (index !== undefined) {
+      args.push(`stash@${index}`);
+    }
+    const result = this.git(args);
+    if (result.status !== 0) {
+      return { success: false, message: result.stderr || 'Failed to apply stash' };
+    }
+    return { success: true, message: result.stdout.trim() || 'Stash applied' };
+  }
+
+  /**
+   * Drop a stash entry.
+   */
+  stashDrop(index: number): { success: boolean; message: string } {
+    const result = this.git(['stash', 'drop', `stash@${index}`]);
+    if (result.status !== 0) {
+      return { success: false, message: result.stderr || 'Failed to drop stash' };
+    }
+    return { success: true, message: 'Stash dropped' };
+  }
+
+  private formatTimestamp(unixTime: string): string {
+    try {
+      const secs = parseInt(unixTime, 10);
+      if (isNaN(secs)) return unixTime;
+      const date = new Date(secs * 1000);
+      const now = new Date();
+      const diffDays = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24));
+      if (diffDays === 0) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      if (diffDays === 1) return 'yesterday';
+      if (diffDays < 7) return `${diffDays} days ago`;
+      return date.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+    } catch {
+      return unixTime;
     }
   }
 }

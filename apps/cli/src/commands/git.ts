@@ -22,6 +22,8 @@ async function runGit(args: string[], options: GuardOptions): Promise<CommandRes
       ['review', 'AI code review of current changes'],
       ['pr', 'Create a PR with AI-generated title/desc'],
       ['branch', 'Suggest a branch name for changes'],
+      ['blame', 'Show who changed each line of a file'],
+      ['stash', 'List, save, apply, pop, or drop stashed changes'],
     ];
     for (let i = 0; i < cmds.length; i++) {
       logger.info(
@@ -35,7 +37,7 @@ async function runGit(args: string[], options: GuardOptions): Promise<CommandRes
 
   // Number alias: /git 1 -> status
   const numIndex = parseInt(sub, 10);
-  const numMap = ['status', 'diff', 'suggest', 'review', 'pr', 'branch'];
+  const numMap = ['status', 'diff', 'suggest', 'review', 'pr', 'branch', 'blame', 'stash'];
   if (!isNaN(numIndex) && numIndex >= 1 && numIndex <= numMap.length) {
     sub = numMap[numIndex - 1];
   }
@@ -132,6 +134,96 @@ async function runGit(args: string[], options: GuardOptions): Promise<CommandRes
     const name = await git.suggestBranchName();
     logger.info(`Suggested branch: ${chalk.hex('#74d7ff')(name)}`);
     return { success: true, message: name };
+  }
+
+  if (sub === 'blame') {
+    const filePath = args[1];
+    if (!filePath) {
+      logger.warn('Usage: /git blame <file>');
+      return { success: false, message: 'Missing file path' };
+    }
+    logger.highlight(`Blaming ${filePath}...`);
+    const blameLines = await git.getBlame(filePath);
+    if (blameLines.length === 0) {
+      logger.warn('No blame data available');
+      return { success: true, message: 'No blame data' };
+    }
+    logger.section(`Git Blame: ${filePath}`);
+    for (const bl of blameLines) {
+      const author = chalk.hex('#74d7ff')(bl.author.padEnd(12));
+      const time = chalk.hex('#899691')(bl.time.padEnd(12));
+      const summary = chalk.hex('#f7fff9')(bl.summary);
+      const content = chalk.hex('#666666')(bl.content);
+      logger.info(`  ${bl.line.toString().padStart(4)}  ${author}  ${time}  ${summary}  ${content}`);
+    }
+    return { success: true, message: `Blame shown for ${blameLines.length} line(s)` };
+  }
+
+  if (sub === 'stash') {
+    const stashSub = args[1]?.toLowerCase();
+    if (!stashSub || stashSub === 'list') {
+      const entries = git.listStashes();
+      if (entries.length === 0) {
+        logger.info('No stashed changes');
+        return { success: true, message: 'No stashes' };
+      }
+      logger.section('Git Stash');
+      for (const e of entries) {
+        logger.info(`  ${chalk.hex('#74d7ff')(`stash@{${e.index}}`)}  ${chalk.hex('#f7fff9')(e.message)}`);
+      }
+      return { success: true, message: `${entries.length} stash entry(ies)` };
+    }
+
+    if (stashSub === 'save') {
+      const message = args.slice(2).join(' ') || undefined;
+      const result = git.stashSave(message);
+      if (!result.success) {
+        logger.error(result.message);
+        return { success: false, message: result.message };
+      }
+      logger.success(result.message);
+      return { success: true, message: result.message };
+    }
+
+    if (stashSub === 'pop') {
+      const index = args[2] ? parseInt(args[2]) : undefined;
+      const result = git.stashPop(index);
+      if (!result.success) {
+        logger.error(result.message);
+        return { success: false, message: result.message };
+      }
+      logger.success(result.message);
+      return { success: true, message: result.message };
+    }
+
+    if (stashSub === 'apply') {
+      const index = args[2] ? parseInt(args[2]) : undefined;
+      const result = git.stashApply(index);
+      if (!result.success) {
+        logger.error(result.message);
+        return { success: false, message: result.message };
+      }
+      logger.success(result.message);
+      return { success: true, message: result.message };
+    }
+
+    if (stashSub === 'drop') {
+      const index = args[2] ? parseInt(args[2]) : undefined;
+      if (index === undefined) {
+        logger.warn('Usage: /git stash drop <index>');
+        return { success: false, message: 'Missing stash index' };
+      }
+      const result = git.stashDrop(index);
+      if (!result.success) {
+        logger.error(result.message);
+        return { success: false, message: result.message };
+      }
+      logger.success(result.message);
+      return { success: true, message: result.message };
+    }
+
+    logger.warn(`Unknown stash subcommand. Use /git stash list`);
+    return { success: false, message: 'Unknown stash subcommand' };
   }
 
   logger.warn(`Unknown subcommand. Try /git for available commands`);
