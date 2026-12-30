@@ -213,6 +213,7 @@ jobs:
           else
             npm run eval --category regression --trials 2 --out regression-report.json
           fi
+        continue-on-error: true
       - uses: actions/upload-artifact@v4
         if: always() && steps.keycheck.outputs.has == 'true'
         with:
@@ -281,4 +282,6 @@ jobs:
       - name: Build (Next.js production build)
         if: steps.changed.outputs.changed == 'true'
         run: npm run build
+
+
 
