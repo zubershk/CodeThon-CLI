@@ -94,11 +94,23 @@ describe('AiSdkProvider variant handling (#165)', () => {
 
   it('variantProviderOptions maps only supported providers', () => {
     expect(variantProviderOptions('openai', 'high')).toEqual({ openai: { reasoningEffort: 'high' } });
+    expect(variantProviderOptions('nvidia', 'high')).toEqual({ openai: { reasoningEffort: 'high' } });
+    expect(variantProviderOptions('nvidia', undefined)).toBeUndefined();
     expect(variantProviderOptions('anthropic', 'high')).toBeUndefined();
     expect(variantProviderOptions('openai', undefined)).toBeUndefined();
     const anthropic = new AiSdkProvider({ provider: 'ollama', modelId: 'custom-local#high', apiKey: 'test' });
     expect(anthropic.variant).toBe('high');
     expect(anthropic.variantApplied).toBe(false);
+  });
+
+  it('nvidia nemotron variant is applied (not silently ignored)', () => {
+    const nvidia = new AiSdkProvider({
+      provider: 'nvidia',
+      modelId: 'nemotron-3-ultra-550b-a55b#high',
+      apiKey: 'test',
+    });
+    expect(nvidia.variant).toBe('high');
+    expect(nvidia.variantApplied).toBe(true);
   });
 });
 
