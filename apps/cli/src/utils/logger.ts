@@ -72,8 +72,8 @@ function padAnsi(value: string, width: number): string {
 export function log(level: LogLevel, message: string, stream: NodeJS.WritableStream = process.stdout): void {
   const prefix = PREFIXES[level];
   const colorize = COLORS[level];
-    stream.write(`  ${prefix} ${colorize(message)}\n`);
-  }
+  stream.write(`  ${prefix} ${colorize(message)}\n`);
+}
 export function section(title: string): void {
   const width = terminalRuleWidth(112);
   const inner = width - 4;
@@ -230,4 +230,3 @@ export const logger = {
   center,
   resultSummary: renderSummary,
 };
-
