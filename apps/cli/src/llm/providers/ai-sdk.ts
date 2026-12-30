@@ -127,6 +127,66 @@ function toProviderError(error: unknown, displayName: string): Error {
   });
 }
 
+type VariantProviderOptions = {
+  openai?: { reasoningEffort: string };
+  nvidia?: { reasoningEffort: string };
+};
+
+type ProviderOptions = {
+  anthropic?: { cacheControl: { type: 'ephemeral' } };
+  openai?: { reasoningEffort: string };
+  nvidia?: {
+    reasoningEffort?: string;
+    chat_template_kwargs: { enable_thinking: boolean; force_nonempty_content: boolean };
+  };
+};
+
+/**
+ * Variant → providerOptions mapping (#165). `@ai-sdk/openai-compatible`
+ * resolves reasoning effort from namespaces including the provider name
+ * (`nvidia` for `createOpenAICompatible({ name: 'nvidia' })`), so OpenAI
+ * uses `openai` and NVIDIA uses `nvidia`; other providers return
+ * undefined and callers surface `variantApplied=false` honestly.
+ */
+export function variantProviderOptions(
+  providerType: ProviderType,
+  variant: string | undefined,
+): VariantProviderOptions | undefined {
+  if (!variant) return undefined;
+  if (providerType === 'openai') return { openai: { reasoningEffort: variant } };
+  if (providerType === 'nvidia') return { nvidia: { reasoningEffort: variant } };
+  return undefined;
+}
+
+/**
+ * NVIDIA Nemotron 3 Ultra model card: when calling chat completions with
+ * tools, `chat_template_kwargs` must contain `enable_thinking: true` and
+ * `force_nonempty_content: true` to parse reasoning and tool calls correctly.
+ * Unknown keys in `providerOptions.nvidia` pass through to the request body.
+ */
+function nvidiaToolOptions(): { nvidia: NonNullable<ProviderOptions['nvidia']> } {
+  return { nvidia: { chat_template_kwargs: { enable_thinking: true, force_nonempty_content: true } } };
+}
+
+/** Merge cache + NVIDIA tool + variant provider options; undefined when none apply (#165). */
+export function mergedProviderOptions(
+  providerType: ProviderType,
+  promptCacheEnabled: boolean,
+  variant?: string,
+): ProviderOptions | undefined {
+  const anthropic = anthropicCacheProviderOptions(providerType, promptCacheEnabled);
+  const variantOpts = variantProviderOptions(providerType, variant);
+  const nvidiaOpts = providerType === 'nvidia' ? nvidiaToolOptions() : undefined;
+  if (!anthropic && !variantOpts && !nvidiaOpts) return undefined;
+  const nvidia: ProviderOptions['nvidia'] =
+    nvidiaOpts && variantOpts?.nvidia ? { ...nvidiaOpts.nvidia, ...variantOpts.nvidia } : nvidiaOpts?.nvidia;
+  return {
+    ...(anthropic ? { anthropic: anthropic.anthropic } : {}),
+    ...(variantOpts?.openai ? { openai: variantOpts.openai } : {}),
+    ...(nvidia ? { nvidia } : {}),
+  };
+}
+
 /**
  * Anthropic prompt-cache breakpoints (#79, decision: implement).
  * Evidence: @ai-sdk/anthropic 4.0.120 exposes call-level
@@ -136,34 +196,6 @@ function toProviderError(error: unknown, displayName: string): Error {
  * with anthropic cache format are a documented follow-up) and opt-out
  * via CODETHON_PROMPT_CACHE=0.
  */
-/**
- * Variant → providerOptions mapping (#165). OpenAI and NVIDIA (an
- * OpenAI-compatible provider) variants are wired today via
- * `providerOptions.openai.reasoningEffort`, which the SDK sends as
- * `reasoning_effort`; other providers return undefined and callers
- * surface `variantApplied=false` honestly.
- */
-export function variantProviderOptions(
-  providerType: ProviderType,
-  variant: string | undefined,
-): { openai: { reasoningEffort: string } } | undefined {
-  if (!variant) return undefined;
-  if (providerType === 'openai' || providerType === 'nvidia') return { openai: { reasoningEffort: variant } };
-  return undefined;
-}
-
-/** Merge cache + variant provider options; undefined when neither applies (#165). */
-export function mergedProviderOptions(
-  providerType: ProviderType,
-  promptCacheEnabled: boolean,
-  variant?: string,
-): { anthropic?: { cacheControl: { type: 'ephemeral' } }; openai?: { reasoningEffort: string } } | undefined {
-  const anthropic = anthropicCacheProviderOptions(providerType, promptCacheEnabled);
-  const variantOpts = variantProviderOptions(providerType, variant);
-  if (!anthropic && !variantOpts) return undefined;
-  return { ...anthropic, ...variantOpts };
-}
-
 export function anthropicCacheProviderOptions(
   providerType: ProviderType,
   enabled: boolean,
