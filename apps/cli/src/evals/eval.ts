@@ -57,17 +57,6 @@ function parseModel(value: string): { provider: string; modelId: string } {
 /** Keep a single trial line readable in CI logs while preserving the real cause. */
 const TRIAL_ERROR_MAX_CHARS = 300;
 
-/** First non-empty line of an error/summary, collapsed and truncated. */
-export function compactTrialError(text: string | undefined, maxChars = TRIAL_ERROR_MAX_CHARS): string | undefined {
-  if (!text) return undefined;
-  const line = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .find((l) => l.length > 0);
-  if (!line) return undefined;
-  return line.length > maxChars ? `${line.slice(0, maxChars - 1)}…` : line;
-}
-
 /**
  * Pick the most informative single line for a failed trial. Formatted
  * provider errors lead with generic setup guidance and place the real
@@ -82,7 +71,7 @@ export function pickTrialErrorLine(text: string | undefined, maxChars = TRIAL_ER
     .filter(Boolean);
   if (!lines.length) return undefined;
   const providerDetail = lines.find((l) => /provider detail:/i.test(l));
-  const statusLine = lines.find((l) => /\b(4\d\d|5\d\d|429)\b/.test(l) && !/set .*api key/i.test(l));
+  const statusLine = lines.find((l) => /\b(4\\d\\d|5\\d\\d)\b/.test(l) && !/set .*api key/i.test(l));
   const chosen = providerDetail ?? statusLine ?? lines[0];
   return chosen.length > maxChars ? `${chosen.slice(0, maxChars - 1)}…` : chosen;
 }
