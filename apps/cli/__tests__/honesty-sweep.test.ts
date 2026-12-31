@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { showCategorizedHelp } from '../src/utils/help';
 import { logger } from '../src/utils/logger';
 
@@ -14,23 +14,27 @@ import { logger } from '../src/utils/logger';
 const repoRoot = path.resolve(__dirname, '..', '..', '..');
 const readRepo = (rel: string) => fs.readFileSync(path.join(repoRoot, rel), 'utf-8');
 
-function captureConsoleLog(fn: () => void): string {
-  const lines: string[] = [];
-  const original = console.log;
-  console.log = (...args: unknown[]) => {
-    lines.push(args.map(String).join(' '));
-  };
+function captureStdout(fn: () => void): string {
+  const chunks: string[] = [];
+  const logSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+    chunks.push(args.map(String).join(' '));
+  });
+  const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown) => {
+    chunks.push(String(chunk));
+    return true;
+  }) as never);
   try {
     fn();
   } finally {
-    console.log = original;
+    logSpy.mockRestore();
+    writeSpy.mockRestore();
   }
-  return lines.join('\n');
+  return chunks.join('\n');
 }
 
 describe('help text honesty (#109)', () => {
   it('categorized help lists --print and describes --tui as the opt-in renderer it is', () => {
-    const text = captureConsoleLog(() => showCategorizedHelp());
+    const text = captureStdout(() => showCategorizedHelp());
     expect(text).toContain('--print');
     expect(text).toContain('fullscreen execute renderer (opt-in');
     expect(text).not.toContain('no-op');
@@ -48,10 +52,10 @@ describe('--debug wiring (#109)', () => {
 
   it('logger.debug is silent by default and emits under CODETHON_DEBUG=1', () => {
     delete process.env.CODETHON_DEBUG;
-    expect(captureConsoleLog(() => logger.debug('diagnostic one'))).toBe('');
+    expect(captureStdout(() => logger.debug('diagnostic one'))).toBe('');
 
     process.env.CODETHON_DEBUG = '1';
-    expect(captureConsoleLog(() => logger.debug('diagnostic two'))).toContain('diagnostic two');
+    expect(captureStdout(() => logger.debug('diagnostic two'))).toContain('diagnostic two');
   });
 });
 
@@ -106,7 +110,7 @@ describe('README honesty guards (#109)', () => {
   });
 
   it('help lists approvals (registry-driven) and the CLI wires MCP + approvals', () => {
-    const text = captureConsoleLog(() => showCategorizedHelp());
+    const text = captureStdout(() => showCategorizedHelp());
     expect(text).toContain('approvals');
     // ADR 0007: the inspect group (incl. approvals) moved out of index.ts.
     const registration = readRepo('apps/cli/src/cli/inspect-commands.ts');
