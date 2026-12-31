@@ -40,7 +40,7 @@ describe('eval workflow argument wiring', () => {
   );
 
   it('bounds eval runtime with a job timeout and per-trial timeout', () => {
-    expect(workflow).toMatch(/timeout-minutes:\s*45/);
+    expect(workflow).toMatch(/timeout-minutes:\s*90/);
     const timeoutFlags = workflow.match(/--timeout 120000/g) ?? [];
     expect(timeoutFlags.length).toBeGreaterThanOrEqual(3);
   });
