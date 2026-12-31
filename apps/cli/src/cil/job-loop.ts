@@ -73,6 +73,63 @@ export interface JobResult {
 }
 
 /**
+ * Decide whether provider-reported usage is trustworthy. Some OpenAI-
+ * compatible endpoints (NVIDIA free tier without stream usage enabled)
+ * resolve with an all-zero usage object even though the turn generated
+ * content; treating that as authoritative records a false 0-token turn.
+ *
+ * An all-zero object is only suspicious when the turn actually produced
+ * content/tool calls. A genuinely empty/cached response may legitimately
+ * report zeros, so callers pass `hasGeneratedOutput`.
+ */
+export function isEmptyReportedUsage(usage: LLMUsage | undefined, hasGeneratedOutput: boolean): boolean {
+  if (!usage || !hasGeneratedOutput) return false;
+  const prompt = Number(usage.promptTokens) || 0;
+  const completion = Number(usage.completionTokens) || 0;
+  const total = Number(usage.totalTokens) || 0;
+  return prompt === 0 && completion === 0 && total === 0;
+}
+
+/**
+ * Build an abort signal that fires after `idleTimeoutMs` without any caller
+ * activity. `poke()` resets the idle window (call it on every stream chunk);
+ * the returned `dispose()` clears the timer and removes listeners so no
+ * timer/socket is leaked when the generation settles.
+ *
+ * The watchdog never fires before the caller's own signal aborts (the eval
+ * harness owns the hard 120s bound); it only bounds *silent* stalls.
+ */
+export function createIdleWatchdog(
+  callerSignal: AbortSignal | undefined,
+  idleTimeoutMs: number,
+  reason = 'model stream idle timeout: no response chunk received',
+): { signal: AbortSignal; poke: () => void; dispose: () => void } {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const onCallerAbort = () => controller.abort(callerSignal?.reason);
+  if (callerSignal) {
+    if (callerSignal.aborted) controller.abort(callerSignal.reason);
+    else callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+  const arm = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(new Error(reason)), idleTimeoutMs);
+    // Do not keep the process alive solely for the watchdog.
+    if (typeof timer.unref === 'function') timer.unref();
+  };
+  arm();
+  return {
+    signal: controller.signal,
+    poke: arm,
+    dispose: () => {
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+      callerSignal?.removeEventListener('abort', onCallerAbort);
+    },
+  };
+}
+
+/**
  * One generation turn's usage, or the cumulative totals of the same shape.
  * `estimated` is true when token counts were estimated from text volume
  * (provider reported none) or when no price source was available for the
@@ -441,6 +498,15 @@ export function buildStructuredCompactionSummary(input: {
     data: { filesWritten, filesRead, verificationCommands, failedTools, todos: todoLines },
   };
 }
+
+/**
+ * Idle (no-chunk) bound for a model stream. This is deliberately an IDLE
+ * timeout rather than a total-generation cap so a long but healthy response
+ * is never cut off; it only fires when the stream goes silent. 60s is well
+ * above normal inter-chunk latency and below the eval harness's 120s trial
+ * bound, leaving room for one bounded retry.
+ */
+const GENERATION_IDLE_TIMEOUT_MS = 60_000;
 
 export class JobLoop {
   private provider: LLMProvider | null = null;
@@ -1053,24 +1119,65 @@ export class JobLoop {
     return this.contextManager;
   }
 
+  /**
+   * Flatten AI-SDK RetryError chains (lastError/errors/cause) so a 429
+   * nested inside the SDK's own retry wrapper is still classified.
+   */
+  private flattenRetryError(e: unknown, depth = 0): unknown[] {
+    const out: unknown[] = [e];
+    if (!e || typeof e !== 'object' || depth > 4) return out;
+    const record = e as Record<string, unknown>;
+    if (record.lastError) out.push(...this.flattenRetryError(record.lastError, depth + 1));
+    if (record.cause) out.push(...this.flattenRetryError(record.cause, depth + 1));
+    if (Array.isArray(record.errors)) {
+      for (const child of record.errors) out.push(...this.flattenRetryError(child, depth + 1));
+    }
+    return out;
+  }
+
+  private isRetryableGenerationError(e: unknown): boolean {
+    for (const candidate of this.flattenRetryError(e)) {
+      if (candidate instanceof ProviderError && candidate.retryable) return true;
+      const message = candidate instanceof Error ? candidate.message : String(candidate);
+      if (
+        /504|502|503|408|429|too many requests|rate limit|timeout|ETIMEDOUT|fetch failed|network|idle timeout/i.test(
+          message,
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private async withRetry<T>(fn: () => Promise<T>, _label: string, retries = 2): Promise<T> {
     let lastError: unknown;
+    // Cap total backoff so retries cannot consume the whole eval trial
+    // (120s in CI): at most ~20s of sleeping across attempts.
+    const MAX_RETRY_DELAY_MS = 8000;
+    const MAX_TOTAL_BACKOFF_MS = 20_000;
+    let totalBackoff = 0;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
         return await fn();
       } catch (e: any) {
         lastError = e;
         if (this.cancelReason || isAbortError(e)) throw e;
-        const message = e instanceof Error ? e.message : String(e);
-        const retryable =
-          e instanceof ProviderError
-            ? e.retryable
-            : /504|502|503|408|429|timeout|ETIMEDOUT|fetch failed|network/i.test(message);
+        const retryable = this.isRetryableGenerationError(e);
         if (!retryable || attempt >= retries) throw e;
-        const delay =
-          e instanceof ProviderError && e.retryAfterMs !== undefined
-            ? e.retryAfterMs
-            : Math.min(8000, 1000 * 2 ** attempt + Math.floor(Math.random() * 250));
+        const providerError = this.flattenRetryError(e).find((c) => c instanceof ProviderError) as
+          ProviderError | undefined;
+        let delay =
+          providerError?.retryAfterMs !== undefined
+            ? Math.min(providerError.retryAfterMs, MAX_RETRY_DELAY_MS)
+            : Math.min(MAX_RETRY_DELAY_MS, 1000 * 2 ** attempt + Math.floor(Math.random() * 250));
+        // Never let cumulative backoff exceed the cap; if the remaining
+        // budget is exhausted, surface the error instead of sleeping.
+        if (totalBackoff + delay > MAX_TOTAL_BACKOFF_MS) {
+          delay = Math.max(0, MAX_TOTAL_BACKOFF_MS - totalBackoff);
+          if (delay === 0) throw e;
+        }
+        totalBackoff += delay;
         await this.sleepAbortable(delay);
       }
     }
@@ -1407,10 +1514,18 @@ export class JobLoop {
     let completionTokens: number;
     let totalTokens: number;
     let estimated = generated.usageEstimated === true;
-    if (generated.usage) {
-      promptTokens = generated.usage.promptTokens;
-      completionTokens = generated.usage.completionTokens;
-      totalTokens = generated.usage.totalTokens || promptTokens + completionTokens;
+    // An all-zero usage object alongside real generated content is a
+    // provider/stream-usage bug (e.g. NVIDIA without include_usage), not a
+    // real zero-token turn: fall through to the estimator instead of
+    // recording authoritative zeros.
+    const hasOutput = generated.content.trim().length > 0;
+    const reportedUsage =
+      generated.usage && !isEmptyReportedUsage(generated.usage, hasOutput) ? generated.usage : undefined;
+    if (generated.usage && !reportedUsage) estimated = true;
+    if (reportedUsage) {
+      promptTokens = reportedUsage.promptTokens;
+      completionTokens = reportedUsage.completionTokens;
+      totalTokens = reportedUsage.totalTokens || promptTokens + completionTokens;
     } else {
       estimated = true;
       completionTokens = estimateTokens(generated.content);
@@ -2168,33 +2283,57 @@ export class JobLoop {
     // another all-read loop, so repeated forcing converges on a write tool).
     const toolChoice = this.forceAnyToolNext ? 'required' : 'auto';
     this.forceAnyToolNext = false;
+    // Idle watchdog: a silently accepted but never-emitting SSE stream
+    // (observed under NVIDIA free-tier throttling) must not hang the trial
+    // to the outer 180s default. Reset on every event; the eval harness owns
+    // the hard 120s bound via its own abort/cancel path.
+    const watchdog = createIdleWatchdog(this.abortController?.signal, GENERATION_IDLE_TIMEOUT_MS);
     const stream = provider.streamEvents!({
       messages: this.conversation,
       temperature: 0.3,
       maxTokens: 4000,
       tools: this.executor.getProviderToolDefinitions(),
       toolChoice,
-      abortSignal: this.abortController?.signal,
+      abortSignal: watchdog.signal,
     });
-    for await (const event of stream) {
-      if (this.cancelReason) throw new Error(this.cancelReason);
-      if (event.type === 'text') {
-        content += event.text;
-        onToken?.(event.text);
-      } else if (event.type === 'tool-call') {
-        toolCalls.push({
-          id: event.toolCallId,
-          tool: event.toolName,
-          args: (event.input ?? {}) as Record<string, unknown>,
-        });
-      } else if (event.type === 'finish') {
-        usage = event.usage;
-      } else if (event.type === 'error') {
-        throw event.error;
+    try {
+      for await (const event of stream) {
+        watchdog.poke();
+        if (this.cancelReason) throw new Error(this.cancelReason);
+        if (event.type === 'text') {
+          content += event.text;
+          onToken?.(event.text);
+        } else if (event.type === 'tool-call') {
+          toolCalls.push({
+            id: event.toolCallId,
+            tool: event.toolName,
+            args: (event.input ?? {}) as Record<string, unknown>,
+          });
+        } else if (event.type === 'finish') {
+          usage = event.usage;
+        } else if (event.type === 'error') {
+          throw event.error;
+        }
       }
+    } catch (err) {
+      throw this.translateStreamAbort(err, watchdog.signal);
+    } finally {
+      watchdog.dispose();
     }
     if (this.cancelReason) throw new Error(this.cancelReason);
     return { content, toolCalls, usage };
+  }
+
+  /**
+   * Convert a watchdog abort into a clear, retryable error while preserving
+   * caller-initiated aborts/cancellations as-is.
+   */
+  private translateStreamAbort(err: unknown, signal: AbortSignal): unknown {
+    if (this.cancelReason) return err;
+    if (signal.aborted && signal.reason instanceof Error && /idle timeout/i.test(signal.reason.message)) {
+      return new ProviderError(signal.reason.message, { statusCode: 408, provider: 'model stream' });
+    }
+    return err;
   }
 
   private async generateWithStream(
@@ -2247,23 +2386,31 @@ export class JobLoop {
       // event, which is why the streamed-text path used to lose usage.)
       let content = '';
       let usage: LLMUsage | undefined;
+      const watchdog = createIdleWatchdog(this.abortController?.signal, GENERATION_IDLE_TIMEOUT_MS);
       const stream = provider.streamEvents({
         messages: this.conversation,
         temperature: 0.3,
         maxTokens: 4000,
-        abortSignal: this.abortController?.signal,
+        abortSignal: watchdog.signal,
       });
-      for await (const event of stream) {
-        if (this.cancelReason) throw new Error(this.cancelReason);
-        if (event.type === 'text') {
-          content += event.text;
-          onToken(event.text);
-        } else if (event.type === 'finish') {
-          usage = event.usage;
-        } else if (event.type === 'error') {
-          throw event.error;
+      try {
+        for await (const event of stream) {
+          watchdog.poke();
+          if (this.cancelReason) throw new Error(this.cancelReason);
+          if (event.type === 'text') {
+            content += event.text;
+            onToken(event.text);
+          } else if (event.type === 'finish') {
+            usage = event.usage;
+          } else if (event.type === 'error') {
+            throw event.error;
+          }
+          // tool-call events are not requested in text mode; ignore.
         }
-        // tool-call events are not requested in text mode; ignore.
+      } catch (err) {
+        throw this.translateStreamAbort(err, watchdog.signal);
+      } finally {
+        watchdog.dispose();
       }
       if (this.cancelReason) throw new Error(this.cancelReason);
       return { content, usage };
@@ -2271,18 +2418,26 @@ export class JobLoop {
 
     if (onToken && provider.stream) {
       let content = '';
+      const watchdog = createIdleWatchdog(this.abortController?.signal, GENERATION_IDLE_TIMEOUT_MS);
       const stream = provider.stream({
         messages: this.conversation,
         temperature: 0.3,
         maxTokens: 4000,
-        abortSignal: this.abortController?.signal,
+        abortSignal: watchdog.signal,
       });
-      for await (const token of stream) {
-        if (this.cancelReason) {
-          throw new Error(this.cancelReason);
+      try {
+        for await (const token of stream) {
+          watchdog.poke();
+          if (this.cancelReason) {
+            throw new Error(this.cancelReason);
+          }
+          content += token;
+          onToken(token);
         }
-        content += token;
-        onToken(token);
+      } catch (err) {
+        throw this.translateStreamAbort(err, watchdog.signal);
+      } finally {
+        watchdog.dispose();
       }
       if (this.cancelReason) {
         throw new Error(this.cancelReason);

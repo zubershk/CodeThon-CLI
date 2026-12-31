@@ -19,7 +19,7 @@ interface CliOptions {
   timeoutMs?: number;
 }
 
-function parseArgs(argv: string[]): CliOptions {
+export function parseArgs(argv: string[]): CliOptions {
   const opts: CliOptions = { list: false, trials: 1, keep: false, trace: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -54,15 +54,52 @@ function parseModel(value: string): { provider: string; modelId: string } {
   return { provider: value.slice(0, idx), modelId: value.slice(idx + 1) };
 }
 
+/** Keep a single trial line readable in CI logs while preserving the real cause. */
+const TRIAL_ERROR_MAX_CHARS = 300;
+
+/** First non-empty line of an error/summary, collapsed and truncated. */
+export function compactTrialError(text: string | undefined, maxChars = TRIAL_ERROR_MAX_CHARS): string | undefined {
+  if (!text) return undefined;
+  const line = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l.length > 0);
+  if (!line) return undefined;
+  return line.length > maxChars ? `${line.slice(0, maxChars - 1)}…` : line;
+}
+
+/**
+ * Pick the most informative single line for a failed trial. Formatted
+ * provider errors lead with generic setup guidance and place the real
+ * provider response on a `Provider detail:` line, so prefer that line (or
+ * any line carrying an HTTP status) over the generic heading.
+ */
+export function pickTrialErrorLine(text: string | undefined, maxChars = TRIAL_ERROR_MAX_CHARS): string | undefined {
+  if (!text) return undefined;
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (!lines.length) return undefined;
+  const providerDetail = lines.find((l) => /provider detail:/i.test(l));
+  const statusLine = lines.find((l) => /\b(4\d\d|5\d\d|429)\b/.test(l) && !/set .*api key/i.test(l));
+  const chosen = providerDetail ?? statusLine ?? lines[0];
+  return chosen.length > maxChars ? `${chosen.slice(0, maxChars - 1)}…` : chosen;
+}
+
 function trialLine(t: TrialReport): string {
   const status = t.passed ? 'PASS' : 'FAIL';
   const details: string[] = [];
-  if (t.error) details.push(`error: ${t.error}`);
+  // A failed trial must always show its real cause (run.result.summary is
+  // often the only place it lives); successful trials stay concise.
+  const failureCause = t.passed ? undefined : pickTrialErrorLine(t.error ?? t.summary);
+  if (failureCause) details.push(`error: ${failureCause}`);
+  else if (t.error) details.push(`error: ${pickTrialErrorLine(t.error)}`);
   if (t.transcriptFailures.length) details.push(`transcript: ${t.transcriptFailures.join('; ')}`);
   const failedChecks = t.checks.filter((c) => !c.passed);
   if (failedChecks.length)
     details.push(`failedChecks: ${failedChecks.map((c) => `${c.check.type}=${c.detail}`).join('; ')}`);
-  else if (t.checks.length) details.push(`allChecksPass`);
+  else if (t.checks.length && t.passed) details.push(`allChecksPass`);
   const iter = t.iterations !== undefined ? ` iters=${t.iterations}` : '';
   const extra = details.length ? `  (${details.join(' | ')})` : '';
   return `${status}  ${t.taskId}  trial=${t.trial}${iter}  ${Math.round(t.durationMs / 1000)}s${extra}`;
@@ -121,8 +158,11 @@ async function main(argv: string[]): Promise<number> {
     keepWorkdirs: opts.keep,
     trace: opts.trace,
   });
-  if (opts.verbose) {
-    for (const t of report.trials) process.stdout.write(trialLine(t) + '\n');
+  // Verbose prints every trial line; otherwise still print failed trials so
+  // CI logs show the real per-trial error without --verbose.
+  const visibleTrials = opts.verbose ? report.trials : report.trials.filter((t) => !t.passed);
+  if (visibleTrials.length) {
+    for (const t of visibleTrials) process.stdout.write(trialLine(t) + '\n');
     process.stdout.write('\n');
   }
   for (const agg of report.tasks) {

@@ -39,10 +39,12 @@ deterministic file/command/JSON checks plus transcript rules
 (required/forbidden tools, recovery, budgets):
 
 ```sh
-npm run eval --category regression --trials 2   # blocking in CI when a key exists
-npm run eval --category capability --trials 1   # report-only hill-to-climb
-npm run eval --task <id> --trace --out report.json
+npm run eval -- --category regression --trials 2   # CI regression suite (non-blocking)
+npm run eval -- --category capability --trials 1   # report-only hill-to-climb
+npm run eval -- --task <id> --trace --out report.json
 ```
+
+The `--` separator is required so npm forwards the flags to the eval CLI.
 
 - `--trace` attaches a compact per-trial trace (tool calls with truncated
   args, tool results, phase transitions) to the JSON report — enough to see

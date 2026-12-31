@@ -4,6 +4,10 @@ const mocks = vi.hoisted(() => ({
   generateText: vi.fn(),
   streamText: vi.fn(),
   generateObject: vi.fn(),
+  openaiCompatible: vi.fn(() => {
+    const modelFn = vi.fn((modelId: string) => ({ modelId, __openaiCompatibleModel: true }));
+    return Object.assign(modelFn, { chatModel: modelFn, languageModel: modelFn });
+  }),
 }));
 
 vi.mock('ai', () => ({
@@ -14,6 +18,10 @@ vi.mock('ai', () => ({
   jsonSchema: (schema: unknown) => schema,
 }));
 
+vi.mock('@ai-sdk/openai-compatible', () => ({
+  createOpenAICompatible: mocks.openaiCompatible,
+}));
+
 import { createProvider } from '../src/llm/providers/index';
 import type { ProviderType } from '../src/llm/providers/index';
 import { splitSystemMessages } from '../src/llm/providers/ai-sdk';
@@ -21,6 +29,7 @@ import { splitSystemMessages } from '../src/llm/providers/ai-sdk';
 beforeEach(() => {
   mocks.generateText.mockReset();
   mocks.streamText.mockReset();
+  mocks.openaiCompatible.mockClear();
 });
 
 describe('createProvider defaults', () => {
@@ -256,6 +265,80 @@ describe('prompt cache providerOptions (#79)', () => {
     } finally {
       delete process.env.CODETHON_PROMPT_CACHE;
     }
+  });
+});
+
+describe('OpenAI-compatible client wiring', () => {
+  it('creates the NVIDIA client with includeUsage so streams emit usage', () => {
+    createProvider({ provider: 'nvidia', modelId: 'z-ai/glm-5.3-flash', apiKey: 'nvapi-test' });
+    expect(mocks.openaiCompatible).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'nvidia', includeUsage: true }),
+    );
+  });
+
+  it('enables includeUsage for the other OpenAI-compatible providers too', () => {
+    for (const provider of ['groq', 'deepseek', 'together', 'ollama', 'local-server'] as const) {
+      mocks.openaiCompatible.mockClear();
+      createProvider({ provider, modelId: 'some-model', apiKey: 'k' });
+      expect(mocks.openaiCompatible).toHaveBeenCalledWith(expect.objectContaining({ includeUsage: true }));
+    }
+  });
+
+  it('passes the resolved model id to the compatible model factory', () => {
+    const p = createProvider({ provider: 'nvidia', modelId: 'nemotron-3-ultra#high', apiKey: 'k' }) as any;
+    expect(p.modelId).toBe('nemotron-3-ultra');
+    const factory = mocks.openaiCompatible.mock.results[0]?.value as unknown as ReturnType<typeof vi.fn>;
+    expect(factory).toHaveBeenCalledWith('nemotron-3-ultra');
+  });
+});
+
+describe('provider error mapping for throttling', () => {
+  it('classifies a nested RetryError lastError 429 as a retryable rate limit', async () => {
+    const nested = Object.assign(new Error('Too Many Requests'), { statusCode: 429 });
+    const retryError = Object.assign(new Error('Failed after retries'), {
+      name: 'AI_RetryError',
+      lastError: nested,
+      errors: [nested],
+    });
+    mocks.generateText.mockRejectedValue(retryError);
+    const p = createProvider({ provider: 'nvidia', modelId: 'z-ai/glm-5.3-flash', apiKey: 'k' });
+    await expect(p.generate({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toMatchObject({
+      name: 'ProviderError',
+      statusCode: 429,
+      retryable: true,
+    });
+  });
+
+  it('recovers a 429 from message text when no status is present anywhere', async () => {
+    const cause = new Error('upstream says Too Many Requests, slow down');
+    const top = Object.assign(new Error('request failed'), { cause });
+    mocks.generateText.mockRejectedValue(top);
+    const p = createProvider({ provider: 'nvidia', modelId: 'z-ai/glm-5.3-flash', apiKey: 'k' });
+    await expect(p.generate({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toMatchObject({
+      statusCode: 429,
+      retryable: true,
+    });
+  });
+
+  it('extracts the real reason from an empty-message error with a JSON responseBody', async () => {
+    const apiError = Object.assign(new Error(''), {
+      statusCode: 403,
+      responseBody: '{"status":403,"title":"Forbidden","detail":"Authorization failed"}',
+    });
+    mocks.generateText.mockRejectedValue(apiError);
+    const p = createProvider({ provider: 'nvidia', modelId: 'z-ai/glm-5.3-flash', apiKey: 'k' });
+    await expect(p.generate({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow(
+      /403[\s\S]*Authorization failed/,
+    );
+  });
+
+  it('keeps non-retryable 401 auth errors non-retryable', async () => {
+    mocks.generateText.mockRejectedValue(Object.assign(new Error('invalid api key'), { statusCode: 401 }));
+    const p = createProvider({ provider: 'nvidia', modelId: 'z-ai/glm-5.3-flash', apiKey: 'bad' });
+    await expect(p.generate({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toMatchObject({
+      statusCode: 401,
+      retryable: false,
+    });
   });
 });
 

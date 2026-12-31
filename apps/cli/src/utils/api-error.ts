@@ -82,6 +82,15 @@ export function formatApiError(error: unknown, providerName?: string): string {
     }
   }
 
+  // Preserve the real provider detail (e.g. "403 ... Authorization failed"
+  // or a nested 429) so eval reports/logs show the actual cause instead of
+  // only generic setup guidance. Skip when the raw message is already fully
+  // represented by the guidance heading.
+  const detail = msg.trim();
+  if (detail && !lines.some((line) => line.includes(detail))) {
+    lines.push(``, `  Provider detail: ${detail}`);
+  }
+
   return lines.join('\n');
 }
 

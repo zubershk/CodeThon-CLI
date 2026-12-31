@@ -112,19 +112,122 @@ export function providerBaseUrl(provider: ProviderType, config: ProviderConfig):
   }
 }
 
+/**
+ * Walk nested AI-SDK/fetch error shapes (RetryError.lastError,
+ * APICallError.cause, provider `error` payloads) to recover an HTTP status
+ * that may be missing on the top-level error.
+ */
+function findNestedStatus(error: unknown, depth = 0): number | undefined {
+  if (!error || typeof error !== 'object' || depth > 4) return undefined;
+  const record = error as Record<string, unknown>;
+  const direct = record.statusCode ?? record.status;
+  if (typeof direct === 'number' && Number.isFinite(direct)) return direct;
+  for (const key of ['lastError', 'cause', 'error', 'data'] as const) {
+    const nested = record[key];
+    if (nested && typeof nested === 'object') {
+      const found = findNestedStatus(nested, depth + 1);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+}
+
+/** Collect the top-level message plus nested messages for pattern matching. */
+function collectErrorText(error: unknown, depth = 0, acc: string[] = []): string {
+  if (depth > 4) return acc.join(' | ');
+  if (error instanceof Error) acc.push(error.message);
+  else if (typeof error === 'string') acc.push(error);
+  else if (error && typeof error === 'object') {
+    const record = error as Record<string, unknown>;
+    if (typeof record.message === 'string') acc.push(record.message);
+    if (typeof record.statusMessage === 'string') acc.push(record.statusMessage);
+  }
+  if (error && typeof error === 'object') {
+    const record = error as Record<string, unknown>;
+    for (const key of ['lastError', 'cause', 'error'] as const) {
+      const nested = record[key];
+      if (nested && typeof nested === 'object') collectErrorText(nested, depth + 1, acc);
+    }
+  }
+  return acc.join(' | ');
+}
+
+/**
+ * Extract a human-readable provider detail from nested AI-SDK error
+ * payloads. OpenAI-compatible failures often carry the real reason only in
+ * `responseBody` (a JSON string like {"detail":"Authorization failed"}) or
+ * in a nested `error.message`, while the top-level Error.message is empty.
+ */
+function extractErrorDetail(error: unknown, depth = 0): string | undefined {
+  if (!error || typeof error !== 'object' || depth > 4) return undefined;
+  const record = error as Record<string, unknown>;
+  const body = record.responseBody;
+  if (typeof body === 'string' && body.trim()) {
+    try {
+      const parsed = JSON.parse(body) as Record<string, unknown>;
+      const detail =
+        (typeof parsed.detail === 'string' && parsed.detail) ||
+        (typeof parsed.message === 'string' && parsed.message) ||
+        (parsed.error && typeof parsed.error === 'object'
+          ? typeof (parsed.error as Record<string, unknown>).message === 'string'
+            ? ((parsed.error as Record<string, unknown>).message as string)
+            : undefined
+          : undefined);
+      if (detail) return detail;
+      return body.slice(0, 300);
+    } catch {
+      return body.slice(0, 300);
+    }
+  }
+  const nestedError = record.error;
+  if (nestedError && typeof nestedError === 'object') {
+    const nestedRecord = nestedError as Record<string, unknown>;
+    if (typeof nestedRecord.message === 'string' && nestedRecord.message.trim()) return nestedRecord.message;
+  }
+  for (const key of ['lastError', 'cause'] as const) {
+    const found = extractErrorDetail(record[key], depth + 1);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 function toProviderError(error: unknown, displayName: string): Error {
   if (isAbortError(error)) return error as Error;
   if (error instanceof ProviderError) return error;
-  const status =
+  const topStatus =
     (error as { statusCode?: number; status?: number })?.statusCode ?? (error as { status?: number })?.status;
+  const status = topStatus ?? findNestedStatus(error);
   const headers = (error as { responseHeaders?: Record<string, string> })?.responseHeaders;
-  const message = error instanceof Error ? error.message : String(error);
-  return new ProviderError(status ? `${displayName} API error ${status}: ${message}` : message, {
-    statusCode: status,
-    retryAfterMs: ProviderError.parseRetryAfterMs(headers, message),
-    provider: displayName,
-    cause: error,
-  });
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const nestedDetail = extractErrorDetail(error);
+  // The AI-SDK sometimes leaves the top-level message empty for HTTP errors;
+  // fall back to the parsed response body so the real reason is not lost.
+  const message = rawMessage.trim() || nestedDetail || `request failed${status ? ` with status ${status}` : ''}`;
+  const fullText = [collectErrorText(error), nestedDetail ?? ''].filter(Boolean).join(' | ') || message;
+  // Some throttled responses (notably NVIDIA free-tier 429s surfaced through
+  // the AI-SDK RetryError chain) lose the numeric status but keep the
+  // "429"/"Too Many Requests" wording; classify those as rate-limit.
+  const looksRateLimited = /too many requests|\b429\b|rate limit/i.test(fullText);
+  const effectiveStatus = status ?? (looksRateLimited ? 429 : undefined);
+  // Append the response-body detail when the message itself lacks it.
+  const detailSuffix = nestedDetail && !message.includes(nestedDetail) ? ` — ${nestedDetail}` : '';
+  const providerError = new ProviderError(
+    effectiveStatus
+      ? `${displayName} API error ${effectiveStatus}: ${message}${detailSuffix}`
+      : `${message}${detailSuffix}`,
+    {
+      statusCode: effectiveStatus,
+      retryAfterMs: ProviderError.parseRetryAfterMs(headers, fullText),
+      provider: displayName,
+      cause: error,
+    },
+  );
+  if (looksRateLimited && !providerError.retryable) {
+    // Defensive: ProviderError's status-based classification already covers
+    // 429, but keep the message fallback explicit for status-less errors.
+    (providerError as { retryable: boolean }).retryable = true;
+  }
+  return providerError;
 }
 
 type VariantProviderOptions = {
@@ -163,9 +266,23 @@ export function variantProviderOptions(
  * tools, `chat_template_kwargs` must contain `enable_thinking: true` and
  * `force_nonempty_content: true` to parse reasoning and tool calls correctly.
  * Unknown keys in `providerOptions.nvidia` pass through to the request body.
+ *
+ * These kwargs are Nemotron-specific: sending them to other NVIDIA-hosted
+ * models (e.g. z-ai/glm-5.3-flash) can make the endpoint reject or mis-handle
+ * the request body, so callers gate this on the resolved model id.
  */
 function nvidiaToolOptions(): { nvidia: NonNullable<ProviderOptions['nvidia']> } {
   return { nvidia: { chat_template_kwargs: { enable_thinking: true, force_nonempty_content: true } } };
+}
+
+/**
+ * Only Nemotron model ids require the special chat template kwargs. Match
+ * case-insensitively on the resolved (variant-stripped) model id. An explicit
+ * env opt-in exists for other models if the requirement broadens later.
+ */
+export function nvidiaNeedsChatTemplateKwargs(modelId: string | undefined): boolean {
+  if (process.env.CODETHON_NVIDIA_FORCE_CHAT_TEMPLATE_KWARGS === '1') return true;
+  return typeof modelId === 'string' && /nemotron/i.test(modelId);
 }
 
 /** Merge cache + NVIDIA tool + variant provider options; undefined when none apply (#165). */
@@ -173,13 +290,20 @@ export function mergedProviderOptions(
   providerType: ProviderType,
   promptCacheEnabled: boolean,
   variant?: string,
+  modelId?: string,
 ): ProviderOptions | undefined {
   const anthropic = anthropicCacheProviderOptions(providerType, promptCacheEnabled);
   const variantOpts = variantProviderOptions(providerType, variant);
-  const nvidiaOpts = providerType === 'nvidia' ? nvidiaToolOptions() : undefined;
+  const nvidiaOpts =
+    providerType === 'nvidia' && nvidiaNeedsChatTemplateKwargs(modelId) ? nvidiaToolOptions() : undefined;
   if (!anthropic && !variantOpts && !nvidiaOpts) return undefined;
-  const nvidia: ProviderOptions['nvidia'] =
-    nvidiaOpts && variantOpts?.nvidia ? { ...nvidiaOpts.nvidia, ...variantOpts.nvidia } : nvidiaOpts?.nvidia;
+  // Merge the Nemotron template kwargs with the variant's reasoning effort;
+  // either side may be absent (e.g. a non-Nemotron NVIDIA model still gets
+  // its variant options without the template kwargs).
+  const nvidia: ProviderOptions['nvidia'] | undefined =
+    nvidiaOpts || variantOpts?.nvidia
+      ? ({ ...nvidiaOpts?.nvidia, ...variantOpts?.nvidia } as ProviderOptions['nvidia'])
+      : undefined;
   return {
     ...(anthropic ? { anthropic: anthropic.anthropic } : {}),
     ...(variantOpts?.openai ? { openai: variantOpts.openai } : {}),
@@ -275,28 +399,51 @@ export class AiSdkProvider implements LLMProvider {
         return provider(this.modelId);
       }
       case 'groq':
-        return createOpenAICompatible({ name: 'groq', baseURL: providerBaseUrl('groq', config), apiKey })(this.modelId);
+        return createOpenAICompatible({
+          name: 'groq',
+          baseURL: providerBaseUrl('groq', config),
+          apiKey,
+          // Request stream usage (stream_options.include_usage) so streamed
+          // turns report real token counts instead of falling back to 0.
+          includeUsage: true,
+        })(this.modelId);
       case 'deepseek':
-        return createOpenAICompatible({ name: 'deepseek', baseURL: providerBaseUrl('deepseek', config), apiKey })(
-          this.modelId,
-        );
+        return createOpenAICompatible({
+          name: 'deepseek',
+          baseURL: providerBaseUrl('deepseek', config),
+          apiKey,
+          includeUsage: true,
+        })(this.modelId);
       case 'together':
-        return createOpenAICompatible({ name: 'together', baseURL: providerBaseUrl('together', config), apiKey })(
-          this.modelId,
-        );
+        return createOpenAICompatible({
+          name: 'together',
+          baseURL: providerBaseUrl('together', config),
+          apiKey,
+          includeUsage: true,
+        })(this.modelId);
       case 'nvidia':
-        return createOpenAICompatible({ name: 'nvidia', baseURL: providerBaseUrl('nvidia', config), apiKey })(
-          this.modelId,
-        );
+        return createOpenAICompatible({
+          name: 'nvidia',
+          baseURL: providerBaseUrl('nvidia', config),
+          apiKey,
+          // NVIDIA's OpenAI-compatible endpoint omits usage from streams
+          // unless include_usage is requested; without this every streamed
+          // turn was recorded as 0 tokens.
+          includeUsage: true,
+        })(this.modelId);
       case 'ollama':
-        return createOpenAICompatible({ name: 'ollama', baseURL: providerBaseUrl('ollama', config), apiKey })(
-          this.modelId,
-        );
+        return createOpenAICompatible({
+          name: 'ollama',
+          baseURL: providerBaseUrl('ollama', config),
+          apiKey,
+          includeUsage: true,
+        })(this.modelId);
       case 'local-server':
         return createOpenAICompatible({
           name: 'local-server',
           baseURL: providerBaseUrl('local-server', config),
           apiKey,
+          includeUsage: true,
         })(this.modelId);
       default:
         throw new Error(`Unknown provider: ${config.provider}`);
@@ -441,7 +588,7 @@ export class AiSdkProvider implements LLMProvider {
         tools: this.toAiSdkTools(request),
         toolChoice: this.toAiSdkToolChoice(request),
         abortSignal: request.abortSignal,
-        providerOptions: mergedProviderOptions(this.providerType, this.promptCacheEnabled, this.variant),
+        providerOptions: mergedProviderOptions(this.providerType, this.promptCacheEnabled, this.variant, this.modelId),
       });
       const toolCalls: ToolCallInfo[] = (result.toolCalls ?? []).map((tc) => ({
         toolCallId: tc.toolCallId,
@@ -469,7 +616,7 @@ export class AiSdkProvider implements LLMProvider {
         temperature: request.temperature ?? this.defaultTemperature,
         maxOutputTokens: request.maxTokens ?? this.defaultMaxTokens,
         abortSignal: request.abortSignal,
-        providerOptions: mergedProviderOptions(this.providerType, this.promptCacheEnabled, this.variant),
+        providerOptions: mergedProviderOptions(this.providerType, this.promptCacheEnabled, this.variant, this.modelId),
       });
       return {
         object: result.object as T,
@@ -493,7 +640,7 @@ export class AiSdkProvider implements LLMProvider {
         tools: this.toAiSdkTools(request),
         toolChoice: this.toAiSdkToolChoice(request),
         abortSignal: request.abortSignal,
-        providerOptions: mergedProviderOptions(this.providerType, this.promptCacheEnabled, this.variant),
+        providerOptions: mergedProviderOptions(this.providerType, this.promptCacheEnabled, this.variant, this.modelId),
       });
       for await (const part of result.fullStream) {
         switch (part.type) {

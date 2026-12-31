@@ -113,20 +113,43 @@ describe('AiSdkProvider variant handling (#165)', () => {
     expect(nvidia.variantApplied).toBe(true);
   });
 
-  it('nvidia provider options include required chat_template_kwargs for tool calling', () => {
+  it('nvidia provider options include required chat_template_kwargs only for nemotron ids', () => {
     const chatTemplateKwargs = { enable_thinking: true, force_nonempty_content: true };
-    expect(mergedProviderOptions('nvidia', false, 'high')).toEqual({
+    // Nemotron ids receive the special template kwargs (case-insensitive).
+    expect(mergedProviderOptions('nvidia', false, 'high', 'nemotron-3-ultra-550b-a55b')).toEqual({
       nvidia: { reasoningEffort: 'high', chat_template_kwargs: chatTemplateKwargs },
     });
-    expect(mergedProviderOptions('nvidia', false)).toEqual({
+    expect(mergedProviderOptions('nvidia', false, undefined, 'nvidia/Nemotron-Nano-9B-v2')).toEqual({
       nvidia: { chat_template_kwargs: chatTemplateKwargs },
     });
-    expect(mergedProviderOptions('nvidia', false, 'none')).toEqual({
+    expect(mergedProviderOptions('nvidia', false, 'none', 'nemotron-3-ultra-550b-a55b')).toEqual({
       nvidia: { reasoningEffort: 'none', chat_template_kwargs: chatTemplateKwargs },
     });
-    expect(mergedProviderOptions('openai', false, 'high')).toEqual({ openai: { reasoningEffort: 'high' } });
-    expect(mergedProviderOptions('openai', false)).toBeUndefined();
-    expect(mergedProviderOptions('ollama', false)).toBeUndefined();
+    // Non-nemotron NVIDIA models (e.g. the default glm flash) must NOT get
+    // the Nemotron-only kwargs; variant options still apply.
+    expect(mergedProviderOptions('nvidia', false, 'high', 'z-ai/glm-5.3-flash')).toEqual({
+      nvidia: { reasoningEffort: 'high' },
+    });
+    expect(mergedProviderOptions('nvidia', false, undefined, 'z-ai/glm-5.3-flash')).toBeUndefined();
+    expect(mergedProviderOptions('nvidia', false, undefined, undefined)).toBeUndefined();
+    expect(mergedProviderOptions('openai', false, 'high', 'gpt-4o')).toEqual({
+      openai: { reasoningEffort: 'high' },
+    });
+    expect(mergedProviderOptions('openai', false, undefined, 'gpt-4o')).toBeUndefined();
+    expect(mergedProviderOptions('ollama', false, undefined, 'llama3.2')).toBeUndefined();
+  });
+
+  it('CODETHON_NVIDIA_FORCE_CHAT_TEMPLATE_KWARGS=1 restores kwargs for any nvidia model', () => {
+    const saved = process.env.CODETHON_NVIDIA_FORCE_CHAT_TEMPLATE_KWARGS;
+    process.env.CODETHON_NVIDIA_FORCE_CHAT_TEMPLATE_KWARGS = '1';
+    try {
+      expect(mergedProviderOptions('nvidia', false, undefined, 'z-ai/glm-5.3-flash')).toEqual({
+        nvidia: { chat_template_kwargs: { enable_thinking: true, force_nonempty_content: true } },
+      });
+    } finally {
+      if (saved === undefined) delete process.env.CODETHON_NVIDIA_FORCE_CHAT_TEMPLATE_KWARGS;
+      else process.env.CODETHON_NVIDIA_FORCE_CHAT_TEMPLATE_KWARGS = saved;
+    }
   });
 
   it('nemotron-3-ultra-550b-a55b registry declares NVIDIA reasoning variants and limits', () => {
