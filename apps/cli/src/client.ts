@@ -63,6 +63,9 @@ export interface RunApi {
       askMode?: boolean;
       dryRun?: boolean;
       maxIterations?: number;
+      maxElapsedMs?: number;
+      maxTokens?: number;
+      maxCostUsd?: number;
       modelOverride?: { provider: string; modelId: string };
       agentPreset?: { name: string; model?: string; systemPrompt?: string };
       executionContext?: string;

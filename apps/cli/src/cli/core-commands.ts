@@ -300,6 +300,10 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
     .description('Autonomous execution agent — loops, plans, researches, builds, fixes until goal is met')
     .argument('[goal...]', 'what to build or accomplish')
     .option('--resume [session-id]', 'resume a resumable execution session (latest when no id given)')
+    .option('--max-iterations <n>', 'cap on loop iterations')
+    .option('--max-elapsed-ms <n>', 'hard cap on elapsed wall-clock time in ms')
+    .option('--max-tokens <n>', 'hard cap on total tokens used')
+    .option('--max-cost-usd <n>', 'hard cap on estimated cost in USD')
     .action((goal: string[], opts?: { resume?: string | boolean }) =>
       runHandler(
         () => {
@@ -309,6 +313,16 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
           const resume = opts?.resume === true ? {} : opts?.resume ? { sessionId: opts.resume } : undefined;
           return executeCommand(goal.join(' '), ask, dryRun, tui, resume, {
             printMode: hasPrintFlag(process.argv.slice(2)),
+            maxIterations: program.getOptionValue('max-iterations')
+              ? Number(program.getOptionValue('max-iterations'))
+              : undefined,
+            maxElapsedMs: program.getOptionValue('max-elapsed-ms')
+              ? Number(program.getOptionValue('max-elapsed-ms'))
+              : undefined,
+            maxTokens: program.getOptionValue('max-tokens') ? Number(program.getOptionValue('max-tokens')) : undefined,
+            maxCostUsd: program.getOptionValue('max-cost-usd')
+              ? Number(program.getOptionValue('max-cost-usd'))
+              : undefined,
           });
         },
         { requiresAI: true, commandName: 'ct execute' },
@@ -329,6 +343,16 @@ export function registerCoreCommands(program: Command, deps: CoreCommandsDeps): 
           const resume = opts?.resume === true ? {} : opts?.resume ? { sessionId: opts.resume } : undefined;
           return executeCommand(goal.join(' '), ask, dryRun, tui, resume, {
             printMode: hasPrintFlag(process.argv.slice(2)),
+            maxIterations: program.getOptionValue('max-iterations')
+              ? Number(program.getOptionValue('max-iterations'))
+              : undefined,
+            maxElapsedMs: program.getOptionValue('max-elapsed-ms')
+              ? Number(program.getOptionValue('max-elapsed-ms'))
+              : undefined,
+            maxTokens: program.getOptionValue('max-tokens') ? Number(program.getOptionValue('max-tokens')) : undefined,
+            maxCostUsd: program.getOptionValue('max-cost-usd')
+              ? Number(program.getOptionValue('max-cost-usd'))
+              : undefined,
           });
         },
         { requiresAI: true, commandName: 'ct execute' },
