@@ -117,11 +117,13 @@ required/forbidden tool use — never the AI's self-reported success.
 ```bash
 cd apps/cli
 npm run eval
-npm run eval --category regression --trials 2
-npm run eval --category capability --trials 1 --verbose
-npm run eval --model openai:gpt-4o-mini
-npm run eval --out report.json --baseline main-report.json
+npm run eval -- --category regression --trials 2
+npm run eval -- --category capability --trials 1 --verbose
+npm run eval -- --model openai:gpt-4o-mini
+npm run eval -- --out report.json --baseline main-report.json
 ```
+
+The `--` separator is required so npm forwards eval flags to the Node CLI.
 
 Metrics reported: pass@1, pass^k, prompt/completion/total tokens, USD
 cost, and average/total trial latency. Use `--baseline <report.json>` to
@@ -129,9 +131,11 @@ compare against a saved `main` report; a regression in any regression
 task or in total pass@1 exits non-zero.
 
 CI runs the `eval` job when the `NVIDIA_API_KEY` repository secret is
-set. Regression and safety suites block; capability is report-only
-(`continue-on-error`). The job uploads `eval-regression-report` so
-future PRs can compare against the last green `main` baseline.
+set. Regression, safety, and capability suites are currently
+non-blocking (`continue-on-error`; safety is informational until a clean
+real-key run is stable). The job uploads `eval-regression-report` so
+future PRs can compare against the most recent `main` run that produced
+that artifact.
 
 ## Release Checklist
 

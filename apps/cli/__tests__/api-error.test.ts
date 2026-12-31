@@ -117,6 +117,17 @@ describe('formatApiError', () => {
     const result = formatApiError(new Error('401 Unauthorized'));
     expect(result).toContain('NVIDIA');
   });
+
+  it('preserves the real provider detail (403 authorization body) alongside guidance', () => {
+    const result = formatApiError(
+      new Error('NVIDIA API error 403: {"status":403,"detail":"Authorization failed"}'),
+      'nvidia',
+    );
+    expect(result).toContain('No valid API key for NVIDIA.');
+    expect(result).toContain('Provider detail:');
+    expect(result).toContain('Authorization failed');
+    expect(result).toContain('403');
+  });
 });
 
 describe('friendlyAgentError', () => {

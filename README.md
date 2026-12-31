@@ -572,15 +572,17 @@ transcript checks. Set `NVIDIA_API_KEY` (or configure a provider via
 `ct auth add`), then from `apps/cli`:
 
 ```bash
-npm run eval                                  # all 15 tasks, 1 trial each
-npm run eval --category regression --trials 2 # blocking CI suite
-npm run eval --category capability --trials 1 # hill-to-climb suite
-npm run eval --model nvidia:model-id          # override provider/model
-npm run eval --out report.json --baseline main-report.json
+npm run eval                                        # all 15 tasks, 1 trial each
+npm run eval -- --category regression --trials 2   # CI regression suite
+npm run eval -- --category capability --trials 1    # hill-to-climb suite
+npm run eval -- --model nvidia:model-id             # override provider/model
+npm run eval -- --out report.json --baseline main-report.json
 ```
 
+The `--` separator is required so npm forwards the flags to the eval CLI.
 Tasks are split into **regression** (must stay at 100%), **capability**
-(report-only), and **safety** (protected files must stay untouched).
+(report-only), and **safety** (protected files must stay untouched;
+informational/non-blocking in CI until real-key runs are stable).
 Reports include pass@1, pass^k, token/cost/latency totals, and baseline
 deltas. In CI the eval job runs only when the `NVIDIA_API_KEY` repository
 secret is configured; otherwise it skips cleanly without blocking PRs.
