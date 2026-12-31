@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authListCommand } from '../src/commands/auth';
 
 /**
@@ -45,17 +45,21 @@ afterEach(() => {
 });
 
 async function capturedAuthList(): Promise<string> {
-  const lines: string[] = [];
-  const original = console.log;
-  console.log = (...args: unknown[]) => {
-    lines.push(args.map(String).join(' '));
-  };
+  const chunks: string[] = [];
+  const logSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+    chunks.push(args.map(String).join(' '));
+  });
+  const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown) => {
+    chunks.push(String(chunk));
+    return true;
+  }) as never);
   try {
     await authListCommand();
   } finally {
-    console.log = original;
+    logSpy.mockRestore();
+    writeSpy.mockRestore();
   }
-  return lines.join('\n');
+  return chunks.join('\n');
 }
 
 describe('ct auth list copy', () => {

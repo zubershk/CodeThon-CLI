@@ -69,12 +69,11 @@ function padAnsi(value: string, width: number): string {
   return value + ' '.repeat(Math.max(0, width - stripAnsi(value).length));
 }
 
-export function log(level: LogLevel, message: string): void {
+export function log(level: LogLevel, message: string, stream: NodeJS.WritableStream = process.stdout): void {
   const prefix = PREFIXES[level];
   const colorize = COLORS[level];
-  console.log(`  ${prefix} ${colorize(message)}`);
+  stream.write(`  ${prefix} ${colorize(message)}\n`);
 }
-
 export function section(title: string): void {
   const width = terminalRuleWidth(112);
   const inner = width - 4;
@@ -213,7 +212,7 @@ export const logger = {
   info: (msg: string) => log('info', msg),
   success: (msg: string) => log('success', msg),
   warn: (msg: string) => log('warn', msg),
-  error: (msg: string) => log('error', msg),
+  error: (msg: string) => log('error', msg, process.stderr),
   highlight: (msg: string) => log('highlight', msg),
   muted: (msg: string) => log('muted', msg),
   section,

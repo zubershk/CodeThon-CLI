@@ -233,19 +233,22 @@ describe('approvals command (#124)', () => {
       const a = store.addRule({ tool: 'run_command', pattern: 'npm test', decision: 'allow', scope: 'project' });
       store.addRule({ tool: 'write_file', pattern: 'src/x.ts', decision: 'deny', scope: 'project' });
 
-      const lines: string[] = [];
-      const originalLog = console.log;
-      console.log = (...args: unknown[]) => {
-        lines.push(args.map(String).join(' '));
+      const chunks: string[] = [];
+      const originalStdoutWrite = process.stdout.write.bind(process.stdout);
+      (process.stdout as any).write = (chunk: any, ...rest: any[]) => {
+        chunks.push(String(chunk));
+        const cb = rest.find((r: any) => typeof r === 'function');
+        if (cb) cb();
+        return true;
       };
       let listResult;
       try {
         listResult = await approvalsCommand([]);
       } finally {
-        console.log = originalLog;
+        (process.stdout as any).write = originalStdoutWrite;
       }
       expect(listResult.success).toBe(true);
-      expect(lines.join('\n')).toContain(a.id);
+      expect(chunks.join('')).toContain(a.id);
 
       expect((await approvalsCommand(['revoke', a.id])).success).toBe(true);
       expect(store.visibleRules()).toHaveLength(1);
