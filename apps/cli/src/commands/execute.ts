@@ -1,7 +1,14 @@
 import readline from 'readline';
 import type { CommandResult } from '@codethon/shared-types';
 import { JobLoop } from '../cil/job-loop';
-import type { CheckpointState, CompactionRecord, JobStatus, ResumeFromCheckpoint, TurnUsage } from '../cil/job-loop';
+import type {
+  CheckpointState,
+  CompactionRecord,
+  JobBudgets,
+  JobStatus,
+  ResumeFromCheckpoint,
+  TurnUsage,
+} from '../cil/job-loop';
 import type { ExecutionReceipt } from '../cil/execution-ledger';
 import { AgentRuntime } from '../runtime/agent-runtime';
 import {
@@ -37,11 +44,17 @@ export interface ExecuteCommandOptions {
   /** Active agent preset (#198): read-only presets constrain the loop executor. */
   agentPreset?: AgentPreset;
   /**
-   * Cap on loop iterations (default 40). For embedding and tests: flows that
-   * can never satisfy completion verification would otherwise burn the full
-   * budget, making them slow and timeout-prone.
+   * Cap on loop iterations (default 150).
    */
   maxIterations?: number;
+  /** Hard cap on elapsed wall-clock time in milliseconds. */
+  maxElapsedMs?: number;
+  /** Hard cap on total tokens used across the run. */
+  maxTokens?: number;
+  /** Hard cap on estimated cost in USD. */
+  maxCostUsd?: number;
+  /** Per-run resource budgets passed to JobLoop. */
+  budgets?: JobBudgets;
 }
 
 interface ExecuteResumeContext {
@@ -186,6 +199,7 @@ async function executeLineMode(
   modelOverride?: { provider: string; modelId: string },
   agentPreset?: AgentPreset,
   maxIterations = 150,
+  budgets: JobBudgets = {},
 ): Promise<CommandResult> {
   const runtime = new AgentRuntime({ cwd: process.cwd(), command: 'execute', goal });
   // --print (#106): approvals fail closed regardless of TTY, still
@@ -206,34 +220,26 @@ async function executeLineMode(
         permissions: loadPermissionRules(process.cwd()),
         onRuleDecision: (req, decision, rule) => runtime.emitApprovalRuleResolved(req, decision === 'allow', rule.id),
       });
-  const loop = new JobLoop(
-    process.cwd(),
-    maxIterations,
-    askMode,
-    dryRun,
-    false,
-    {},
-    {
-      ...runSessionOptions(resume?.store ?? runtime.sessionStore, resume?.sessionId ?? runtime.sessionId),
-      approvalPort,
-      // MCP servers from user config (~/.codethon/mcp.json, #122);
-      // absent file = no MCP tools, run unaffected.
-      mcpServers: loadMcpServers(),
-      // Subagents (#123): child sessions live in the same store;
-      // lifecycle emits first-class journal events.
-      subagentSessionStore: resume?.store ?? runtime.sessionStore,
-      onSubagentEvent: (event) => runtime.emitSubagentEvent(event),
-      // Git-shadow snapshots (#162): execute runs opt in (layered
-      // snapshots.enabled=false still disables).
-      snapshots: true,
-      modelOverride,
-      agentPreset,
-      onSteeringEvent: (kind, text) => {
-        if (kind === 'queued') runtime.emitSteeringQueued(text);
-        else runtime.emitSteeringInjected(text);
-      },
+  const loop = new JobLoop(process.cwd(), maxIterations, askMode, dryRun, false, budgets, {
+    ...runSessionOptions(resume?.store ?? runtime.sessionStore, resume?.sessionId ?? runtime.sessionId),
+    approvalPort,
+    // MCP servers from user config (~/.codethon/mcp.json, #122);
+    // absent file = no MCP tools, run unaffected.
+    mcpServers: loadMcpServers(),
+    // Subagents (#123): child sessions live in the same store;
+    // lifecycle emits first-class journal events.
+    subagentSessionStore: resume?.store ?? runtime.sessionStore,
+    onSubagentEvent: (event) => runtime.emitSubagentEvent(event),
+    // Git-shadow snapshots (#162): execute runs opt in (layered
+    // snapshots.enabled=false still disables).
+    snapshots: true,
+    modelOverride,
+    agentPreset,
+    onSteeringEvent: (kind, text) => {
+      if (kind === 'queued') runtime.emitSteeringQueued(text);
+      else runtime.emitSteeringInjected(text);
     },
-  );
+  });
   loop.setExecutionContext(promptContext);
   const startMs = Date.now();
   let interruptCount = 0;
@@ -412,6 +418,9 @@ async function tryServerExecute(
       askMode,
       dryRun,
       maxIterations: options?.maxIterations,
+      maxElapsedMs: options?.maxElapsedMs,
+      maxTokens: options?.maxTokens,
+      maxCostUsd: options?.maxCostUsd,
       modelOverride: options?.modelOverride,
       agentPreset: options?.agentPreset,
       executionContext: options?.executionContext,
@@ -561,5 +570,6 @@ async function executeCommandLocal(
     options?.modelOverride,
     options?.agentPreset,
     options?.maxIterations,
+    options?.budgets,
   );
 }

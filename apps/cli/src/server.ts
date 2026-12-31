@@ -293,6 +293,18 @@ export function createServer() {
       const askMode = body?.askMode === true;
       const dryRun = body?.dryRun === true;
       const maxIterations = typeof body?.maxIterations === 'number' ? Math.floor(body.maxIterations) : 150;
+      const maxElapsedMs =
+        typeof body?.maxElapsedMs === 'number' && Number.isFinite(body.maxElapsedMs) && body.maxElapsedMs > 0
+          ? Math.floor(body.maxElapsedMs)
+          : undefined;
+      const maxTokens =
+        typeof body?.maxTokens === 'number' && Number.isFinite(body.maxTokens) && body.maxTokens > 0
+          ? Math.floor(body.maxTokens)
+          : undefined;
+      const maxCostUsd =
+        typeof body?.maxCostUsd === 'number' && Number.isFinite(body.maxCostUsd) && body.maxCostUsd > 0
+          ? Math.floor(body.maxCostUsd)
+          : undefined;
 
       let modelOverride: { provider: string; modelId: string } | undefined;
       if (body?.modelOverride !== undefined) {
@@ -336,7 +348,7 @@ export function createServer() {
         askMode,
         dryRun,
         false,
-        {},
+        { maxElapsedMs, maxTokens, maxCostUsd },
         {
           approvalPort: createDefaultApprovalPort(process.cwd()),
           modelOverride,
